@@ -2,21 +2,32 @@ import { chapterForHref, guideParagraphsBefore, isGuideParagraph, type BookTocEn
 import { isLegacyGuideStep, type GuidePosition, type GuideStep, type GuideStepOptions, type LegacyGuideStep, type RecordedGuideStep } from "@/types/agent";
 
 /**
- * The default style of a guided step, editable in settings. It asks for
- * complete, in-order coverage and leaves the formatting to the model, as in
- * any answer: every attempt to prescribe the style (narration, then
- * "structure with full sentences") came out too narrative for the reader.
+ * The default style of a guided step, editable in settings. It frames guided
+ * reading as a faithful, structured rewrite of the source text: writing
+ * directly inside the text's own argument, demoting secondary footnotes out of
+ * the main flow, and organizing the passage into a clear logical tree.
  */
-export const DEFAULT_GUIDED_STYLE = `Content:
-- Retell and rewrite this part clearly and faithfully in the author's original order, so the reader experiences the book's own argument directly rather than a meta-commentary about it.
-- Do not miss substantive information: carry over every argument, premise, turn, rebuttal, concrete example, and substantive footnote/translator note. This overrides "be concise".
-- Keep the author's own voice where it matters: quote key definitions, pivotal sentences, sharp phrasing, and striking testimonies verbatim as clickable citation links ([exact text](cite:CHAPTER_INDEX)), using short blockquotes for pivotal lines or vivid testimonies and weaving shorter phrases naturally into the prose.
-- Add brief background notes only where a reader would otherwise stumble — a difficult term, historical context, or the scholars/schools the author engages or critiques — keeping clearly separate what the book says and what is your brief note. Avoid lecturer-style signposting or meta-commentary (e.g. announcing foreshadowing or declaring which line is pivotal).
-- When the author refers back to earlier material, connect it briefly.
-- Stay strictly within this part: if it ends mid-argument, say so; do not preview upcoming sections or list topics the author did not discuss.
-- Only if you actually left out secondary material (such as bare bibliographic citations or repetitive testimonies), add one brief note at the end naming it; otherwise add no closing disclaimer.
+export const DEFAULT_GUIDED_STYLE = `Role & Voice:
+- Rewrite this passage as a clear, structured reading edition of the original text, faithfully following its argumentative order (preserve concession-then-turn progressions where they appear instead of relocating caveats after the conclusion).
+- Write directly inside the text's own subject and argument — state the claims, reasoning, and facts directly rather than narrating from outside ("the author first notes…", "X argues…", "in a footnote, Y is cited…") or inserting meta-commentary signposts ("this is the key to the chapter", "note the boundary of the argument"). Name the author or other thinkers only when the text itself explicitly contrasts or engages them.
+- Keep conceptual precision, terminology, and a restrained written register. Untangle dense or convoluted sentences so the logic reads cleanly, without slipping into colloquial vernacular, punchy commentary, or clickbait phrasing.
 
-Form: divide the part into clear, numbered bite-sized sections following each move in the text so the logic is easy to scan and retain. Combine brief, natural paragraphs (2–4 sentences) with structured bullet points using bold lead-ins (and crisp causal chains like A → B when helpful) for definitions, mechanisms, contrasting cases, and examples/footnotes; use formulas ($...$ / $$...$$) and compact tables for arithmetic or comparisons. Keep nesting shallow (at most two levels) so it stays readable rather than turning into a dry skeleton that drops concrete detail.`;
+Information Hierarchy:
+- Main line: carry over every substantive argument, premise, distinction, turn, rebuttal, and key concrete example without compressing core reasoning into a dry summary.
+- Secondary notes & footnotes (keep, but demote): preserve illuminating footnotes, translator notes, and supporting scholar/historical citations, but do not cram them into main argumentative paragraphs. Tuck them into a compact, lower-weight note at the end of the exact section where each point arises (e.g. a subtle italicized label followed by short bullets in the reader's language), stripping raw footnote numbers like "(注11)" or "[n.11]". Give each bullet a brief context anchor so it never dangles without its referent, and do not repeat facts already stated in the body. Omit only bare bibliographic pointers or page cross-references; add one brief closing note only if substantive material was omitted.
+- Exact wording: quote pivotal definitions, sharp formulations, vivid testimonies, and any specific line a later irony or allusion directly hinges on verbatim as clickable citation links ([exact text](cite:CHAPTER_INDEX)), setting truly decisive lines off as standard Markdown blockquotes (>) and weaving shorter phrases naturally into the text.
+- Scope & bridges: add a brief, clearly separated background note only where a reader would otherwise stumble (an unfamiliar term, historical context, or referenced school); connect briefly when the text refers back to earlier material; stay strictly within this step (if it ends mid-argument, say so; never preview later passages).
+
+Structure & Layout:
+- Build a real logical tree rather than a flat sequence of content-summary labels (never ## 1., ## 2., …):
+  - Respect explicit section divisions in the book when present. When the source has no subheadings, first distill its overarching argumentative skeleton (such as complementary poles, major conceptual arcs, or thesis-to-synthesis turns) so the top-level ## headings (typically 2–4 for a chapter or long step; one or none for a short single-topic step) form a clear conceptual partition. Let brief opening framing paragraphs lead directly into the first ## instead of inventing an introductory heading that repeats the chapter title.
+  - Use ### subheadings only where a ## section genuinely splits into distinct stages, parallel dimensions, or extended examples/rebuttals under their shared parent — never slice every 1–2 paragraphs into ### summaries, and never promote sub-points or examples to top-level ## siblings. Number ### subheadings only when enumerating parallel points or ordered stages.
+  - Name headings like a book's own subheadings: concise, nominal phrases naming the concept or subject, not full thesis sentences, questions, "How …" prompts, or colon-split takeaways that spoil the argument ahead of the text.
+- Keep the page airy and scannable — never produce walls of dense prose:
+  - Keep paragraphs brief (2–3 sentences, breaking at each logical shift).
+  - Use concise numbered steps or bold-lead-in bullets (at most two nesting levels, with crisp A → B chains where helpful) to lay out multi-step deductions, parallel points, and the substance of long examples or testimonies.
+  - Use LaTeX formulas ($...$ / $$...$$) and compact tables when the text involves arithmetic, ratios, or structured comparisons.
+  - Use standard Markdown throughout (never raw HTML tags such as <blockquote>).`;
 
 /** Upper bound on a custom guided style, matching a Session's own prompt. */
 export const GUIDED_STYLE_MAX_CHARS = 16 * 1024;
@@ -28,15 +39,15 @@ export const GUIDED_STYLE_MAX_CHARS = 16 * 1024;
  */
 export function guidedPrompt(style: string = DEFAULT_GUIDED_STYLE): string {
   return `<guided_reading>
-This is a Guided session. The reader does not read the book themselves; they rely on you to take them through it in the book's order, one guided step at a time, explaining each step in the style below.
+This is a Guided session. The reader does not read the book themselves; they rely on you to take them through it in the book's order, one guided step at a time, presenting each step in the style below.
 
-guide_step is how the guide moves on: call it whenever you take the reader on through the book. guide_step returns the step's text directly (only call read_chapter if the result lists remaining parts that were not inlined); explain the step in the same reply. Anything else you answer as usual, and the guide stays where it is. Each message comes with the reading state: where the guide is, what the next step would be, and any nearby section breaks.
+guide_step is how the guide moves on: call it whenever you take the reader on through the book. guide_step returns the step's text directly (only call read_chapter if the result lists remaining parts that were not inlined); write the guided step in the same reply. Anything else you answer as usual, and the guide stays where it is. Each message comes with the reading state: where the guide is, what the next step would be, and any nearby section breaks.
 
 <style>
 ${style.trim() || DEFAULT_GUIDED_STYLE}
 </style>
 
-Start each step's explanation directly, with no preamble, and do not ask whether to continue; the reader has a Continue button. Write in the reader's language.
+Start each step directly, with no preamble, and do not ask whether to continue; the reader has a Continue button. Write in the reader's language.
 
 When earlier chapters slide out of the active window, a compact <book_memory> block preserves the book's arc, chapter milestones, evolving concepts/characters, open threads, and reader focus notes. Use it to connect back naturally when a concept, character, or earlier reader interest recurs — and call search_guide_history (using terms or chapter milestones from <book_memory>) whenever you need exact wording, arguments, or earlier Q&As that the ledger summarizes.
 </guided_reading>`;
@@ -57,7 +68,7 @@ This is an in-place revision of a single Guided step in a Guided session. The ex
 ${style.trim() || DEFAULT_GUIDED_STYLE}
 </style>
 
-Start the explanation directly, with no preamble or apology, and do not ask whether to continue. Write in the reader's language.
+Start the step directly, with no preamble or apology, and do not ask whether to continue. Write in the reader's language.
 </guided_reading_revision>`;
 }
 
@@ -462,11 +473,11 @@ export function guideStepContext(
   vision = false,
 ): string {
   const where = spanWhere(span);
-  const task = `Guided step: explain ${where}`;
+  const task = `Guided step: ${where}`;
   const ranges = spanReadRanges(toc, span);
   const figureNote = images && images.length > 0
     ? vision
-      ? `\n\nFigures in this step (${images.length}): ${images.map((img) => `${img.src}${img.caption || img.alt ? ` ("${img.caption || img.alt}")` : ""}`).join("; ")}. Call view_image for any figure whose visual details matter to your explanation.`
+      ? `\n\nFigures in this step (${images.length}): ${images.map((img) => `${img.src}${img.caption || img.alt ? ` ("${img.caption || img.alt}")` : ""}`).join("; ")}. Call view_image for any figure whose visual details matter to your output.`
       : `\n\nFigures in this step (${images.length}): ${images.map((img) => `${img.src}${img.caption || img.alt ? ` ("${img.caption || img.alt}")` : ""}`).join("; ")}. You cannot inspect images directly; rely on captions and text without guessing visual details.`
     : "";
   if (!inlined?.length) {
@@ -475,7 +486,7 @@ export function guideStepContext(
   const remaining = ranges.slice(inlined.length);
   const header = remaining.length
     ? `${task}. The first ${inlined.length} part(s) are below; call read_chapter ONLY for the remaining part(s): ${remaining.map(formatReadRange).join("; ")}. Cover exactly this step.${figureNote}`
-    : `${task}. The complete text for this step is below — do NOT call read_chapter for it; explain it directly. Cover exactly this step.${figureNote}`;
+    : `${task}. The complete text for this step is below — do NOT call read_chapter for it; write the guided step directly. Cover exactly this step.${figureNote}`;
   const body = inlined.map(({ range, chapterTitle, text }) => {
     const label = chapterTitle
       ? `chapterIndex ${range.chapterIndex} ("${chapterTitle}"), blocks ${range.fromBlock}–${range.toBlock}`
@@ -593,7 +604,7 @@ export function guideRevisionUserMessage(
 ): string {
   const note = guideStepOptionsNote(options).trim();
   const guidance = note ? `\n\nRevision instructions:\n${note}` : "";
-  return `Re-explain this exact guided step in full.${guidance}\n\n<step_source>\n${stepContext}\n</step_source>`;
+  return `Rewrite this exact guided step in full.${guidance}\n\n<step_source>\n${stepContext}\n</step_source>`;
 }
 
 /**
@@ -609,11 +620,11 @@ export function guideRequestContext(
 ): string | null {
   const suffix = guideStepOptionsNote(options);
   if (!picked) {
-    return `The reader pressed Continue: take the next guided step with guide_step, without chapterIndex. Leave the end out for the default step, or end it at a natural break near the default end (such as the end of a section), then explain it.${suffix}`;
+    return `The reader pressed Continue: take the next guided step with guide_step, without chapterIndex. Leave the end out for the default step, or end it at a natural break near the default end (such as the end of a section), then present it in the guided style.${suffix}`;
   }
   const request = guideStepRequestFor(toc, cursor, picked);
   if (!request) return null;
-  return `The reader picked the next guided step: ${spanWhere(picked)}. Take it with guide_step ${JSON.stringify(request)}, then explain it.${suffix}`;
+  return `The reader picked the next guided step: ${spanWhere(picked)}. Take it with guide_step ${JSON.stringify(request)}, then present it in the guided style.${suffix}`;
 }
 
 /**
