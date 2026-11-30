@@ -370,11 +370,29 @@ describe("guidedPrompt", () => {
     expect(prompt).not.toContain("list_guide_blocks");
   });
 
+  it("guides direct structured rewriting, demoted footnotes, logical hierarchy, and scannable formatting", () => {
+    const prompt = guidedPrompt();
+    expect(prompt).toContain("structured reading edition of the original text");
+    expect(prompt).toContain("Write directly inside the text's own subject and argument");
+    expect(prompt).toContain("meta-commentary signposts");
+    expect(prompt).toContain("keep, but demote");
+    expect(prompt).toContain("brief context anchor");
+    expect(prompt).toContain("real logical tree");
+    expect(prompt).toContain("overarching argumentative skeleton");
+    expect(prompt).toContain("concise, nominal phrases");
+    expect(prompt).toContain("typically 2–4");
+    expect(prompt).toContain("never promote sub-points or examples to top-level ## siblings");
+    expect(prompt).toContain("never produce walls of dense prose");
+    expect(prompt).toContain("never raw HTML tags such as <blockquote>");
+    expect(prompt).not.toContain("numbered bite-sized sections");
+    expect(prompt).not.toContain("idiomatic modern prose");
+  });
+
   it("keeps the mechanics when the reader's style replaces the default", () => {
     const prompt = guidedPrompt("Use a table.");
     expect(prompt).toContain("guide_step is how the guide moves on");
     expect(prompt).toContain("Use a table.");
-    expect(prompt).not.toContain("Cover the part completely");
+    expect(prompt).not.toContain("real logical tree");
   });
 });
 
