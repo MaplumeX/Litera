@@ -7,7 +7,9 @@ import type {
   AnchorBranchInfo,
   AssistantBlock,
   CompactionNotice,
+  GuideChapterDigestRecord,
   GuideContextCutMarker,
+  GuideMemorySnapshot,
   GuideStepPace,
   RecordedGuideStep,
   SideThreadSnapshot,
@@ -142,6 +144,12 @@ export interface GuideChapterRun {
   steps: GuideStepNode[];
   /** Chapter-scoped follow-up Q&As (legacy inline Q&As in this run + off-spine side-thread Q&As). */
   sideThreads: GuideSideQaNode[];
+  /** Structured Chapter recap archived for this run (or legacy fallback). */
+  digest?: GuideChapterDigestRecord | null;
+  /** True while background memory generation is running for this chapter. */
+  digestGenerating?: boolean;
+  /** Error message when background memory generation failed for this chapter. */
+  digestError?: string;
 }
 
 export type GuideChapterStatus = "unread" | "in_progress" | "completed";
@@ -175,6 +183,7 @@ export interface GuideDocument {
   chapters: GuideChapterNode[];
   orphanSideThreads: GuideSideQaNode[];
   markers: GuideTimelineMarker[];
+  memory: GuideMemorySnapshot | null;
   hasStarted: boolean;
   /** Total side Q&A turns across all steps and orphan threads. */
   totalQuestions: number;
@@ -194,6 +203,8 @@ export interface ProjectGuideDocumentInput {
   stepRevisions?: Readonly<Record<string, StepRevisionSnapshot>>;
   /** Active in-flight step revision target, or null when not revising a step. */
   activeRevisionTarget?: ActiveStepRevisionTarget | null;
+  /** Off-spine Guide memory projection (chapter digests, rolling ledger, reader focus). */
+  guideMemory?: GuideMemorySnapshot | null;
   isStreaming?: boolean;
   toc?: readonly GuideTocInput[];
   tocProgress?: Readonly<Record<string, GuideChapterProgress>>;
@@ -341,6 +352,7 @@ export function projectGuideDocument({
   activeSideThreadKey = null,
   stepRevisions,
   activeRevisionTarget = null,
+  guideMemory = null,
   isStreaming = false,
   toc,
   tocProgress,
@@ -764,6 +776,40 @@ export function projectGuideDocument({
         );
       }
     }
+    const anchorList = run.steps.flatMap((step) => {
+      const ids: string[] = [];
+      if (step.requestMessageIndex !== undefined && branchAnchors?.[step.requestMessageIndex]) {
+        ids.push(branchAnchors[step.requestMessageIndex]);
+      }
+      if (branchAnchors?.[step.messageIndex]) ids.push(branchAnchors[step.messageIndex]);
+      return ids;
+    });
+    if (guideMemory) {
+      let matchedDigest: GuideChapterDigestRecord | null =
+        (run.anchorEntryId ? guideMemory.digests[run.anchorEntryId] : undefined) ?? null;
+      if (!matchedDigest) {
+        for (const candidateId of anchorList) {
+          if (guideMemory.digests[candidateId]) {
+            matchedDigest = guideMemory.digests[candidateId];
+            break;
+          }
+        }
+      }
+      if (!matchedDigest) {
+        const allDigests = Object.values(guideMemory.digests);
+        matchedDigest =
+          allDigests.find((item) => {
+            if (item.runAnchorId && run.anchorEntryId && item.runAnchorId !== run.anchorEntryId) {
+              return false;
+            }
+            const end = item.throughChapterIndex ?? item.chapterIndex;
+            return run.chapterIndex >= item.chapterIndex && run.chapterIndex <= end;
+          }) ?? null;
+      }
+      run.digest = matchedDigest;
+      run.digestGenerating = guideMemory.generatingChapters.includes(run.chapterIndex);
+      run.digestError = guideMemory.failedChapters[run.chapterIndex];
+    }
   }
 
   // Build TOC-aligned chapter summaries.
@@ -834,6 +880,7 @@ export function projectGuideDocument({
     chapters,
     orphanSideThreads,
     markers,
+    memory: guideMemory,
     hasStarted: steps.length > 0,
     totalQuestions,
   };

@@ -5,6 +5,7 @@ import { agentReducer, createAgentState } from "@/lib/agent-reducer";
 import type {
   ActiveStepRevisionTarget,
   AgentMessage,
+  GuideReaderFocusItem,
   GuideRequest,
   GuideSelection,
   GuideStep,
@@ -377,6 +378,21 @@ export function useGuideBridge(bookId: string) {
   const resetContext = useCallback(async () => {
     if (bookIdRef.current) await guideController.resetContext();
   }, []);
+  const updateReaderFocus = useCallback(
+    async (update: { items?: GuideReaderFocusItem[]; dismissedInferred?: string[] }) => {
+      if (bookIdRef.current) await guideController.updateReaderFocus(update);
+    },
+    [],
+  );
+  const regenerateChapterMemory = useCallback(
+    async (chapterIndex: number, runAnchorId?: string | null) => {
+      if (bookIdRef.current) await guideController.regenerateChapterMemory(chapterIndex, runAnchorId);
+    },
+    [],
+  );
+  const refreshBookLedger = useCallback(async () => {
+    if (bookIdRef.current) await guideController.refreshBookLedger();
+  }, []);
   const contextStats = useCallback(() => guideController.contextStats(), []);
   const nextStep = useCallback((startHref?: string) => guideController.nextStep(startHref), []);
   const stepAfterChapter = useCallback((step: GuideStep) => guideController.stepAfterChapter(step), []);
@@ -425,6 +441,9 @@ export function useGuideBridge(bookId: string) {
     loadGuideSession,
     updateConfig,
     resetContext,
+    updateReaderFocus,
+    regenerateChapterMemory,
+    refreshBookLedger,
     contextStats,
     nextStep,
     stepAfterChapter,

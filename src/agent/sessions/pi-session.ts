@@ -1,5 +1,6 @@
 import type { AgentMessage as PiAgentMessage } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
+import { formatBookMemoryContext } from "@/agent/runtime/guide-memory-format";
 import type {
   AgentMessage as UiAgentMessage,
   AnchorBranchInfo,
@@ -7,7 +8,18 @@ import type {
   AgentToolCall,
   AssistantBlock,
   BranchOption,
+  GuideBookLedger,
+  GuideBookLedgerRecord,
+  GuideChapterDigest,
+  GuideChapterDigestRecord,
+  GuideDigestAnchor,
+  GuideLedgerEntity,
+  GuideLedgerMilestone,
+  GuideLedgerThread,
+  GuideMemoryRef,
+  GuideMemorySnapshot,
   GuidePosition,
+  GuideReaderFocusItem,
   GuideRecapMarker,
   GuideRequest,
   GuideStepPace,
@@ -235,12 +247,19 @@ export function isPrunableEntry(entry: PiSessionEntry): boolean {
   return message?.role === "toolResult" && PRUNABLE_TOOLS.has(string(message.toolName) ?? "");
 }
 
-/** A chapter recap of a Guided session. */
+/** A chapter recap of a Guided session (legacy on-spine format). */
 export function isGuideRecapEntry(entry: PiSessionEntry): boolean {
   return entry.type === "custom_message" && entry.customType === GUIDE_RECAP;
 }
 
+/** Synthetic model-context entry carrying the epoch-frozen `<book_memory>` block. */
+export function isGuideBookMemoryEntry(entry: PiSessionEntry): boolean {
+  return entry.type === "custom_message" && entry.customType === GUIDE_BOOK_MEMORY;
+}
+
 export const GUIDE_RECAP = "guideRecap";
+export const GUIDE_MEMORY = "guide_memory";
+export const GUIDE_BOOK_MEMORY = "guideBookMemory";
 export const GUIDE_WINDOW_CUT = "guide_window_cut";
 export const ROOT_SIDE_THREAD_KEY = "__root__";
 export const ORIGINAL_STEP_REVISION_ID = "__original__";
@@ -304,9 +323,45 @@ export function isStepRevisionEntry(entry: PiSessionEntry): boolean {
   return decodeStepRevision(entry) !== null;
 }
 
-/** True when `entry` lives off the guided spine (`sideThread` or `stepRevision`). */
+/** Decode an entry's `guideMemory` tag, or null when not an off-spine guide memory entry. */
+export function decodeGuideMemoryRef(entry: PiSessionEntry): GuideMemoryRef | null {
+  const ref = object(entry.guideMemory);
+  if (!ref) return null;
+  if (ref.kind === "reader_focus") {
+    if (ref.anchorId !== null && ref.anchorId !== undefined) return null;
+    return { kind: "reader_focus", anchorId: null };
+  }
+  if (ref.kind === "chapter_bundle") {
+    const anchorId = string(ref.anchorId);
+    if (!anchorId || !nonNegativeInteger(ref.chapterIndex)) return null;
+    const runAnchorId = ref.runAnchorId === null ? null : string(ref.runAnchorId);
+    const chapterTitle = string(ref.chapterTitle);
+    const through = nonNegativeInteger(ref.throughChapterIndex) && ref.throughChapterIndex > ref.chapterIndex
+      ? ref.throughChapterIndex
+      : undefined;
+    const throughChapterTitle = through !== undefined ? string(ref.throughChapterTitle) : null;
+    return {
+      kind: "chapter_bundle",
+      anchorId,
+      runAnchorId: runAnchorId ?? null,
+      chapterIndex: ref.chapterIndex,
+      ...(chapterTitle ? { chapterTitle } : {}),
+      ...(through !== undefined ? { throughChapterIndex: through } : {}),
+      ...(throughChapterTitle ? { throughChapterTitle } : {}),
+      ...(ref.skipped === true ? { skipped: true } : {}),
+    };
+  }
+  return null;
+}
+
+/** True when `entry` is an off-spine `guideMemory` record (`chapter_bundle` or `reader_focus`). */
+export function isGuideMemoryEntry(entry: PiSessionEntry): boolean {
+  return decodeGuideMemoryRef(entry) !== null;
+}
+
+/** True when `entry` lives off the guided spine (`sideThread`, `stepRevision`, or `guideMemory`). */
 export function isOffSpineEntry(entry: PiSessionEntry): boolean {
-  return isSideThreadEntry(entry) || isStepRevisionEntry(entry);
+  return isSideThreadEntry(entry) || isStepRevisionEntry(entry) || isGuideMemoryEntry(entry);
 }
 
 /** A sliding-window advance or manual context reset in a Guided session. */
@@ -373,14 +428,266 @@ function prunedPlaceholder(toolName: string, args: Record<string, unknown> | und
   return `[Result of ${call} was cleared to save context. Call ${toolName} again if you need it.]`;
 }
 
+function decodeDigestAnchor(value: unknown): GuideDigestAnchor | null {
+  const item = object(value);
+  const term = string(item?.term)?.trim();
+  const note = string(item?.note)?.trim();
+  if (!term || !note) return null;
+  return { term, note };
+}
+
+function decodeGuideChapterDigest(value: unknown): GuideChapterDigest | null {
+  const item = object(value);
+  if (!item) return null;
+  const thesis = string(item.thesis)?.trim() ?? "";
+  const milestone = string(item.milestone)?.trim() ?? "";
+  const rawFallback = string(item.rawFallback)?.trim() ?? undefined;
+  const points = Array.isArray(item.points)
+    ? item.points.flatMap((entry) => {
+        const text = string(entry)?.trim();
+        return text ? [text] : [];
+      })
+    : [];
+  const anchors = Array.isArray(item.anchors)
+    ? item.anchors.flatMap((entry) => {
+        const decoded = decodeDigestAnchor(entry);
+        return decoded ? [decoded] : [];
+      })
+    : [];
+  const quotes = Array.isArray(item.quotes)
+    ? item.quotes.flatMap((entry) => {
+        const text = string(entry)?.trim();
+        return text ? [text] : [];
+      })
+    : [];
+  if (!thesis && !rawFallback && points.length === 0) return null;
+  return {
+    thesis: thesis || rawFallback?.split(/\n+/)[0]?.slice(0, 180) || "",
+    points,
+    anchors,
+    quotes,
+    milestone: milestone || thesis,
+    ...(rawFallback ? { rawFallback } : {}),
+    ...(item.legacy === true ? { legacy: true } : {}),
+  };
+}
+
+function decodeLedgerMilestone(value: unknown): GuideLedgerMilestone | null {
+  const item = object(value);
+  if (!item || !nonNegativeInteger(item.chapterIndex)) return null;
+  const summary = string(item.summary)?.trim();
+  if (!summary) return null;
+  const chapterTitle = string(item.chapterTitle)?.trim() || undefined;
+  const through = nonNegativeInteger(item.throughChapterIndex) && item.throughChapterIndex > item.chapterIndex
+    ? item.throughChapterIndex
+    : undefined;
+  const throughChapterTitle = through !== undefined ? string(item.throughChapterTitle)?.trim() || undefined : undefined;
+  const runAnchorId = item.runAnchorId === null ? null : string(item.runAnchorId) ?? undefined;
+  return {
+    chapterIndex: item.chapterIndex,
+    ...(chapterTitle ? { chapterTitle } : {}),
+    ...(through !== undefined ? { throughChapterIndex: through } : {}),
+    ...(throughChapterTitle ? { throughChapterTitle } : {}),
+    ...(runAnchorId !== undefined ? { runAnchorId } : {}),
+    summary,
+  };
+}
+
+function decodeLedgerEntity(value: unknown): GuideLedgerEntity | null {
+  const item = object(value);
+  const name = string(item?.name)?.trim();
+  const note = string(item?.note)?.trim();
+  if (!name || !note) return null;
+  const chapters = string(item?.chapters)?.trim() || undefined;
+  return { name, note, ...(chapters ? { chapters } : {}) };
+}
+
+function decodeLedgerThread(value: unknown): GuideLedgerThread | null {
+  const item = object(value);
+  const text = string(item?.text)?.trim();
+  if (!text) return null;
+  const chapter = string(item?.chapter)?.trim() || undefined;
+  return { text, ...(chapter ? { chapter } : {}) };
+}
+
+function decodeGuideBookLedger(value: unknown): GuideBookLedger | null {
+  const item = object(value);
+  if (!item) return null;
+  const arcSummary = string(item.arcSummary)?.trim() ?? "";
+  const milestones = Array.isArray(item.milestones)
+    ? item.milestones.flatMap((entry) => {
+        const decoded = decodeLedgerMilestone(entry);
+        return decoded ? [decoded] : [];
+      })
+    : [];
+  const entities = Array.isArray(item.entities)
+    ? item.entities.flatMap((entry) => {
+        const decoded = decodeLedgerEntity(entry);
+        return decoded ? [decoded] : [];
+      })
+    : [];
+  const openThreads = Array.isArray(item.openThreads)
+    ? item.openThreads.flatMap((entry) => {
+        const decoded = decodeLedgerThread(entry);
+        return decoded ? [decoded] : [];
+      })
+    : [];
+  const inferredFocus = Array.isArray(item.inferredFocus)
+    ? item.inferredFocus.flatMap((entry) => {
+        const text = string(entry)?.trim();
+        return text ? [text] : [];
+      })
+    : [];
+  if (!arcSummary && milestones.length === 0 && entities.length === 0 && openThreads.length === 0 && inferredFocus.length === 0) {
+    return null;
+  }
+  return { arcSummary, milestones, entities, openThreads, inferredFocus };
+}
+
+export interface DecodedChapterBundle {
+  entryId: string;
+  timestamp: string;
+  ref: Extract<GuideMemoryRef, { kind: "chapter_bundle" }>;
+  digest: GuideChapterDigest | null;
+  ledger: GuideBookLedger | null;
+  modelId?: string;
+}
+
+export function decodeChapterBundleEntry(entry: PiSessionEntry): DecodedChapterBundle | null {
+  const ref = decodeGuideMemoryRef(entry);
+  if (!ref || ref.kind !== "chapter_bundle") return null;
+  const digest = decodeGuideChapterDigest(entry.digest);
+  const ledger = decodeGuideBookLedger(entry.ledger);
+  const meta = object(entry.meta);
+  const modelId = string(meta?.modelId)?.trim() || undefined;
+  return {
+    entryId: entry.id,
+    timestamp: entry.timestamp,
+    ref,
+    digest,
+    ledger,
+    ...(modelId ? { modelId } : {}),
+  };
+}
+
+export interface DecodedReaderFocus {
+  entryId: string;
+  timestamp: string;
+  items: GuideReaderFocusItem[];
+  dismissedInferred: string[];
+}
+
+export function decodeReaderFocusEntry(entry: PiSessionEntry): DecodedReaderFocus | null {
+  const ref = decodeGuideMemoryRef(entry);
+  if (!ref || ref.kind !== "reader_focus") return null;
+  const items: GuideReaderFocusItem[] = Array.isArray(entry.items)
+    ? entry.items.flatMap((raw) => {
+        const item = object(raw);
+        const id = string(item?.id)?.trim();
+        const text = string(item?.text)?.trim();
+        if (!id || !text) return [];
+        const createdAt = string(item?.createdAt) ?? entry.timestamp;
+        const updatedAt = string(item?.updatedAt) ?? undefined;
+        return [{ id, text, createdAt, ...(updatedAt ? { updatedAt } : {}) }];
+      })
+    : [];
+  const dismissedInferred = Array.isArray(entry.dismissedInferred)
+    ? entry.dismissedInferred.flatMap((raw) => {
+        const text = string(raw)?.trim();
+        return text ? [text] : [];
+      })
+    : [];
+  return {
+    entryId: entry.id,
+    timestamp: entry.timestamp,
+    items,
+    dismissedInferred,
+  };
+}
+
+/** Latest root-anchored `reader_focus` snapshot in the session, or null. */
+export function latestReaderFocusEntry(session: DecodedPiSession): DecodedReaderFocus | null {
+  for (let index = session.entries.length - 1; index >= 0; index -= 1) {
+    const decoded = decodeReaderFocusEntry(session.entries[index]);
+    if (decoded) return decoded;
+  }
+  return null;
+}
+
+/** Latest `chapter_bundle` carrying a rolling `ledger` anchored in `spinePrefix`, or null. */
+export function latestChapterBundleForEntries(
+  session: DecodedPiSession,
+  spinePrefix: readonly PiSessionEntry[],
+): DecodedChapterBundle | null {
+  const spineIds = new Set(spinePrefix.map((entry) => entry.id));
+  for (let index = session.entries.length - 1; index >= 0; index -= 1) {
+    const decoded = decodeChapterBundleEntry(session.entries[index]);
+    if (!decoded || decoded.ref.skipped || !decoded.ledger) continue;
+    if (spineIds.has(decoded.ref.anchorId)) return decoded;
+  }
+  return null;
+}
+
+/** Build the epoch-frozen synthetic `GUIDE_BOOK_MEMORY` context entry, or null when nothing is frozen. */
+function buildFrozenBookMemoryEntry(
+  session: DecodedPiSession,
+  earlierSpine: readonly PiSessionEntry[],
+  pinnedMemoryId: string | null,
+  pinnedFocusId: string | null,
+): { entry: PiSessionEntry; replacesLegacyRecaps: boolean } | null {
+  let bundle: DecodedChapterBundle | null = null;
+  if (pinnedMemoryId) {
+    const found = session.entries.find((candidate) => candidate.id === pinnedMemoryId);
+    const decoded = found ? decodeChapterBundleEntry(found) : null;
+    if (decoded?.ledger) bundle = decoded;
+  } else {
+    bundle = latestChapterBundleForEntries(session, earlierSpine);
+  }
+
+  let focus: DecodedReaderFocus | null = null;
+  if (pinnedFocusId) {
+    const found = session.entries.find((candidate) => candidate.id === pinnedFocusId);
+    focus = found ? decodeReaderFocusEntry(found) : null;
+  }
+
+  if (!bundle?.ledger && (!focus || focus.items.length === 0)) return null;
+
+  const content = formatBookMemoryContext({
+    ledger: bundle?.ledger ?? null,
+    pinnedFocus: focus?.items ?? [],
+    dismissedInferred: focus?.dismissedInferred ?? [],
+  });
+  if (!content) return null;
+
+  const idSuffix = [bundle?.entryId, focus?.entryId].filter(Boolean).join(":") || "frozen";
+  const chapterCount = bundle?.ledger?.milestones.length ?? 0;
+  return {
+    entry: {
+      type: "custom_message",
+      id: `guide-memory:${idSuffix}`,
+      parentId: null,
+      timestamp: bundle?.timestamp ?? focus?.timestamp ?? new Date(0).toISOString(),
+      customType: GUIDE_BOOK_MEMORY,
+      content,
+      display: false,
+      details: {
+        memoryEntryId: bundle?.entryId ?? null,
+        focusEntryId: focus?.entryId ?? null,
+        chapterCount,
+      },
+    },
+    replacesLegacyRecaps: Boolean(bundle?.ledger),
+  };
+}
+
 /**
  * Model-context projection of the active branch: the entries the LLM sees.
  *
  * Applies the branch's latest compaction or `guide_window_cut` (whichever is
- * newer), keeping all earlier chapter recaps in context, then applies the
- * latest `context_prune`, replacing prunable tool results up to its
- * `throughEntryId` with placeholders (marked `pruned: true`; the tool call
- * pairing and any `guide` metadata are kept).
+ * newer), injecting a single epoch-frozen `<book_memory>` entry when off-spine
+ * `guideMemory` exists (or keeping legacy on-spine `guideRecap`s otherwise),
+ * then applies the latest `context_prune`, replacing prunable tool results up
+ * to its `throughEntryId` with placeholders.
  * Use this only for model-facing concerns (context messages, snapshot/model-
  * change bookkeeping, maintenance cut points); UI and session-level logic use
  * `activeBranch`.
@@ -400,12 +707,19 @@ export function contextBranch(session: DecodedPiSession): PiSessionEntry[] {
     const beforeCut = keptIndex >= 0 ? keptIndex : cutIndex;
     const earlier = path.slice(0, beforeCut);
     const snapshot = [...earlier].reverse().find((entry) => entry.type === "custom_message" && entry.customType === "bookSnapshot");
-    const recaps = earlier.filter(isGuideRecapEntry);
+    const frozen = buildFrozenBookMemoryEntry(
+      session,
+      earlier,
+      string(latestWindowCut.memoryEntryId),
+      string(latestWindowCut.focusEntryId),
+    );
+    const recaps = frozen?.replacesLegacyRecaps ? [] : earlier.filter(isGuideRecapEntry);
     const keptBefore = keptIndex >= 0 ? path.slice(keptIndex, cutIndex) : [];
     const keptAfter = path.slice(cutIndex + 1);
     const hasSnapshotAfter = [...keptBefore, ...keptAfter].some((entry) => entry.type === "custom_message" && entry.customType === "bookSnapshot");
     projected = [
       ...(!hasSnapshotAfter && snapshot ? [snapshot] : []),
+      ...(frozen ? [frozen.entry] : []),
       ...recaps,
       ...keptBefore.filter((entry) => !isGuideWindowCutEntry(entry)),
       ...keptAfter.filter((entry) => !isGuideWindowCutEntry(entry)),
@@ -413,11 +727,18 @@ export function contextBranch(session: DecodedPiSession): PiSessionEntry[] {
   } else if (latestCompaction) {
     const firstKeptId = string(latestCompaction.firstKeptEntryId);
     const keptIndex = firstKeptId ? path.findIndex((entry) => entry.id === firstKeptId) : -1;
-    // Chapter recaps outlive the turns they followed: the model keeps every
-    // one, right after the summary, which leaves them out.
-    const recaps = path.slice(0, keptIndex >= 0 ? keptIndex : compactIndex).filter(isGuideRecapEntry);
+    const earlier = path.slice(0, keptIndex >= 0 ? keptIndex : compactIndex);
+    const frozen = buildFrozenBookMemoryEntry(
+      session,
+      earlier,
+      string(latestCompaction.memoryEntryId),
+      string(latestCompaction.focusEntryId),
+    );
+    // Chapter recaps outlive the turns they followed when no off-spine ledger replaces them.
+    const recaps = frozen?.replacesLegacyRecaps ? [] : earlier.filter(isGuideRecapEntry);
     projected = [
       latestCompaction,
+      ...(frozen ? [frozen.entry] : []),
       ...recaps,
       ...(keptIndex >= 0 ? path.slice(keptIndex, compactIndex) : []),
       ...path.slice(compactIndex + 1),
@@ -1298,10 +1619,12 @@ export function sideThreadContextEntries(
   preferredSideLeafId?: string | null,
   preferredRevisions?: ReadonlyMap<string, string>,
 ): PiSessionEntry[] {
-  const spineEntries = session.entries.filter((entry) => !isOffSpineEntry(entry));
   const spineContext = spineEndEntryId
     ? applyActiveStepRevisions(
-        contextBranch({ header: session.header, entries: spineEntries, leafId: spineEndEntryId }),
+        // Keep `session.entries` so `contextBranch` can resolve off-spine
+        // `guideMemory` entries pinned by cuts on the spine prefix; `activeBranch`
+        // walks `parentId` from `spineEndEntryId` so off-spine entries are never traversed.
+        contextBranch({ header: session.header, entries: session.entries, leafId: spineEndEntryId }),
         session,
         preferredRevisions,
       )
@@ -1597,7 +1920,7 @@ export function stepRevisionContextEntries(
   const prefixLeafId = spine[beforeIdx].id;
   const prefixContext = contextBranch({
     header: session.header,
-    entries: spineEntries,
+    entries: session.entries,
     leafId: prefixLeafId,
   });
   return applyActiveStepRevisions(prefixContext, session, preferredRevisions);
@@ -1642,26 +1965,34 @@ export function sessionSummary(value: unknown): AgentSessionSummary {
  * the explanation that followed it (respecting active off-spine step revisions
  * when present). Side questions are left out.
  */
-export function guidedTurns(
+export function guidedTurnRecords(
   session: DecodedPiSession,
   preferredRevisions?: ReadonlyMap<string, string>,
-): Array<{ step: RecordedGuideStep; text: string }> {
-  const turns: Array<{ step: RecordedGuideStep; text: string }> = [];
-  let current: { step: RecordedGuideStep; text: string } | null = null;
+): Array<{ step: RecordedGuideStep; text: string; entryId: string }> {
+  const turns: Array<{ step: RecordedGuideStep; text: string; entryId: string }> = [];
+  let current: { step: RecordedGuideStep; text: string; entryId: string } | null = null;
   const entries = applyActiveStepRevisions(activeBranch(session), session, preferredRevisions);
   for (const entry of entries) {
     const role = messageRole(entry);
     const step = role ? decodeGuide(entry.guide) : null;
     if (step) {
-      current = { step, text: "" };
+      current = { step, text: "", entryId: entry.id };
       turns.push(current);
     } else if (role === "user") {
       current = null;
     } else if (role === "assistant" && current) {
       current.text += contentText(object(entry.message)?.content);
+      current.entryId = entry.id;
     }
   }
   return turns;
+}
+
+export function guidedTurns(
+  session: DecodedPiSession,
+  preferredRevisions?: ReadonlyMap<string, string>,
+): Array<{ step: RecordedGuideStep; text: string }> {
+  return guidedTurnRecords(session, preferredRevisions).map(({ step, text }) => ({ step, text }));
 }
 
 /** All decoded chapter recaps (with text) on the active branch, oldest first (latest wins per chapter range). */
@@ -1672,9 +2003,139 @@ export function guideRecaps(session: DecodedPiSession): Array<Omit<GuideRecapMar
   });
 }
 
-/** The chapters of each recap on the active branch. */
+/**
+ * The chapters covered by either off-spine `guideMemory` (`chapter_bundle`,
+ * including `skipped: true`) or legacy on-spine `guideRecap` entries on the
+ * active branch. Used by `dueRecap` and sliding-window eviction safety.
+ */
 export function guideRecapChapters(session: DecodedPiSession): Array<Omit<GuideRecapMarker, "role" | "text">> {
-  return guideRecaps(session).map(({ text: _text, ...chapters }) => chapters);
+  const spine = activeBranch(session);
+  const spineIds = new Set(spine.map((entry) => entry.id));
+  const covered: Array<Omit<GuideRecapMarker, "role" | "text">> = guideRecaps(session).map(
+    ({ text: _text, ...chapters }) => chapters,
+  );
+  for (const entry of session.entries) {
+    const decoded = decodeChapterBundleEntry(entry);
+    if (!decoded || !spineIds.has(decoded.ref.anchorId)) continue;
+    covered.push({
+      chapterIndex: decoded.ref.chapterIndex,
+      ...(decoded.ref.chapterTitle ? { chapterTitle: decoded.ref.chapterTitle } : {}),
+      ...(decoded.ref.throughChapterIndex !== undefined ? { throughChapterIndex: decoded.ref.throughChapterIndex } : {}),
+      ...(decoded.ref.throughChapterTitle ? { throughChapterTitle: decoded.ref.throughChapterTitle } : {}),
+    });
+  }
+  return covered;
+}
+
+/** Stable fallback key for chapter digests not bound to a specific `runAnchorId`. */
+export function guideDigestRangeKey(chapterIndex: number, throughChapterIndex?: number): string {
+  return `ch:${chapterIndex}:${throughChapterIndex ?? chapterIndex}`;
+}
+
+/**
+ * Full off-spine Guide memory snapshot projected for the active spine branch
+ * (spoiler-free on rollback, merging legacy `guideRecap` entries as read-only
+ * fallback cards until regenerated).
+ */
+export function guideMemorySnapshot(
+  session: DecodedPiSession,
+  runtimeStatus?: {
+    generatingChapters?: readonly number[];
+    failedChapters?: Readonly<Record<number, string>>;
+  },
+): GuideMemorySnapshot {
+  const spine = activeBranch(session);
+  const spineIds = new Set(spine.map((entry) => entry.id));
+  const digests: Record<string, GuideChapterDigestRecord> = {};
+  const bundledRanges = new Set<string>();
+  let ledger: GuideBookLedgerRecord | null = null;
+
+  for (const entry of session.entries) {
+    const decoded = decodeChapterBundleEntry(entry);
+    if (!decoded || !spineIds.has(decoded.ref.anchorId)) continue;
+    const rangeKey = guideDigestRangeKey(decoded.ref.chapterIndex, decoded.ref.throughChapterIndex);
+    if (decoded.digest && !decoded.ref.skipped) {
+      bundledRanges.add(rangeKey);
+      const mapKey = decoded.ref.runAnchorId ?? rangeKey;
+      digests[mapKey] = {
+        entryId: decoded.entryId,
+        timestamp: decoded.timestamp,
+        anchorId: decoded.ref.anchorId,
+        runAnchorId: decoded.ref.runAnchorId,
+        chapterIndex: decoded.ref.chapterIndex,
+        ...(decoded.ref.chapterTitle ? { chapterTitle: decoded.ref.chapterTitle } : {}),
+        ...(decoded.ref.throughChapterIndex !== undefined ? { throughChapterIndex: decoded.ref.throughChapterIndex } : {}),
+        ...(decoded.ref.throughChapterTitle ? { throughChapterTitle: decoded.ref.throughChapterTitle } : {}),
+        digest: decoded.digest,
+        ...(decoded.modelId ? { modelId: decoded.modelId } : {}),
+      };
+    }
+    if (decoded.ledger && !decoded.ref.skipped) {
+      ledger = {
+        entryId: decoded.entryId,
+        timestamp: decoded.timestamp,
+        anchorId: decoded.ref.anchorId,
+        chapterIndex: decoded.ref.chapterIndex,
+        ...(decoded.ref.chapterTitle ? { chapterTitle: decoded.ref.chapterTitle } : {}),
+        ...(decoded.ref.throughChapterIndex !== undefined ? { throughChapterIndex: decoded.ref.throughChapterIndex } : {}),
+        ...(decoded.ref.throughChapterTitle ? { throughChapterTitle: decoded.ref.throughChapterTitle } : {}),
+        ledger: decoded.ledger,
+      };
+    }
+  }
+
+  // Legacy on-spine `guideRecap` fallback for chapters not yet upgraded to `chapter_bundle`.
+  for (const entry of dedupeRecapEntries(spine)) {
+    const recap = decodeRecap(entry);
+    if (!recap) continue;
+    const rangeKey = guideDigestRangeKey(recap.chapterIndex, recap.throughChapterIndex);
+    if (bundledRanges.has(rangeKey)) continue;
+    const firstLine = recap.text.split(/\n+/).map((line) => line.trim()).find(Boolean) ?? "";
+    digests[rangeKey] = {
+      entryId: entry.id,
+      timestamp: entry.timestamp,
+      anchorId: entry.id,
+      runAnchorId: null,
+      chapterIndex: recap.chapterIndex,
+      ...(recap.chapterTitle ? { chapterTitle: recap.chapterTitle } : {}),
+      ...(recap.throughChapterIndex !== undefined ? { throughChapterIndex: recap.throughChapterIndex } : {}),
+      ...(recap.throughChapterTitle ? { throughChapterTitle: recap.throughChapterTitle } : {}),
+      digest: {
+        thesis: firstLine.slice(0, 180),
+        points: [],
+        anchors: [],
+        quotes: [],
+        milestone: firstLine.slice(0, 180),
+        rawFallback: recap.text,
+        legacy: true,
+      },
+    };
+  }
+
+  const focus = latestReaderFocusEntry(session);
+  return {
+    digests,
+    ledger,
+    pinnedFocus: focus?.items ?? [],
+    dismissedInferred: focus?.dismissedInferred ?? [],
+    generatingChapters: [...(runtimeStatus?.generatingChapters ?? [])],
+    failedChapters: { ...(runtimeStatus?.failedChapters ?? {}) },
+  };
+}
+
+/**
+ * Active user-pinned Reader Focus items that are NOT yet baked into the latest
+ * `guide_window_cut`'s frozen `<book_memory>` header (pre-first-cut or edited
+ * mid-epoch). Passed inside per-turn `readingContext` so Prompt Cache stays intact.
+ */
+export function pendingReaderFocusDelta(session: DecodedPiSession): GuideReaderFocusItem[] | null {
+  const focus = latestReaderFocusEntry(session);
+  if (!focus || focus.items.length === 0) return null;
+  const path = activeBranch(session);
+  const latestCut = [...path].reverse().find(isGuideWindowCutEntry);
+  if (!latestCut) return focus.items;
+  if (string(latestCut.focusEntryId) === focus.entryId) return null;
+  return focus.items;
 }
 
 export function newEntry(type: string, parentId: string | null, fields: Record<string, unknown>): PiSessionEntry {

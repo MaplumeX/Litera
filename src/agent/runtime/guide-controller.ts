@@ -9,6 +9,7 @@ import type { GuideBlockTarget, GuidePageMarks } from "@/lib/guide-marks";
 import type {
   AgentEvent,
   GuideContextStats,
+  GuideReaderFocusItem,
   GuideRequest,
   GuideSelection,
   GuideStep,
@@ -40,6 +41,9 @@ export type GuideRuntimePort = Pick<
   | "restoreGuidedSession"
   | "guideContextStats"
   | "resetGuideContext"
+  | "updateReaderFocus"
+  | "regenerateChapterMemory"
+  | "refreshBookLedger"
   | "nextGuideStep"
   | "guideStepAfterChapter"
   | "guideStepAtHref"
@@ -336,6 +340,18 @@ export class GuideController {
 
   refreshAfterSync(listRequestId?: string): Promise<void> {
     return this.runtime.refreshAfterSync(listRequestId);
+  }
+
+  updateReaderFocus(update: { items?: GuideReaderFocusItem[]; dismissedInferred?: string[] }): Promise<void> {
+    return this.runtime.updateReaderFocus(update);
+  }
+
+  regenerateChapterMemory(chapterIndex: number, runAnchorId?: string | null): Promise<void> {
+    return this.runtime.regenerateChapterMemory(chapterIndex, runAnchorId);
+  }
+
+  refreshBookLedger(): Promise<void> {
+    return this.runtime.refreshBookLedger();
   }
 }
 

@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tip } from "@/components/ui/tooltip";
+import { GuideChapterDigestCard } from "./GuideChapterDigestCard";
 import { GuideIncompleteStepCard } from "./GuideIncompleteStepCard";
 import { GuideSideThread } from "./GuideSideThread";
 import { GuideStepSection, type GuideStepAction } from "./GuideStepSection";
@@ -53,6 +54,7 @@ interface GuideChapterGroupProps {
   onUndoLatestStep?: () => void;
   onRereadChapter?: (run: GuideChapterRun) => void;
   onRollbackChapter?: (run: GuideChapterRun) => void;
+  onRegenerateChapterMemory?: (chapterIndex: number, runAnchorId?: string | null) => void;
   onSwitchBranch: (anchorId: string, direction: -1 | 1) => void;
   editingQaId: string | null;
   editDraft: string;
@@ -116,6 +118,7 @@ export function GuideChapterGroup({
   onUndoLatestStep,
   onRereadChapter,
   onRollbackChapter,
+  onRegenerateChapterMemory,
   onSwitchBranch,
   editingQaId,
   editDraft,
@@ -305,6 +308,18 @@ export function GuideChapterGroup({
             </Fragment>
           );
         })}
+
+        <GuideChapterDigestCard
+          chapterIndex={run.chapterIndex}
+          runAnchorId={run.anchorEntryId}
+          record={run.digest}
+          generating={run.digestGenerating}
+          error={run.digestError}
+          bookReady={bookReady}
+          isStreaming={isStreaming}
+          readOnly={readOnly}
+          onRegenerate={onRegenerateChapterMemory}
+        />
 
         <GuideSideThread
           threads={run.sideThreads}

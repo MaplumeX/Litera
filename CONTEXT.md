@@ -29,7 +29,7 @@ One assistant conversation about a book. A book has many sessions; a session can
 _Avoid_: Chat, conversation (too generic)
 
 **Guided session**:
-A Session in which the assistant takes the reader through the Book part by part, in order, explaining each part in full. Fixed at creation; each Book has one canonical Guided session presented in its own top-level Guide workspace (archived or legacy Guided sessions remain readable). Its model context stays lean via a coherence-leaning sliding window relayed by Chapter recaps (with automatic clearing on non-adjacent chapter jumps and a manual reset divider). Only a Guided step the assistant takes moves the reading on; follow-up questions branch per chapter as off-spine side-threads anchored to the viewed chapter run, and single-step re-explanations are stored as off-spine step revisions anchored to that step (with pinned source spans and local version switching), so neither moves the Guide cursor nor disturbs later chapters. Rewinding the spine is limited to undoing the latest tip step or an explicit, confirmation-gated chapter rollback.
+A Session in which the assistant takes the reader through the Book part by part, in order, explaining each part in full. Fixed at creation; each Book has one canonical Guided session presented in its own top-level Guide workspace (archived or legacy Guided sessions remain readable). Its model context stays lean via a coherence-leaning sliding window relayed by epoch-frozen Book memory (with automatic clearing on non-adjacent chapter jumps and a manual reset divider). Only a Guided step the assistant takes moves the reading on; follow-up questions branch per chapter as off-spine side-threads anchored to the viewed chapter run, and single-step re-explanations are stored as off-spine step revisions anchored to that step (with pinned source spans and local version switching), so neither moves the Guide cursor nor disturbs later chapters. Rewinding the spine is limited to undoing the latest tip step or an explicit, confirmation-gated chapter rollback.
 _Avoid_: Tutor mode, read-along, guided mode
 
 **Guided step**:
@@ -41,8 +41,12 @@ The furthest block a Guided session has reached: the furthest end of the guided 
 _Avoid_: Bookmark, reading position (that is the Book's), latest step
 
 **Chapter recap**:
-A short account of one chapter, written by the assistant in the background when a Guided session finishes the chapter (every part retold) and recorded on the Session's branch. Chapters that one Guided step finishes together share one recap. Kept silently in the model's context for the rest of the Session, past sliding-window advances and Compaction, without cluttering the reader's transcript. Belongs to the Session, not the Book.
+A structured, genre-adaptive synthesis of one finished chapter (thesis, core progression, retrieval anchors, and optional verbatim Citations), generated asynchronously off-spine without blocking Continue and shown to the reader as a collapsible card at the end of that chapter in the Guide workspace. Chapters that one Guided step finishes together share one recap; trivial short chapters skip standalone generation. Belongs to the Session, not the Book, and reverts automatically on chapter rollback.
 _Avoid_: Chapter summary, notes
+
+**Book memory**:
+A compact, bounded-size rolling ledger for a Guided session—tracking the book's overarching arc, deterministically merged chapter milestones, evolving concepts and characters, open threads, and reader focus (both AI-distilled from chapter side-threads and user-pinned notes). Stored off-spine alongside Chapter recaps (with user-pinned focus notes anchored at the session root so rollbacks preserve them). Visible to the reader in the Guide memory panel, while injected into the model's context as a single `<book_memory>` block pinned at sliding-window cuts and Compaction so Prompt Cache prefixes stay untouched between cuts. Belongs to the Session, not the Book.
+_Avoid_: Long-term memory dump, global notes
 
 **Compaction**:
 A Session event that replaces older messages in the model's context with a summary entry. The full transcript stays visible to the user; only the model-facing projection is truncated. The transcript marks the point with a compaction notice (a collapsible divider showing the summary).

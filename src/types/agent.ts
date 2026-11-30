@@ -117,6 +117,130 @@ export interface GuideContextStats {
   recapCount: number;
   activeTokens: number;
   windowTarget: number;
+  hasLedger?: boolean;
+  ledgerChapterCount?: number;
+  focusCount?: number;
+}
+
+/** One retrieval anchor (key term, character, concept, or motif) in a Chapter recap. */
+export interface GuideDigestAnchor {
+  term: string;
+  note: string;
+}
+
+/** Reader-facing structured Chapter recap archived per finished chapter run. */
+export interface GuideChapterDigest {
+  thesis: string;
+  points: string[];
+  anchors: GuideDigestAnchor[];
+  /** Optional verbatim citations like `[exact quote](cite:3)`. */
+  quotes: string[];
+  /** Single-sentence milestone used by the whole-book progression timeline. */
+  milestone: string;
+  /** Raw text fallback when parsing degraded output or legacy `guideRecap`. */
+  rawFallback?: string;
+  /** True when projected from a legacy on-spine `guideRecap` entry. */
+  legacy?: boolean;
+}
+
+/** One chapter milestone row inside the rolling Book memory ledger. */
+export interface GuideLedgerMilestone {
+  chapterIndex: number;
+  chapterTitle?: string;
+  throughChapterIndex?: number;
+  throughChapterTitle?: string;
+  runAnchorId?: string | null;
+  summary: string;
+}
+
+/** One evolving concept, character, or mechanism tracked across chapters. */
+export interface GuideLedgerEntity {
+  name: string;
+  note: string;
+  chapters?: string;
+}
+
+/** One unresolved question, foreshadowing, or narrative/argument tension. */
+export interface GuideLedgerThread {
+  text: string;
+  chapter?: string;
+}
+
+/** Compact, bounded-size rolling Book memory ledger shared by model and UI. */
+export interface GuideBookLedger {
+  arcSummary: string;
+  milestones: GuideLedgerMilestone[];
+  entities: GuideLedgerEntity[];
+  openThreads: GuideLedgerThread[];
+  /** AI-distilled reader focus points from chapter side-thread Q&As. */
+  inferredFocus: string[];
+}
+
+/** One user-authored Reader Focus note (root-anchored, never overwritten by AI). */
+export interface GuideReaderFocusItem {
+  id: string;
+  text: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+/** Off-spine `guideMemory` tag on a Pi Session entry. */
+export type GuideMemoryRef =
+  | {
+      kind: "chapter_bundle";
+      anchorId: string;
+      runAnchorId: string | null;
+      chapterIndex: number;
+      chapterTitle?: string;
+      throughChapterIndex?: number;
+      throughChapterTitle?: string;
+      skipped?: boolean;
+    }
+  | {
+      kind: "reader_focus";
+      anchorId: null;
+    };
+
+/** One resolved Chapter recap record projected for UI and search. */
+export interface GuideChapterDigestRecord {
+  entryId: string;
+  timestamp: string;
+  anchorId: string | null;
+  runAnchorId: string | null;
+  chapterIndex: number;
+  chapterTitle?: string;
+  throughChapterIndex?: number;
+  throughChapterTitle?: string;
+  digest: GuideChapterDigest;
+  modelId?: string;
+}
+
+/** Resolved rolling Book memory ledger record on the active spine. */
+export interface GuideBookLedgerRecord {
+  entryId: string;
+  timestamp: string;
+  anchorId: string;
+  chapterIndex: number;
+  chapterTitle?: string;
+  throughChapterIndex?: number;
+  throughChapterTitle?: string;
+  ledger: GuideBookLedger;
+}
+
+/** Full off-spine Guide memory projection delivered to UI components. */
+export interface GuideMemorySnapshot {
+  /** Latest digest keyed by `runAnchorId` (or `"ch:<from>:<to>"` for legacy recaps). */
+  digests: Record<string, GuideChapterDigestRecord>;
+  /** Latest rolling Book memory ledger on the active spine, or null. */
+  ledger: GuideBookLedgerRecord | null;
+  /** User-pinned Reader Focus items (root-anchored). */
+  pinnedFocus: GuideReaderFocusItem[];
+  /** Normalized AI-inferred focus texts explicitly dismissed by the user. */
+  dismissedInferred: string[];
+  /** Chapters currently generating memory in the background. */
+  generatingChapters: number[];
+  /** Chapters whose most recent background memory generation failed. */
+  failedChapters: Record<number, string>;
 }
 
 export interface BranchOption {
@@ -299,6 +423,7 @@ type PromptCorrelation = SessionCorrelation & {
 type SideThreadsPayload = {
   sideThreads?: Record<string, SideThreadSnapshot>;
   stepRevisions?: Record<string, StepRevisionSnapshot>;
+  guideMemory?: GuideMemorySnapshot;
 };
 
 export type AgentEvent = EventEnvelope & (
@@ -322,6 +447,8 @@ export type AgentEvent = EventEnvelope & (
   // A chapter recap was written after a guided turn, in the same background
   // task as context maintenance.
   | ({ type: "guide_recap_added"; messages: AgentMessage[]; anchors: string[]; navigation: Record<string, AnchorBranchInfo> } & SideThreadsPayload & SessionCorrelation)
+  // Off-spine Guide memory (chapter digest, rolling ledger, reader focus, or background status) changed.
+  | ({ type: "guide_memory_updated"; guideMemory: GuideMemorySnapshot } & SessionCorrelation)
   // A Guided session's sliding window advanced or was manually reset.
   | ({ type: "guide_window_updated"; messages: AgentMessage[]; anchors: string[]; navigation: Record<string, AnchorBranchInfo> } & SideThreadsPayload & SessionCorrelation)
   | ({ type: "session_archived" } & BookCorrelation & { sessionId: string } & RequestCorrelation)

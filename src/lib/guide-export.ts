@@ -90,6 +90,32 @@ export function formatGuideExportMarkdown(
         lines.push("");
       }
     }
+    if (run.digest?.digest) {
+      const digest = run.digest.digest;
+      lines.push("### 本章复盘");
+      lines.push("");
+      if (digest.rawFallback) {
+        lines.push(cleanGuideCitations(digest.rawFallback));
+        lines.push("");
+      } else {
+        if (digest.thesis) {
+          lines.push(digest.thesis);
+          lines.push("");
+        }
+        for (const point of digest.points) {
+          lines.push(`- ${point}`);
+        }
+        if (digest.points.length > 0) lines.push("");
+        for (const anchor of digest.anchors) {
+          lines.push(`- **${anchor.term}**：${anchor.note}`);
+        }
+        if (digest.anchors.length > 0) lines.push("");
+        for (const quote of digest.quotes) {
+          lines.push(`> ${cleanGuideCitations(quote)}`);
+        }
+        if (digest.quotes.length > 0) lines.push("");
+      }
+    }
     if (includeSideQuestions && run.sideThreads.length > 0) {
       for (const qa of run.sideThreads) {
         if (!qa.answer.trim()) continue;

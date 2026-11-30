@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeBranch, applyActiveStepRevisions, branchLeafId, branchNavigation, contextBranch, convertPiContextToLlm, decodeGuide, decodePiSession, decodeStepRevision, guidedTurns, guideRecapChapters, guideSpineRuns, isOffSpineEntry, isSideThreadEntry, isStepRevisionEntry, ORIGINAL_STEP_REVISION_ID, piContextMessages, piSideThreadContextMessages, resolveGuideRunForAnchor, ROOT_SIDE_THREAD_KEY, sessionConfig, sessionSummary, sideThreadBranchLeafId, sideThreadContextEntries, sideThreadSnapshots, stepRevisionContextEntries, stepRevisionSnapshots, visibleMessageEntries, visibleMessages } from "./pi-session";
+import { activeBranch, applyActiveStepRevisions, branchLeafId, branchNavigation, contextBranch, convertPiContextToLlm, decodeGuide, decodePiSession, decodeStepRevision, GUIDE_BOOK_MEMORY, GUIDE_MEMORY, guidedTurns, guideMemorySnapshot, guideRecapChapters, guideSpineRuns, isGuideMemoryEntry, isOffSpineEntry, isSideThreadEntry, isStepRevisionEntry, ORIGINAL_STEP_REVISION_ID, pendingReaderFocusDelta, piContextMessages, piSideThreadContextMessages, resolveGuideRunForAnchor, ROOT_SIDE_THREAD_KEY, sessionConfig, sessionSummary, sideThreadBranchLeafId, sideThreadContextEntries, sideThreadSnapshots, stepRevisionContextEntries, stepRevisionSnapshots, visibleMessageEntries, visibleMessages } from "./pi-session";
 import type { PiSessionEntry } from "./pi-session";
 
 const timestamp = "2026-08-14T00:00:00Z";
@@ -1118,5 +1118,145 @@ describe("chapter side-threads in Pi sessions", () => {
     const spineWithOrig = applyActiveStepRevisions(activeBranch(session), session, preferOriginal);
     expect(spineWithOrig.map((e) => e.id)).toContain("a2_2");
     expect(spineWithOrig.map((e) => e.id)).not.toContain("rev_custom");
+  });
+
+  it("projects off-spine guideMemory with epoch-frozen book_memory, rollback isolation, and mid-epoch focus deltas", () => {
+    const toolTurn = (
+      userId: string,
+      parentId: string | null,
+      callId: string,
+      resultId: string,
+      answerId: string,
+      toolCallId: string,
+      chapterIndex: number,
+      title: string,
+      answerText: string,
+    ): PiSessionEntry[] => [
+      entry(userId, parentId, "user", `Guide ${title}`),
+      {
+        type: "message",
+        id: callId,
+        parentId: userId,
+        timestamp,
+        message: { role: "assistant", content: [{ type: "toolCall", id: toolCallId, name: "guide_step", arguments: {} }], timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: resultId,
+        parentId: callId,
+        timestamp,
+        guide: { from: { chapterIndex, chapterTitle: title, block: 0 }, to: { chapterIndex, chapterTitle: title, block: 4 } },
+        message: { role: "toolResult", toolCallId, toolName: "guide_step", content: [{ type: "text", text: `source ${title}` }], isError: false, timestamp: 1 },
+      },
+      entry(answerId, resultId, "assistant", answerText),
+    ];
+
+    const focus1: PiSessionEntry = {
+      type: "guide_memory",
+      id: "focus1",
+      parentId: null,
+      timestamp,
+      guideMemory: { kind: "reader_focus", anchorId: null },
+      items: [{ id: "f1", text: "Track concept X", createdAt: timestamp }],
+      dismissedInferred: [],
+    };
+    const mem1: PiSessionEntry = {
+      type: "guide_memory",
+      id: "mem1",
+      parentId: "a1_2",
+      timestamp,
+      guideMemory: { kind: "chapter_bundle", anchorId: "a1_2", runAnchorId: "u1", chapterIndex: 0, chapterTitle: "Chapter 1" },
+      digest: { thesis: "Ch1 thesis", points: ["P1"], anchors: [{ term: "X", note: "Introduced" }], quotes: [], milestone: "Ch1 introduces X." },
+      ledger: {
+        arcSummary: "Arc through Ch1",
+        milestones: [{ chapterIndex: 0, chapterTitle: "Chapter 1", runAnchorId: "u1", summary: "Ch1 introduces X." }],
+        entities: [{ name: "X", note: "First defined", chapters: "Ch.1" }],
+        openThreads: [{ text: "How X evolves", chapter: "Ch.1" }],
+        inferredFocus: ["Reader asked about X"],
+      },
+    };
+    const mem2: PiSessionEntry = {
+      type: "guide_memory",
+      id: "mem2",
+      parentId: "a2_2",
+      timestamp,
+      guideMemory: { kind: "chapter_bundle", anchorId: "a2_2", runAnchorId: "u2", chapterIndex: 1, chapterTitle: "Chapter 2" },
+      digest: { thesis: "Ch2 thesis", points: ["P2"], anchors: [{ term: "X", note: "Refined" }], quotes: [], milestone: "Ch2 refines X." },
+      ledger: {
+        arcSummary: "Arc through Ch2",
+        milestones: [
+          { chapterIndex: 0, chapterTitle: "Chapter 1", runAnchorId: "u1", summary: "Ch1 introduces X." },
+          { chapterIndex: 1, chapterTitle: "Chapter 2", runAnchorId: "u2", summary: "Ch2 refines X." },
+        ],
+        entities: [{ name: "X", note: "Refined in Ch2", chapters: "Ch.1→Ch.2" }],
+        openThreads: [],
+        inferredFocus: [],
+      },
+    };
+    const focus2: PiSessionEntry = {
+      type: "guide_memory",
+      id: "focus2",
+      parentId: null,
+      timestamp,
+      guideMemory: { kind: "reader_focus", anchorId: null },
+      items: [
+        { id: "f1", text: "Track concept X", createdAt: timestamp },
+        { id: "f2", text: "Compare with Y", createdAt: timestamp },
+      ],
+      dismissedInferred: ["Reader asked about X"],
+    };
+
+    const entries: PiSessionEntry[] = [
+      { type: "custom_message", id: "snap1", parentId: null, timestamp, customType: "bookSnapshot", content: "Book snapshot", display: false },
+      focus1,
+      ...toolTurn("u1", "snap1", "a1_1", "tr1", "a1_2", "c1", 0, "Chapter 1", "Ch1 full"),
+      mem1,
+      { type: "guide_window_cut", id: "cut1", parentId: "a1_2", timestamp, firstKeptEntryId: null, reason: "batch", memoryEntryId: "mem1", focusEntryId: "focus1" },
+      ...toolTurn("u2", "cut1", "a2_1", "tr2", "a2_2", "c2", 1, "Chapter 2", "Ch2 full"),
+      // Async mem2 lands AFTER cut1 while Ch2 is still in the active window!
+      mem2,
+      // User edits focus mid-epoch AFTER cut1!
+      focus2,
+    ];
+
+    const session = makeSession(entries, "a2_2");
+    session.header.kind = "guided";
+
+    expect(isGuideMemoryEntry(mem1)).toBe(true);
+    expect(isOffSpineEntry(mem1)).toBe(true);
+    expect(isOffSpineEntry(focus1)).toBe(true);
+    expect(guideRecapChapters(session).map((c) => c.chapterIndex)).toEqual([0, 1]);
+
+    // UI snapshot immediately sees BOTH digests, latest ledger (mem2), and latest focus (focus2).
+    const snap = guideMemorySnapshot(session);
+    expect(Object.keys(snap.digests).sort()).toEqual(["u1", "u2"]);
+    expect(snap.ledger?.entryId).toBe("mem2");
+    expect(snap.pinnedFocus.map((f) => f.text)).toEqual(["Track concept X", "Compare with Y"]);
+
+    // Model context stays FROZEN on mem1 + focus1 (Prompt Cache preserved!) while Ch2 is still in full.
+    const ctx = contextBranch(session);
+    const frozenEntry = ctx.find((e) => e.customType === GUIDE_BOOK_MEMORY);
+    expect(frozenEntry).toBeDefined();
+    expect(String(frozenEntry?.content)).toContain("Arc through Ch1");
+    expect(String(frozenEntry?.content)).not.toContain("Arc through Ch2");
+    expect(String(frozenEntry?.content)).toContain("Track concept X");
+    expect(String(frozenEntry?.content)).not.toContain("Compare with Y");
+    // Ch2 full explanation stays in window without duplicating mem2.
+    expect(ctx.map((e) => e.id)).toContain("a2_2");
+    expect(ctx.some((e) => e.type === GUIDE_MEMORY)).toBe(false);
+
+    // Mid-epoch reader_focus edit is surfaced via pendingReaderFocusDelta for per-turn readingContext!
+    expect(pendingReaderFocusDelta(session)?.map((f) => f.text)).toEqual(["Track concept X", "Compare with Y"]);
+
+    // Rolling back spine leaf to Ch1 hides Ch2 digest & reverts ledger to mem1, while preserving root-anchored reader_focus!
+    const rolledBack = makeSession(entries, "a1_2");
+    const rolledSnap = guideMemorySnapshot(rolledBack);
+    expect(Object.keys(rolledSnap.digests)).toEqual(["u1"]);
+    expect(rolledSnap.ledger?.entryId).toBe("mem1");
+    expect(rolledSnap.pinnedFocus).toHaveLength(2);
+
+    // Chapter 2 side-thread inherits the exact same frozen prefix (mem1 + focus1) for Prompt Cache sharing.
+    const sideCtx = sideThreadContextEntries(session, "u2", "a2_2");
+    expect(sideCtx.find((e) => e.customType === GUIDE_BOOK_MEMORY)?.id).toBe(frozenEntry?.id);
   });
 });

@@ -811,6 +811,7 @@ fn entry_id(entry: &Value) -> Option<&str> {
 fn is_off_spine_entry(entry: &Value) -> bool {
     entry.get("sideThread").is_some_and(Value::is_object)
         || entry.get("stepRevision").is_some_and(Value::is_object)
+        || entry.get("guideMemory").is_some_and(Value::is_object)
 }
 
 fn fallback_spine_leaf_id(entries: &[Value]) -> Option<String> {
@@ -2059,5 +2060,75 @@ mod sync_merge_tests {
         let merged = store.load("book", &id).unwrap();
         assert_eq!(merged.leaf_id.as_deref(), Some("ch4step1"));
         assert_eq!(merged.entries.len(), 4);
+    }
+
+    #[test]
+    fn guide_memory_appends_and_merges_preserve_spine_leaf() {
+        let (_temp, store) = store();
+        let created = store.create_with_kind("book", Some("guided")).unwrap();
+        let id = created.header["id"].as_str().unwrap().to_string();
+
+        // Root-anchored reader focus before the first spine step.
+        let focus = json!({
+            "type": "guide_memory",
+            "id": "focus001",
+            "parentId": Value::Null,
+            "timestamp": Utc::now().to_rfc3339(),
+            "guideMemory": {"kind": "reader_focus", "anchorId": Value::Null},
+            "items": [{"id": "f1", "text": "Track free will theme", "createdAt": Utc::now().to_rfc3339()}]
+        });
+        assert_eq!(
+            store.append("book", &id, None, vec![focus]).unwrap().as_deref(),
+            Some("focus001")
+        );
+        assert_eq!(store.load("book", &id).unwrap().leaf_id, None);
+
+        // Spine advances through Ch1 and Ch2.
+        let mut ch1 = message("ch1step1", None, "Ch1 explanation");
+        ch1["guide"] = json!({"from": {"chapterIndex": 0, "block": 0}, "to": {"chapterIndex": 0, "block": 3}});
+        let mut ch2 = message("ch2step1", Some("ch1step1"), "Ch2 explanation");
+        ch2["guide"] = json!({"from": {"chapterIndex": 1, "block": 0}, "to": {"chapterIndex": 1, "block": 3}});
+        store.append("book", &id, None, vec![ch1.clone(), ch2.clone()]).unwrap();
+        assert_eq!(store.load("book", &id).unwrap().leaf_id.as_deref(), Some("ch2step1"));
+
+        // Async chapter_bundle for Ch1 lands AFTER Ch2 already advanced spine leaf.
+        let bundle = json!({
+            "type": "guide_memory",
+            "id": "mem00001",
+            "parentId": "ch1step1",
+            "timestamp": Utc::now().to_rfc3339(),
+            "guideMemory": {"kind": "chapter_bundle", "anchorId": "ch1step1", "runAnchorId": "ch1step1", "chapterIndex": 0, "chapterTitle": "Ch 1"},
+            "digest": {"thesis": "Introduces premise", "points": ["A"], "anchors": [], "quotes": [], "milestone": "Ch 1 premise"}
+        });
+        assert_eq!(
+            store.append("book", &id, Some("ch1step1"), vec![bundle]).unwrap().as_deref(),
+            Some("mem00001")
+        );
+
+        let loaded = store.load("book", &id).unwrap();
+        assert_eq!(loaded.leaf_id.as_deref(), Some("ch2step1"));
+        assert_eq!(loaded.entries.len(), 4);
+
+        // Merging a remote guide_memory entry preserves spine leaf too.
+        let remote_bundle = json!({
+            "type": "guide_memory",
+            "id": "mem00002",
+            "parentId": "ch2step1",
+            "timestamp": Utc::now().to_rfc3339(),
+            "guideMemory": {"kind": "chapter_bundle", "anchorId": "ch2step1", "runAnchorId": "ch2step1", "chapterIndex": 1, "chapterTitle": "Ch 2"},
+            "digest": {"thesis": "Develops conflict", "points": ["B"], "anchors": [], "quotes": [], "milestone": "Ch 2 conflict"}
+        });
+        let remote = format!(
+            "{}\n{}\n{}\n{}\n",
+            serde_json::to_string(&created.header).unwrap(),
+            serde_json::to_string(&ch1).unwrap(),
+            serde_json::to_string(&ch2).unwrap(),
+            serde_json::to_string(&remote_bundle).unwrap(),
+        );
+        store.merge_remote_session("book", &remote).unwrap();
+
+        let merged = store.load("book", &id).unwrap();
+        assert_eq!(merged.leaf_id.as_deref(), Some("ch2step1"));
+        assert_eq!(merged.entries.len(), 5);
     }
 }

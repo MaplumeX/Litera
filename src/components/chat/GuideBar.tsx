@@ -78,6 +78,8 @@ interface GuideBarProps {
   contextStats?: GuideContextStats | null;
   /** Manually collapse active context while keeping chapter recaps. */
   onResetContext?: () => void;
+  /** Open the interactive Book memory panel (replaces the minimal context popover when provided). */
+  onOpenMemory?: () => void;
 }
 
 function formatCompactTokens(tokens: number): string {
@@ -86,11 +88,32 @@ function formatCompactTokens(tokens: number): string {
 }
 
 /** Above the input of a Guided session: the one-tap ways to read on. */
-export function GuideBar({ nextStep, started, disabled, onContinue, onSkip, onPick, contextStats, onResetContext }: GuideBarProps) {
+export function GuideBar({ nextStep, started, disabled, onContinue, onSkip, onPick, contextStats, onResetContext, onOpenMemory }: GuideBarProps) {
   const { t } = useT();
   const [contextOpen, setContextOpen] = useState(false);
   if (nextStep === undefined) return null;
-  const contextControl = started && contextStats && onResetContext ? (
+  const hasMemorySignal = Boolean(contextStats?.hasLedger || (contextStats?.focusCount ?? 0) > 0 || (contextStats?.recapCount ?? 0) > 0);
+  const contextControl = onOpenMemory ? (
+    <Tip label={t("guide.memory.open")}>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        data-testid="guide-memory-trigger"
+        className="relative shrink-0 rounded-full text-muted-foreground"
+        disabled={disabled}
+        onClick={onOpenMemory}
+        aria-label={t("guide.memory.open")}
+      >
+        <Layers className="h-3.5 w-3.5" />
+        {hasMemorySignal && (
+          <span
+            aria-hidden
+            className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-primary"
+          />
+        )}
+      </Button>
+    </Tip>
+  ) : started && contextStats && onResetContext ? (
     <Popover open={contextOpen} onOpenChange={setContextOpen}>
       <PopoverTrigger asChild>
         <Button
