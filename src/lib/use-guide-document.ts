@@ -27,6 +27,7 @@ const REFRESH_EVENTS = new Set<AgentEvent["type"]>([
   "step_revision_selected",
   "guide_window_updated",
   "guide_recap_added",
+  "guide_memory_updated",
   "session_created",
   "session_archived",
   "session_unarchived",
@@ -143,6 +144,7 @@ export function useGuideDocument(bookId: string, toc: TocItem[]): UseGuideDocume
       branchNavigation: snapshot.navigation,
       sideThreads: snapshot.sideThreads,
       stepRevisions: snapshot.stepRevisions,
+      guideMemory: snapshot.guideMemory ?? null,
       toc: flatToc.map((item) => ({ label: item.label, href: item.href })),
       tocProgress,
     });

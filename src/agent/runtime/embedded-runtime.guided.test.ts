@@ -4,20 +4,20 @@ import { LiteraAgentRuntime, SYSTEM_PROMPT, type RuntimeConfig } from "./embedde
 import { GUIDED_PROMPT, guidedPrompt } from "./guide";
 import type { BookContentPort } from "@/agent/book/book-content";
 import type { SessionPort } from "@/agent/sessions/session-port";
-import type { DecodedPiSession, PiSessionEntry } from "@/agent/sessions/pi-session";
+import { isOffSpineEntry, type DecodedPiSession, type PiSessionEntry } from "@/agent/sessions/pi-session";
 import type { AgentEvent, SessionKind } from "@/types/agent";
 
 const now="2026-08-14T00:00:00Z";
 function session(kind?:SessionKind):DecodedPiSession{return{header:{type:"session",version:3,id:"session-1",timestamp:now,cwd:"",...(kind?{kind}:{})},entries:[],leafId:null};}
 const toc=[
-  {index:0,label:"One",ancestors:[],depth:0,hrefs:["one.xhtml"],chars:100,parts:2,blocks:4,partStarts:[0,2]},
-  {index:1,label:"Two",ancestors:[],depth:0,hrefs:["two.xhtml"],chars:100,parts:1,blocks:2,partStarts:[0]},
+  {index:0,label:"One",ancestors:[],depth:0,hrefs:["one.xhtml"],chars:2000,parts:2,blocks:4,partStarts:[0,2]},
+  {index:1,label:"Two",ancestors:[],depth:0,hrefs:["two.xhtml"],chars:2000,parts:1,blocks:2,partStarts:[0]},
 ];
 const snippets:Record<number,string[]>={0:["a","b","c","d"],1:["e","f"]};
 
 function setup(kind?:SessionKind,guidedStyle:string|null=null,responses:Array<string|ReturnType<typeof fauxAssistantMessage>>=["retelling","title","retelling two","title"],blocks:Record<number,string[]>=snippets){
   let current=session(kind);let diskEntries:PiSessionEntry[]=[];const located:Array<[number,string,unknown]>=[];const batches:PiSessionEntry[][]=[];const systemPrompts:Array<string|undefined>=[];const requests:string[]=[];const created:Array<SessionKind|undefined>=[];const events:AgentEvent[]=[];
-  const sessions:SessionPort={create:async(_book,requested)=>{created.push(requested);diskEntries=[];current=session(requested);return {...current,entries:[...diskEntries]};},list:async()=>[],load:async()=>({...current,entries:[...diskEntries]}),setLeaf:async(_book,_session,leafId)=>{current={...current,entries:[...diskEntries],leafId};return {...current,entries:[...diskEntries]};},delete:async()=>{},append:async(_book,_session,_leaf,entries)=>{batches.push(entries);diskEntries.push(...entries);const leaf=entries.at(-1)?.id??null;current={...current,entries:[...diskEntries],leafId:leaf};return leaf;}};
+  const sessions:SessionPort={create:async(_book,requested)=>{created.push(requested);diskEntries=[];current=session(requested);return {...current,entries:[...diskEntries]};},list:async()=>[],load:async()=>({...current,entries:[...diskEntries]}),setLeaf:async(_book,_session,leafId)=>{current={...current,entries:[...diskEntries],leafId};return {...current,entries:[...diskEntries]};},delete:async()=>{},append:async(_book,_session,_leaf,entries)=>{batches.push(entries);diskEntries.push(...entries);const leaf=entries.at(-1)?.id??null;const offSpine=entries.every(isOffSpineEntry);current={...current,entries:[...diskEntries],leafId:offSpine?current.leafId:leaf};return leaf;}};
   const book:BookContentPort={open:async()=>{},metadata:async()=>({title:"T",author:"A",language:"en",totalChapters:2}),toc:async()=>toc,readChapter:async()=>({chapterIndex:0,chapterNumber:1,part:0,totalParts:2,fromBlock:0,toBlock:1,totalBlocks:4,text:"chapter"}),guideBlocks:async(chapterIndex)=>(blocks[chapterIndex]??[]).map((snippet)=>({snippet,chars:10,heading:0,part:0})),locateGuideBlock:async(chapterIndex,selection,hints)=>{located.push([chapterIndex,selection,hints]);for(const [index,list] of Object.entries(blocks)){const block=list.indexOf(selection.trim());if(block>=0)return{chapterIndex:Number(index),block};}return null;},search:async()=>[],close:()=>{}};
   const faux=createFauxCore({tokensPerSecond:10_000});faux.setResponses(responses.map((response)=>typeof response==="string"?fauxAssistantMessage(response):response));const tools:string[][]=[];
   const config:RuntimeConfig={provider:"custom-test",model:"model",api:faux.api,baseUrl:"https://example.test/v1",apiKey:"secret",thinkingLevel:"off"};
@@ -299,27 +299,55 @@ describe("Guided sessions in the runtime",()=>{
     expect(systemPrompts[0]).not.toContain("Cover the part completely");
   });
 
-  it("writes a recap once the guide finishes a chapter and keeps it in the next step's context",async()=>{
-    const {runtime,batches,requests,events}=setup(undefined,null,[takeStep(),"part one retold","title",takeStep(),"part two retold","The chapter in short.",takeStep(),"chapter two retold"]);
+  it("writes an off-spine chapter bundle once the guide finishes a chapter without duplicating it into the active window",async()=>{
+    const memoryReply=`<chapter_digest>
+<thesis>Chapter One lays out the core premise.</thesis>
+<milestone>Chapter One introduces the core premise.</milestone>
+<points>
+- Part one sets up the question.
+- Part two delivers the core claim.
+</points>
+<anchors>
+- **Core Premise**: Central framing introduced in Ch.1.
+</anchors>
+<quotes></quotes>
+</chapter_digest>
+<book_ledger>
+<arc_summary>The book opens with Chapter One's premise.</arc_summary>
+<entities>
+- **Core Premise** (Ch.1): Central framing.
+</entities>
+<open_threads></open_threads>
+<inferred_focus></inferred_focus>
+</book_ledger>`;
+    const {runtime,batches,requests,events}=setup(undefined,null,[takeStep(),"part one retold","title",takeStep(),"part two retold",memoryReply,takeStep(),"chapter two retold"]);
     await runtime.openBook("book",new ArrayBuffer(1));
     await runtime.newSession(undefined,"guided");
     await runtime.prompt("继续带读",{guideRequest:{}});
     await new Promise((resolve)=>setTimeout(resolve,20));// flush the fire-and-forget title task
     await runtime.settled();
-    expect(batches.flat().some((entry)=>entry.customType==="guideRecap")).toBe(false);
+    expect(batches.flat().some((entry)=>entry.type==="guide_memory")).toBe(false);
     await runtime.prompt("继续带读",{guideRequest:{}});
     await runtime.settled();
-    const recapRequest=requests.at(-1)!;
-    expect(recapRequest).toContain("part one retold");
-    expect(recapRequest).toContain("part two retold");
-    const recap=batches.at(-1)![0];
-    expect(recap).toMatchObject({type:"custom_message",customType:"guideRecap",display:false,details:{chapterIndex:0,chapterTitle:"One",text:"The chapter in short."}});
-    expect(events.find((event)=>event.type==="guide_recap_added")).toBeTruthy();
+    const memoryRequest=requests.at(-1)!;
+    expect(memoryRequest).toContain("part one retold");
+    expect(memoryRequest).toContain("part two retold");
+    expect(memoryRequest).toContain("<toc>");
+    const bundle=batches.flat().find((entry)=>entry.type==="guide_memory");
+    expect(bundle).toMatchObject({
+      type:"guide_memory",
+      guideMemory:{kind:"chapter_bundle",chapterIndex:0,chapterTitle:"One"},
+      digest:{thesis:"Chapter One lays out the core premise."},
+    });
+    const memEvent=[...events].reverse().find((event)=>event.type==="guide_memory_updated");
+    expect(memEvent && memEvent.type==="guide_memory_updated" ? memEvent.guideMemory.ledger?.ledger.arcSummary : "").toContain("Chapter One's premise");
+    // While Ch.1 is still in the active working window, Ch.2 does NOT duplicate Ch.1's ledger into the prefix (Prompt Cache preserved).
     await runtime.prompt("继续带读",{guideRequest:{}});
-    expect(requests.at(-1)).toContain("Chapter recap (chapterIndex 0");
+    expect(requests.at(-1)).toContain("part two retold");
+    expect(requests.at(-1)).not.toContain("Chapter One's premise");
   });
 
-  it("writes one recap for the chapters one step finished",async()=>{
+  it("writes one off-spine chapter bundle for the chapters one step finished",async()=>{
     const {runtime,batches,requests,events}=setup(undefined,null,[takeStep(),"one retold","title",takeStep({toChapterIndex:1}),"rest retold","Both chapters in short."]);
     await runtime.openBook("book",new ArrayBuffer(1));
     await runtime.newSession(undefined,"guided");
@@ -328,15 +356,18 @@ describe("Guided sessions in the runtime",()=>{
     await runtime.settled();
     await runtime.prompt("step two",{});
     await runtime.settled();
-    const recapRequest=requests.at(-1)!;
-    expect(recapRequest).toContain("one retold");
-    expect(recapRequest).toContain("rest retold");
-    expect(recapRequest).toContain("through chapterIndex 1");
-    const recaps=batches.flat().filter((entry)=>entry.customType==="guideRecap");
-    expect(recaps).toHaveLength(1);
-    expect(recaps[0]).toMatchObject({display:false,details:{chapterIndex:0,chapterTitle:"One",throughChapterIndex:1,throughChapterTitle:"Two",text:"Both chapters in short."}});
-    expect(recaps[0].content).toContain("Chapter recap (chapterIndex 0, \"One\" through chapterIndex 1, \"Two\")");
-    expect(events.find((event)=>event.type==="guide_recap_added")).toBeTruthy();
+    const memoryRequest=requests.at(-1)!;
+    expect(memoryRequest).toContain("one retold");
+    expect(memoryRequest).toContain("rest retold");
+    expect(memoryRequest).toContain("through chapterIndex 1");
+    const bundles=batches.flat().filter((entry)=>entry.type==="guide_memory");
+    expect(bundles).toHaveLength(1);
+    expect(bundles[0]).toMatchObject({
+      type:"guide_memory",
+      guideMemory:{kind:"chapter_bundle",chapterIndex:0,chapterTitle:"One",throughChapterIndex:1,throughChapterTitle:"Two"},
+      digest:{rawFallback:"Both chapters in short."},
+    });
+    expect(events.some((event)=>event.type==="guide_memory_updated")).toBe(true);
   });
 
   it("writes no recap in an ordinary Session",async()=>{
@@ -346,7 +377,7 @@ describe("Guided sessions in the runtime",()=>{
     await new Promise((resolve)=>setTimeout(resolve,20));
     await runtime.settled();
     expect(requests).toHaveLength(2);
-    expect(batches.flat().some((entry)=>entry.customType==="guideRecap")).toBe(false);
+    expect(batches.flat().some((entry)=>entry.type==="guide_memory"||entry.customType==="guideRecap")).toBe(false);
   });
 
   it("keeps ordinary Sessions on the default prompt",async()=>{
@@ -356,15 +387,15 @@ describe("Guided sessions in the runtime",()=>{
     expect(systemPrompts[0]).toBe(SYSTEM_PROMPT);
   });
 
-  it("auto-clears prior chapter turns on non-adjacent chapter jumps and supports manual context reset",async()=>{
+  it("auto-clears prior chapter turns on non-adjacent chapter jumps and pins epoch-frozen book_memory on manual reset",async()=>{
     const threeToc=[
-      {index:0,label:"One",ancestors:[],depth:0,hrefs:["one.xhtml"],chars:100,parts:1,blocks:2,partStarts:[0]},
-      {index:1,label:"Two",ancestors:[],depth:0,hrefs:["two.xhtml"],chars:100,parts:1,blocks:2,partStarts:[0]},
-      {index:2,label:"Three",ancestors:[],depth:0,hrefs:["three.xhtml"],chars:100,parts:1,blocks:2,partStarts:[0]},
+      {index:0,label:"One",ancestors:[],depth:0,hrefs:["one.xhtml"],chars:2000,parts:1,blocks:2,partStarts:[0]},
+      {index:1,label:"Two",ancestors:[],depth:0,hrefs:["two.xhtml"],chars:2000,parts:1,blocks:2,partStarts:[0]},
+      {index:2,label:"Three",ancestors:[],depth:0,hrefs:["three.xhtml"],chars:2000,parts:1,blocks:2,partStarts:[0]},
     ];
     let current=session("guided");
     const batches:PiSessionEntry[][]=[];const requests:string[]=[];const events:AgentEvent[]=[];
-    const sessions:SessionPort={create:async(_book,requested)=>{current=session(requested);return current;},list:async()=>[],load:async()=>current,delete:async()=>{},append:async(_book,_session,_leaf,entries)=>{batches.push(entries);return entries.at(-1)?.id??null;}};
+    const sessions:SessionPort={create:async(_book,requested)=>{current=session(requested);return current;},list:async()=>[],load:async()=>current,delete:async()=>{},append:async(_book,_session,_leaf,entries)=>{batches.push(entries);const leaf=entries.at(-1)?.id??null;if(!entries.every(isOffSpineEntry))current.leafId=leaf;return leaf;}};
     const book:BookContentPort={open:async()=>{},metadata:async()=>({title:"T",author:"A",language:"en",totalChapters:3}),toc:async()=>threeToc,readChapter:async(chapterIndex)=>({chapterIndex,chapterNumber:chapterIndex+1,part:0,totalParts:1,fromBlock:0,toBlock:1,totalBlocks:2,text:`text-${chapterIndex}`}),guideBlocks:async()=>[{snippet:"p1",chars:10,heading:0,part:0},{snippet:"p2",chars:10,heading:0,part:0}],locateGuideBlock:async()=>null,search:async()=>[],locateQuote:async()=>({status:"unverified",chapterIndex:0}),readImage:async()=>{throw new Error("no");},close:()=>{}};
     const faux=createFauxCore({tokensPerSecond:10_000});
     faux.setResponses([
@@ -380,19 +411,20 @@ describe("Guided sessions in the runtime",()=>{
     await runtime.prompt("带读：One",{guideRequest:{step:{chapterIndex:0,part:0,totalParts:1}}});
     await new Promise((resolve)=>setTimeout(resolve,20));
     await runtime.settled();
-    // Jump directly from chapter 0 to chapter 2 (non-adjacent): chapter 0 turns drop out while recap stays.
+    // Jump directly from chapter 0 to chapter 2 (non-adjacent): chapter 0 turns drop out while frozen <book_memory> stays.
     await runtime.prompt("带读：Three",{guideRequest:{step:{chapterIndex:2,part:0,totalParts:1}}});
     await runtime.settled();
     const jumpRequest=requests.find((payload)=>payload.includes("带读：Three"))!;
+    expect(jumpRequest).toContain("<book_memory>");
     expect(jumpRequest).toContain("recap-for-ch-one");
     expect(jumpRequest).not.toContain("chapter-one-unique-phrase");
     expect(batches.flat().some((entry)=>entry.type==="guide_window_cut"&&entry.reason==="jump")).toBe(true);
-    // Manual reset emits divider and clears short-term turns while preserving recaps.
+    // Manual reset emits divider and pins the latest ledger covering both Ch.1 and Ch.3.
     await runtime.resetGuideContext();
     expect(events.find((event)=>event.type==="guide_window_updated")).toMatchObject({
       messages:expect.arrayContaining([{role:"guide_cut",reason:"manual"}]),
     });
-    expect(runtime.guideContextStats()).toMatchObject({recapCount:2,activeTokens:0});
+    expect(runtime.guideContextStats()).toMatchObject({recapCount:2,activeTokens:0,hasLedger:true,ledgerChapterCount:2});
     await runtime.prompt("question after reset",{});
     expect(requests.at(-1)).toContain("recap-for-ch-one");
     expect(requests.at(-1)).toContain("recap-for-ch-three");
@@ -505,12 +537,12 @@ describe("Guided sessions in the runtime",()=>{
     expect(q2Request).toContain("Q1 about One part 1");
     expect(q2Request).toContain("Answer to Q1 on One part 1");
 
-    // Step 3: Continue into Ch2 on spine — spine stays pure
+    // Step 3: Continue into Ch2 on spine — spine stays pure (Ch1 full retelling is already in window, no side Q&A noise)
     const requestsBeforeCh2=requests.length;
     await runtime.prompt("继续带读",{guideRequest:{}});
     await runtime.settled();
     const ch2Request=requests[requestsBeforeCh2];
-    expect(ch2Request).toContain("Recap of chapter One");
+    expect(ch2Request).toContain("One part 2 explanation");
     expect(ch2Request).not.toContain("Q1 about One part 1");
     expect(ch2Request).not.toContain("Q2 about One part 2");
 
@@ -728,5 +760,87 @@ describe("Guided sessions in the runtime",()=>{
     expect(abortedEvent && abortedEvent.type==="prompt_aborted"
       ? abortedEvent.messages?.filter((m)=>m.role==="assistant").map((m)=>m.content)
       : []).toEqual(["Ch1 explanation"]);
+  });
+
+  it("never blocks Continue on background memory generation and preserves root-anchored Reader Focus across turns",async()=>{
+    let releaseMemory!:()=>void;
+    const memoryGate=new Promise<void>((resolve)=>{releaseMemory=resolve;});
+    let current=session("guided");
+    let diskEntries:PiSessionEntry[]=[];
+    const batches:PiSessionEntry[][]=[];
+    const requests:string[]=[];
+    const events:AgentEvent[]=[];
+    const sessions:SessionPort={
+      create:async(_book,requested)=>{diskEntries=[];current=session(requested);return {...current,entries:[...diskEntries]};},
+      list:async()=>[],
+      load:async()=>({...current,entries:[...diskEntries]}),
+      setLeaf:async(_book,_session,leafId)=>{current={...current,entries:[...diskEntries],leafId};return {...current,entries:[...diskEntries]};},
+      delete:async()=>{},
+      append:async(_book,_session,_leaf,entries)=>{
+        batches.push(entries);
+        diskEntries.push(...entries);
+        const leaf=entries.at(-1)?.id??null;
+        const offSpine=entries.every(isOffSpineEntry);
+        current={...current,entries:[...diskEntries],leafId:offSpine?current.leafId:leaf};
+        return leaf;
+      },
+    };
+    const book:BookContentPort={
+      open:async()=>{},
+      metadata:async()=>({title:"T",author:"A",language:"en",totalChapters:2}),
+      toc:async()=>toc,
+      readChapter:async()=>({chapterIndex:0,chapterNumber:1,part:0,totalParts:2,fromBlock:0,toBlock:1,totalBlocks:4,text:"chapter"}),
+      guideBlocks:async(chapterIndex)=>(snippets[chapterIndex]??[]).map((snippet)=>({snippet,chars:10,heading:0,part:0})),
+      locateGuideBlock:async()=>null,
+      search:async()=>[],
+      close:()=>{},
+    };
+    const faux=createFauxCore({tokensPerSecond:10_000});
+    faux.setResponses([
+      takeStep({chapterIndex:0,toBlock:3}),"Ch1 full explanation","title",
+      "Ch1 async memory output",
+      takeStep({chapterIndex:1}),"Ch2 full explanation",
+      "Ch2 async memory output",
+    ].map((response)=>typeof response==="string"?fauxAssistantMessage(response):response));
+    const config:RuntimeConfig={provider:"custom-test",model:"model",api:faux.api,baseUrl:"https://example.test/v1",apiKey:"secret",thinkingLevel:"off"};
+    const runtime=new LiteraAgentRuntime({
+      sessions,
+      book,
+      loadConfig:async()=>config,
+      loadStream:async()=>((requestModel,context,options)=>{
+        const serialized=JSON.stringify(context.messages);
+        requests.push(serialized);
+        if(serialized.includes("<chapter_digest>")){
+          const base=faux.streamSimple(requestModel,context,options);
+          const wrapped={...base,result:async()=>{await memoryGate;return base.result();}};
+          return wrapped as ReturnType<typeof faux.streamSimple>;
+        }
+        return faux.streamSimple(requestModel,context,options);
+      }),
+    });
+    runtime.subscribe((event)=>{events.push(event);});
+    await runtime.openBook("book",new ArrayBuffer(1));
+    await runtime.newSession(undefined,"guided");
+
+    // Add a user-pinned Reader Focus before Ch1 even starts.
+    await runtime.updateReaderFocus({items:[{id:"f1",text:"Watch for institutional critiques",createdAt:now}]});
+    expect(runtime.guideContextStats()?.focusCount).toBe(1);
+
+    // Ch1 finishes and kicks off slow async memory task.
+    await runtime.prompt("带读第一章",{guideRequest:{}});
+    await new Promise((resolve)=>setTimeout(resolve,20));
+
+    // User immediately clicks Continue for Ch2 WITHOUT releasing memoryGate — must NOT block!
+    await runtime.prompt("继续带读",{guideRequest:{}});
+    const ch2Req=requests.find((r)=>r.includes("继续带读"))!;
+    expect(ch2Req).toContain("Watch for institutional critiques");
+
+    // Now release the background Ch1 memory task; it lands off-spine cleanly.
+    releaseMemory();
+    await runtime.settled();
+    const memEvents=events.filter((e)=>e.type==="guide_memory_updated");
+    const lastMem=memEvents.at(-1);
+    expect(lastMem && lastMem.type==="guide_memory_updated" ? lastMem.guideMemory.ledger?.chapterIndex : -1).toBe(0);
+    expect(lastMem && lastMem.type==="guide_memory_updated" ? lastMem.guideMemory.pinnedFocus[0]?.text : "").toBe("Watch for institutional critiques");
   });
 });

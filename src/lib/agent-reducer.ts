@@ -8,6 +8,7 @@ import type {
   AnchorBranchInfo,
   AssistantBlock,
   AssistantChatMessage,
+  GuideMemorySnapshot,
   SideThreadSnapshot,
   StepRevisionEntry,
   StepRevisionSnapshot,
@@ -41,6 +42,8 @@ export interface AgentState {
   stepRevisions: Record<string, StepRevisionSnapshot>;
   /** Active in-flight step revision target, or null when not revising a step. */
   activeRevisionTarget: ActiveStepRevisionTarget | null;
+  /** Off-spine Guide memory projection (chapter digests, rolling ledger, reader focus). */
+  guideMemory: GuideMemorySnapshot | null;
   /** True while the trailing user message was optimistically appended before `prompt_started` persisted it. */
   optimisticUserMessage?: boolean;
 }
@@ -72,6 +75,7 @@ export function createAgentState(bookId: string | null = null): AgentState {
     activeSideThreadKey: null,
     stepRevisions: {},
     activeRevisionTarget: null,
+    guideMemory: null,
   };
 }
 
@@ -226,6 +230,7 @@ function applyNavigation(
     navigation?: Record<string, AnchorBranchInfo>;
     sideThreads?: Record<string, SideThreadSnapshot>;
     stepRevisions?: Record<string, StepRevisionSnapshot>;
+    guideMemory?: GuideMemorySnapshot;
   },
 ): AgentState {
   return {
@@ -234,6 +239,7 @@ function applyNavigation(
     branchNavigation: event.navigation ?? {},
     ...(event.sideThreads !== undefined ? { sideThreads: event.sideThreads } : {}),
     ...(event.stepRevisions !== undefined ? { stepRevisions: event.stepRevisions } : {}),
+    ...(event.guideMemory !== undefined ? { guideMemory: event.guideMemory } : {}),
   };
 }
 
@@ -438,6 +444,8 @@ function applyEvent(state: AgentState, event: AgentEvent): AgentState {
       return matchesSession(base, event) ? withLandedMarker({ ...base, compaction: null }, event, "notice") : base;
     case "guide_recap_added":
       return matchesSession(base, event) ? withLandedMarker(base, event, "recap") : base;
+    case "guide_memory_updated":
+      return matchesSession(base, event) ? { ...base, guideMemory: event.guideMemory } : base;
     case "guide_window_updated":
       return matchesSession(base, event) ? applyNavigation({ ...base, messages: event.messages }, event) : base;
     case "session_archived":
@@ -527,7 +535,7 @@ function applyEvent(state: AgentState, event: AgentEvent): AgentState {
         : base;
     case "session_switched":
       return matchesBook(base, event.bookId)
-        ? applyNavigation({ ...base, sessionId: event.sessionId, promptId: null, activeSideThreadKey: null, activeRevisionTarget: null, messages: event.messages, sideThreads: event.sideThreads ?? {}, stepRevisions: event.stepRevisions ?? {}, status: "bookReady", error: null, compaction: null, optimisticUserMessage: false }, event)
+        ? applyNavigation({ ...base, sessionId: event.sessionId, promptId: null, activeSideThreadKey: null, activeRevisionTarget: null, messages: event.messages, sideThreads: event.sideThreads ?? {}, stepRevisions: event.stepRevisions ?? {}, guideMemory: event.guideMemory ?? null, status: "bookReady", error: null, compaction: null, optimisticUserMessage: false }, event)
         : base;
     case "branch_switched":
       if (!matchesBook(base, event.bookId)) return base;
@@ -542,6 +550,7 @@ function applyEvent(state: AgentState, event: AgentEvent): AgentState {
         branchAnchors: event.anchors,
         sideThreads: event.sideThreads ?? base.sideThreads,
         stepRevisions: event.stepRevisions ?? base.stepRevisions,
+        guideMemory: event.guideMemory !== undefined ? event.guideMemory : base.guideMemory,
         optimisticUserMessage: false,
       };
     case "step_revision_selected":
@@ -553,6 +562,7 @@ function applyEvent(state: AgentState, event: AgentEvent): AgentState {
         error: null,
         sideThreads: event.sideThreads ?? base.sideThreads,
         stepRevisions: event.stepRevisions ?? base.stepRevisions,
+        guideMemory: event.guideMemory !== undefined ? event.guideMemory : base.guideMemory,
       };
     case "session_rewound":
       if (!matchesBook(base, event.bookId)) return base;
@@ -579,6 +589,7 @@ function applyEvent(state: AgentState, event: AgentEvent): AgentState {
         activeSideThreadKey: base.sessionId === event.sessionId ? null : base.activeSideThreadKey,
         stepRevisions: base.sessionId === event.sessionId ? {} : base.stepRevisions,
         activeRevisionTarget: base.sessionId === event.sessionId ? null : base.activeRevisionTarget,
+        guideMemory: base.sessionId === event.sessionId ? null : base.guideMemory,
         optimisticUserMessage: base.sessionId === event.sessionId ? false : base.optimisticUserMessage,
         sessions: base.sessions.filter((session) => session.id !== event.sessionId),
       };

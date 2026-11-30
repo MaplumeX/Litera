@@ -26,6 +26,7 @@ import { GuideChapterBar, GuideChapterFooter } from "./GuideChapterBar";
 import { GuideChapterGroup, GuideTimelineDivider } from "./GuideChapterGroup";
 import { GuideControlDock } from "./GuideControlDock";
 import { GuideIncompleteStepCard } from "./GuideIncompleteStepCard";
+import { GuideMemoryPanel } from "./GuideMemoryPanel";
 import { GuideSideThread } from "./GuideSideThread";
 import type { GuideStepAction } from "./GuideStepSection";
 import type { QuoteLocation } from "@/agent/book/book-content";
@@ -157,6 +158,9 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       deleteSession,
       contextStats: guideContextStats,
       resetContext: resetGuideContext,
+      updateReaderFocus,
+      regenerateChapterMemory,
+      refreshBookLedger,
       nextStep: nextGuideStep,
       stepAfterChapter: guideStepAfterChapter,
       stepAtHref: guideStepAtHref,
@@ -203,6 +207,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
     const [computedStep, setComputedStep] = useState<GuideStep | null | undefined>(undefined);
     const [pickedStep, setPickedStep] = useState<GuideStep | null | undefined>(undefined);
     const [rangePickerOpen, setRangePickerOpen] = useState(false);
+    const [memoryPanelOpen, setMemoryPanelOpen] = useState(false);
     const [railWidth, setRailWidth] = useState(loadSessionRailWidth);
     const railResizeRef = useRef<{ startX: number; startWidth: number; maxWidth: number } | null>(
       null,
@@ -337,6 +342,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
           activeSideThreadKey: state.activeSideThreadKey,
           stepRevisions: isGuided ? state.stepRevisions : undefined,
           activeRevisionTarget: state.activeRevisionTarget,
+          guideMemory: isGuided ? state.guideMemory : null,
           isStreaming,
         }),
       [
@@ -347,6 +353,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
         state.activeSideThreadKey,
         state.branchAnchors,
         state.branchNavigation,
+        state.guideMemory,
         state.messages,
         state.sessionId,
         state.sideThreads,
@@ -1458,6 +1465,16 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                     onUndoLatestStep={() => void handleUndoLatestStep()}
                     onRereadChapter={(run) => void handleRereadChapter(run)}
                     onRollbackChapter={(run) => void handleRollbackChapter(run)}
+                    onRegenerateChapterMemory={
+                      regenerateChapterMemory
+                        ? (chapterIndex, runAnchorId) => {
+                            setInvokeError(null);
+                            void regenerateChapterMemory(chapterIndex, runAnchorId).catch((err) =>
+                              setInvokeError(String(err)),
+                            );
+                          }
+                        : undefined
+                    }
                     onSwitchBranch={(anchorId, dir) => void handleSwitchBranch(anchorId, dir)}
                     editingQaId={editingQa?.id ?? null}
                     editDraft={editDraft}
@@ -1537,6 +1554,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                     }
                   : undefined
               }
+              onOpenMemory={isGuided ? () => setMemoryPanelOpen(true) : undefined}
               input={input}
               onInputChange={setInput}
               onSend={() => void handleSendQuestion()}
@@ -1590,6 +1608,46 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                 step={nextStep}
                 loadOutline={loadGuideOutline}
                 onPick={(to) => void handleGuideRangePick(to)}
+              />
+            )}
+
+            {isGuided && (
+              <GuideMemoryPanel
+                open={memoryPanelOpen}
+                onOpenChange={setMemoryPanelOpen}
+                memory={document.memory}
+                contextStats={guideContextStats ? guideContextStats() : null}
+                bookReady={bookReady}
+                isStreaming={isStreaming}
+                readOnly={isViewingArchived}
+                onJumpToChapter={(chapterIndex) => {
+                  const runId = findRunIdForChapter(document, chapterIndex);
+                  if (runId) handleSelectRun(runId);
+                }}
+                onRefreshLedger={
+                  refreshBookLedger
+                    ? () => {
+                        setInvokeError(null);
+                        void refreshBookLedger().catch((err) => setInvokeError(String(err)));
+                      }
+                    : undefined
+                }
+                onUpdateReaderFocus={
+                  updateReaderFocus
+                    ? (update) => {
+                        setInvokeError(null);
+                        void updateReaderFocus(update).catch((err) => setInvokeError(String(err)));
+                      }
+                    : undefined
+                }
+                onResetContext={
+                  resetGuideContext
+                    ? () => {
+                        setInvokeError(null);
+                        void resetGuideContext().catch((err) => setInvokeError(String(err)));
+                      }
+                    : undefined
+                }
               />
             )}
 

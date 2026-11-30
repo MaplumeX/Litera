@@ -38,7 +38,7 @@ ${style.trim() || DEFAULT_GUIDED_STYLE}
 
 Start each step's explanation directly, with no preamble, and do not ask whether to continue; the reader has a Continue button. Write in the reader's language.
 
-When the guide finishes a chapter, a chapter recap of it is added to the conversation. Recaps stay with you for the rest of the book, after earlier explanations slide out of the active window: use them to connect back to earlier chapters, and call search_guide_history if you need a specific detail or reader question from an earlier discussion that a recap leaves out.
+When earlier chapters slide out of the active window, a compact <book_memory> block preserves the book's arc, chapter milestones, evolving concepts/characters, open threads, and reader focus notes. Use it to connect back naturally when a concept, character, or earlier reader interest recurs — and call search_guide_history (using terms or chapter milestones from <book_memory>) whenever you need exact wording, arguments, or earlier Q&As that the ledger summarizes.
 </guided_reading>`;
 }
 

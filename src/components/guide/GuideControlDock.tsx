@@ -15,6 +15,7 @@ interface GuideControlDockProps {
   onPick: () => void;
   contextStats?: GuideContextStats | null;
   onResetContext?: () => void;
+  onOpenMemory?: () => void;
   input: string;
   onInputChange: (value: string) => void;
   onSend: () => void;
@@ -44,6 +45,7 @@ export function GuideControlDock({
   onPick,
   contextStats,
   onResetContext,
+  onOpenMemory,
   input,
   onInputChange,
   onSend,
@@ -72,6 +74,7 @@ export function GuideControlDock({
             onPick={onPick}
             contextStats={contextStats}
             onResetContext={onResetContext}
+            onOpenMemory={onOpenMemory}
           />
           {progressionExtras}
         </div>

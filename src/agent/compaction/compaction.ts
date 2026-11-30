@@ -1,6 +1,6 @@
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import { normalizeContext, type Api, type Model, type SimpleStreamOptions } from "@earendil-works/pi-ai";
-import { GUIDE_RECAP, GUIDE_WINDOW_CUT, decodeGuide, isGuideRecapEntry, isPrunableEntry, type PiSessionEntry } from "@/agent/sessions/pi-session";
+import { GUIDE_BOOK_MEMORY, GUIDE_RECAP, GUIDE_WINDOW_CUT, decodeGuide, isGuideBookMemoryEntry, isGuideRecapEntry, isPrunableEntry, type PiSessionEntry } from "@/agent/sessions/pi-session";
 import { imageRefSource } from "@/agent/sessions/image-refs";
 
 /**
@@ -35,6 +35,11 @@ export function guideContextTokens(context: PiSessionEntry[]): { recapCount: num
   for (const entry of context) {
     if (isGuideRecapEntry(entry)) {
       recapCount += 1;
+      continue;
+    }
+    if (isGuideBookMemoryEntry(entry)) {
+      const details = entry.details as { chapterCount?: unknown } | undefined;
+      recapCount += typeof details?.chapterCount === "number" && details.chapterCount > 0 ? details.chapterCount : 1;
       continue;
     }
     if (entry.type === "custom_message" && entry.customType === "bookSnapshot") continue;
@@ -317,7 +322,8 @@ export function prepareGuideWindowAdvance(
     const slice = entries.slice(point.cut, end);
     const stepEntries = slice.filter((entry) => entry.type === "message" && decodeGuide(entry.guide) !== null);
     const tokens = slice.reduce((sum, entry) => (
-      isGuideRecapEntry(entry) || (entry.type === "custom_message" && entry.customType === "bookSnapshot")
+      // Exclude bookSnapshot and frozen memory/recap blocks from active window token counts.
+      isGuideRecapEntry(entry) || isGuideBookMemoryEntry(entry) || (entry.type === "custom_message" && entry.customType === "bookSnapshot")
         ? sum
         : sum + entryTokens(entry)
     ), 0);
@@ -472,8 +478,8 @@ export function serializeConversation(messages: AgentMessage[]): string {
       const content = contentText(message.content);
       if (content) parts.push(`[Tool result ${message.toolName}]: ${truncate(content, TOOL_RESULT_MAX_CHARS)}`);
     } else if (message.role === "custom") {
-      // The context keeps chapter recaps whole (see `contextBranch`).
-      if (message.customType === "bookSnapshot" || message.customType === GUIDE_RECAP) continue;
+      // The context keeps chapter recaps and frozen book memory whole (see `contextBranch`).
+      if (message.customType === "bookSnapshot" || message.customType === GUIDE_RECAP || message.customType === GUIDE_BOOK_MEMORY) continue;
       const content = contentText(message.content);
       if (content) parts.push(`[Reading context]: ${content}`);
     } else if (message.role === "compactionSummary") {
