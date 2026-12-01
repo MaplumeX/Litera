@@ -45,8 +45,8 @@ import {
 } from "@/types/agent-config";
 import {
   listBuiltinModelIds,
-  lookupCatalogModelLimits,
-  type CatalogModelLimits,
+  lookupCatalogModelCapabilities,
+  type CatalogModelCapabilities,
 } from "@/agent/runtime/model-resolution";
 import { useT, type MessageKey } from "@/lib/i18n";
 
@@ -58,6 +58,7 @@ export interface AgentConfigFormProps {
 interface ModelLimitDraft {
   contextWindow: string;
   maxTokens: string;
+  reasoning?: boolean;
 }
 
 function sameModels(a: string[], b: string[]): boolean {
@@ -68,10 +69,15 @@ function toOverrideDrafts(overrides?: Record<string, CustomModelLimits>): Record
   if (!overrides) return {};
   const drafts: Record<string, ModelLimitDraft> = {};
   for (const [id, limits] of Object.entries(overrides)) {
-    if (limits.contextWindow !== undefined || limits.maxTokens !== undefined) {
+    if (
+      limits.contextWindow !== undefined ||
+      limits.maxTokens !== undefined ||
+      limits.reasoning !== undefined
+    ) {
       drafts[id] = {
         contextWindow: limits.contextWindow !== undefined ? String(limits.contextWindow) : "",
         maxTokens: limits.maxTokens !== undefined ? String(limits.maxTokens) : "",
+        ...(limits.reasoning !== undefined ? { reasoning: limits.reasoning } : {}),
       };
     }
   }
@@ -100,13 +106,14 @@ function validateModelLimitDraft(draft?: ModelLimitDraft): {
   if (cw.value !== undefined && mt.value !== undefined && mt.value > cw.value) {
     return { errorKey: "agent.invalidMaxExceedsContext" };
   }
-  if (cw.value === undefined && mt.value === undefined) {
+  if (cw.value === undefined && mt.value === undefined && draft.reasoning === undefined) {
     return { errorKey: null };
   }
   return {
     limits: {
       ...(cw.value !== undefined ? { contextWindow: cw.value } : {}),
       ...(mt.value !== undefined ? { maxTokens: mt.value } : {}),
+      ...(draft.reasoning !== undefined ? { reasoning: draft.reasoning } : {}),
     },
     errorKey: null,
   };
@@ -132,13 +139,17 @@ function sameModelOverrides(
   const keysA = Object.keys(a);
   const bNormalized = b ?? {};
   const keysB = Object.keys(bNormalized).filter(
-    (id) => bNormalized[id]?.contextWindow !== undefined || bNormalized[id]?.maxTokens !== undefined,
+    (id) =>
+      bNormalized[id]?.contextWindow !== undefined ||
+      bNormalized[id]?.maxTokens !== undefined ||
+      bNormalized[id]?.reasoning !== undefined,
   );
   if (keysA.length !== keysB.length) return false;
   return keysA.every(
     (id) =>
       a[id]?.contextWindow === bNormalized[id]?.contextWindow &&
-      a[id]?.maxTokens === bNormalized[id]?.maxTokens,
+      a[id]?.maxTokens === bNormalized[id]?.maxTokens &&
+      a[id]?.reasoning === bNormalized[id]?.reasoning,
   );
 }
 
@@ -179,7 +190,7 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
   const [customModels, setCustomModels] = useState<string[]>([]);
   const [customImageInput, setCustomImageInput] = useState(false);
   const [customModelOverrides, setCustomModelOverrides] = useState<Record<string, ModelLimitDraft>>({});
-  const [catalogLimitHint, setCatalogLimitHint] = useState<CatalogModelLimits | null>(null);
+  const [catalogLimitHint, setCatalogLimitHint] = useState<CatalogModelCapabilities | null>(null);
 
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -270,7 +281,7 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
       return;
     }
     let cancelled = false;
-    void lookupCatalogModelLimits(model).then((hint) => {
+    void lookupCatalogModelCapabilities(model).then((hint) => {
       if (!cancelled) setCatalogLimitHint(hint);
     });
     return () => {
@@ -286,13 +297,34 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
   const probedModelLimits = model ? selectedCustom?.probedLimits?.[model] : undefined;
   const autoContextWindow = probedModelLimits?.contextWindow ?? catalogLimitHint?.contextWindow;
   const autoMaxTokens = probedModelLimits?.maxTokens ?? catalogLimitHint?.maxTokens;
+  const autoReasoning =
+    catalogLimitHint?.api === "openai-completions" ? catalogLimitHint.reasoning : false;
+  const currentReasoningChecked = currentModelDraft?.reasoning ?? autoReasoning;
 
-  const updateCurrentModelLimit = (field: keyof ModelLimitDraft, value: string) => {
+  const updateCurrentModelLimit = (field: "contextWindow" | "maxTokens", value: string) => {
     if (!model) return;
     setCustomModelOverrides((prev) => {
       const current = prev[model] ?? { contextWindow: "", maxTokens: "" };
       const next = { ...current, [field]: value };
-      if (next.contextWindow === "" && next.maxTokens === "") {
+      if (next.contextWindow === "" && next.maxTokens === "" && next.reasoning === undefined) {
+        const { [model]: _removed, ...rest } = prev;
+        return rest;
+      }
+      return { ...prev, [model]: next };
+    });
+  };
+
+  const updateCurrentModelReasoning = (checked: boolean) => {
+    if (!model) return;
+    setCustomModelOverrides((prev) => {
+      const current = prev[model] ?? { contextWindow: "", maxTokens: "" };
+      const reasoning = checked === autoReasoning ? undefined : checked;
+      const next: ModelLimitDraft = {
+        contextWindow: current.contextWindow,
+        maxTokens: current.maxTokens,
+        ...(reasoning !== undefined ? { reasoning } : {}),
+      };
+      if (next.contextWindow === "" && next.maxTokens === "" && next.reasoning === undefined) {
         const { [model]: _removed, ...rest } = prev;
         return rest;
       }
@@ -667,6 +699,21 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
                 <p className="text-2xs text-muted-foreground/80">{t("agent.modelLimitsHint")}</p>
               )}
             </div>
+            <label className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-muted-foreground">{t("agent.modelReasoning")}</div>
+                <div className="text-2xs text-muted-foreground/80">
+                  {catalogLimitHint?.reasoning && !currentReasoningChecked
+                    ? t("agent.modelReasoningCatalogHint")
+                    : t("agent.modelReasoningHint")}
+                </div>
+              </div>
+              <Switch
+                checked={currentReasoningChecked}
+                disabled={saving || !model}
+                onCheckedChange={updateCurrentModelReasoning}
+              />
+            </label>
             <label className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="text-xs font-medium text-muted-foreground">{t("agent.imageInput")}</div>

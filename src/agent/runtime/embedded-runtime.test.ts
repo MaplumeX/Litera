@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { StreamFn } from "@earendil-works/pi-agent-core";
 import { createFauxCore, fauxAssistantMessage, fauxToolCall, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { LiteraAgentRuntime, resolveSafeStreamMaxTokens, SYSTEM_PROMPT, type RuntimeConfig } from "./embedded-runtime";
 import type { BookContentPort } from "@/agent/book/book-content";
@@ -718,6 +719,134 @@ describe("LiteraAgentRuntime",()=>{
     expect(clamped).toBeDefined();
     expect(clamped!).toBeLessThan(32_768);
     expect(clamped!).toBeGreaterThanOrEqual(256);
+  });
+
+  it("routes Google globalThis.fetch requests through guarded native fetch for the stream lifetime",async()=>{
+    const originalFetch=globalThis.fetch;
+    const passthroughFetch=vi.fn(async()=>new Response("other"));
+    const nativeFetchImpl=vi.fn(async()=>new Response("google-native"));
+    globalThis.fetch=passthroughFetch as typeof globalThis.fetch;
+    try{
+      const current=session();
+      const sessions:SessionPort={create:async()=>current,list:async()=>[],load:async()=>current,delete:async()=>{},append:async(_book,_session,_leaf,entries)=>entries[entries.length-1]?.id??null};
+      const book:BookContentPort={open:async()=>{},metadata:async()=>({title:"T",author:"A",language:"en",totalChapters:1}),toc:async()=>[],readChapter:async()=>({chapterIndex:0,chapterNumber:1,part:0,totalParts:1,text:"chapter"}),search:async()=>[],close:()=>{}};
+      const faux=createFauxCore({tokensPerSecond:10_000});
+      faux.setResponses([fauxAssistantMessage("answer"),fauxAssistantMessage("title")]);
+      const config:RuntimeConfig={provider:"google",model:"gemini-2.5-pro",api:"google-generative-ai",baseUrl:"https://generativelanguage.googleapis.com/v1beta",apiKey:"secret",thinkingLevel:"off"};
+      let fetchedDuringStream=false;
+      const runtime=new LiteraAgentRuntime({
+        sessions,
+        book,
+        loadConfig:async()=>config,
+        fetchOptions:{fetchImpl:nativeFetchImpl},
+        loadStream:async()=>((requestModel,context,options)=>{
+          if(!fetchedDuringStream){
+            fetchedDuringStream=true;
+            void globalThis.fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:streamGenerateContent");
+          }
+          return faux.streamSimple(requestModel,context,options);
+        }),
+      });
+      await runtime.openBook("book",new ArrayBuffer(1));
+      await runtime.prompt("hello",{});
+      await new Promise((resolve)=>setTimeout(resolve,20));
+      expect(nativeFetchImpl).toHaveBeenCalledTimes(1);
+      expect(passthroughFetch).not.toHaveBeenCalled();
+      expect(globalThis.fetch).toBe(passthroughFetch);
+    }finally{
+      globalThis.fetch=originalFetch;
+    }
+  });
+
+  it("cancels stalled background maintenance after the wait timeout so a new prompt never hangs",async()=>{
+    const zeroUsage={input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}};
+    const text=(chars:number)=>"a".repeat(chars);
+    const ids=["u1","a1","u2","a2","u3","a3"];
+    const current=session();
+    current.entries=ids.map((id,index)=>index%2
+      ? {type:"message",id,parentId:ids[index-1],timestamp:now,message:{role:"assistant",content:[{type:"text",text:text(20_000)}],usage:zeroUsage,stopReason:"stop",timestamp:2}}
+      : {type:"message",id,parentId:index?ids[index-1]:null,timestamp:now,message:{role:"user",content:text(20_000),timestamp:1}});
+    current.leafId="a3";
+    const sessions:SessionPort={create:async()=>current,list:async()=>[],load:async()=>current,delete:async()=>{},append:async(_book,_session,_leaf,appended)=>appended.at(-1)?.id??null};
+    const book:BookContentPort={open:async()=>{},metadata:async()=>({title:"T",author:"A",language:"en",totalChapters:1}),toc:async()=>[],readChapter:async()=>({chapterIndex:0,chapterNumber:1,part:0,totalParts:1,text:"chapter"}),search:async()=>[],close:()=>{}};
+    const faux=createFauxCore({tokensPerSecond:1_000_000});
+    faux.setResponses([fauxAssistantMessage("first"),fauxAssistantMessage("next answer")]);
+    const config:RuntimeConfig={provider:"custom-test",model:"model",api:faux.api,baseUrl:"https://example.test/v1",apiKey:"secret",thinkingLevel:"off",contextWindow:40_000};
+    let summaryAborted=false;
+    let holdSummary=true;
+    const runtime=new LiteraAgentRuntime({
+      sessions,
+      book,
+      loadConfig:async()=>config,
+      maintenanceWaitTimeoutMs:30,
+      loadStream:async()=>(async(requestModel,context,streamOptions)=>{
+        const isSummary=getCurrentSystemPrompt(context.messages)?.includes("context summarization")??false;
+        if(isSummary&&holdSummary){
+          await new Promise<void>((resolve)=>streamOptions?.signal?.addEventListener("abort",()=>{summaryAborted=true;resolve();},{once:true}));
+          throw new DOMException("Aborted","AbortError");
+        }
+        return faux.streamSimple(requestModel,context,streamOptions);
+      }),
+    });
+    await runtime.openBook("book",new ArrayBuffer(1));
+    await runtime.switchSession("session-1");
+    await runtime.prompt(text(20_000),{});
+    // Next prompt arrives while background compaction is stalled: it aborts the
+    // stalled maintenance after maintenanceWaitTimeoutMs and proceeds cleanly.
+    holdSummary=false;
+    await runtime.prompt("follow-up question",{});
+    expect(summaryAborted).toBe(true);
+  });
+
+  it("aborts in-flight session title generation on closeBook or abort",async()=>{
+    const current=session();
+    const sessions:SessionPort={create:async()=>current,list:async()=>[],load:async()=>current,delete:async()=>{},append:async(_book,_session,_leaf,entries)=>entries[entries.length-1]?.id??null};
+    const book:BookContentPort={open:async()=>{},metadata:async()=>({title:"T",author:"A",language:"en",totalChapters:1}),toc:async()=>[],readChapter:async()=>({chapterIndex:0,chapterNumber:1,part:0,totalParts:1,text:"chapter"}),search:async()=>[],close:()=>{}};
+    const faux=createFauxCore({tokensPerSecond:10_000});
+    faux.setResponses([fauxAssistantMessage("answer")]);
+    const config:RuntimeConfig={provider:"custom-test",model:"model",api:faux.api,baseUrl:"https://example.test/v1",apiKey:"secret",thinkingLevel:"off"};
+    let titleSignal:AbortSignal|undefined;
+    const runtime=new LiteraAgentRuntime({
+      sessions,
+      book,
+      loadConfig:async()=>config,
+      loadStream:async()=>((requestModel,context,options)=>{
+        const isTitle=getCurrentSystemPrompt(context.messages)?.includes("concise chat session titles")??false;
+        if(isTitle){
+          titleSignal=options?.signal;
+          return{result:()=>new Promise<never>(()=>{})} as unknown as ReturnType<StreamFn>;
+        }
+        return faux.streamSimple(requestModel,context,options);
+      }),
+    });
+    await runtime.openBook("book",new ArrayBuffer(1));
+    await runtime.prompt("hello",{});
+    await vi.waitFor(()=>expect(titleSignal).toBeDefined());
+    expect(titleSignal?.aborted).toBe(false);
+    runtime.closeBook();
+    expect(titleSignal?.aborted).toBe(true);
+  });
+
+  it("preserves user thinkingLevel when a custom relay model opts into reasoning",async()=>{
+    const current=session();
+    const sessions:SessionPort={create:async()=>current,list:async()=>[],load:async()=>current,delete:async()=>{},append:async(_book,_session,_leaf,entries)=>entries[entries.length-1]?.id??null};
+    const book:BookContentPort={open:async()=>{},metadata:async()=>({title:"T",author:"A",language:"en",totalChapters:1}),toc:async()=>[],readChapter:async()=>({chapterIndex:0,chapterNumber:1,part:0,totalParts:1,text:"chapter"}),search:async()=>[],close:()=>{}};
+    const faux=createFauxCore({tokensPerSecond:10_000});
+    faux.setResponses([fauxAssistantMessage("answer"),fauxAssistantMessage("title")]);
+    const capturedReasoning:Array<unknown>=[];
+    const config:RuntimeConfig={provider:"custom-relay",model:"openai/gpt-5",api:"openai-completions",baseUrl:"https://relay.example/v1",apiKey:"secret",thinkingLevel:"high",reasoning:true};
+    const runtime=new LiteraAgentRuntime({
+      sessions,
+      book,
+      loadConfig:async()=>config,
+      loadStream:async()=>((requestModel,context,options)=>{
+        capturedReasoning.push((options as {reasoning?:unknown}|undefined)?.reasoning);
+        return faux.streamSimple(requestModel,context,options);
+      }),
+    });
+    await runtime.openBook("book",new ArrayBuffer(1));
+    await runtime.prompt("think deeply",{});
+    expect(capturedReasoning[0]).toBe("high");
   });
 });
 

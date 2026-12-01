@@ -110,6 +110,18 @@ describe("classifyPromptError", () => {
     );
   });
 
+  it("classifies timeout, TLS, and redirect transport failures distinctly", () => {
+    expect(classifyPromptError(new Error("模型网络请求超时 (request timeout)")).code).toBe("timeout");
+    expect(classifyPromptError(new Error("模型响应超时 (stream idle timeout)")).code).toBe("timeout");
+    expect(classifyPromptError(new Error("模型服务 TLS/SSL 证书校验失败 (tls_error)")).code).toBe("tls");
+    expect(classifyPromptError(new Error("模型服务返回了不被允许的重定向 (redirect_blocked)")).code).toBe("redirect");
+
+    setLocale("en");
+    expect(classifyPromptError(new Error("request timeout")).message).toContain("timed out");
+    expect(classifyPromptError(new Error("tls_error")).message).toContain("TLS/SSL");
+    expect(classifyPromptError(new Error("redirect_blocked")).message).toContain("redirect");
+  });
+
   it("handles non-Error inputs", () => {
     expect(classifyPromptError("429 Too Many Requests").code).toBe("rate_limited");
     expect(classifyPromptError(undefined).code).toBe("unknown");

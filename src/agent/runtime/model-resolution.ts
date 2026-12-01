@@ -9,11 +9,18 @@ export interface RuntimeModelConfig {
   maxTokens?: number;
   /** Custom providers only: the user declared the model accepts images. */
   imageInput?: boolean;
+  /** Custom providers only: explicit user/config reasoning capability override. */
+  reasoning?: boolean;
 }
 
 export interface CatalogModelLimits {
   contextWindow: number;
   maxTokens: number;
+}
+
+export interface CatalogModelCapabilities extends CatalogModelLimits {
+  api: Api;
+  reasoning: boolean;
 }
 
 const DEFAULT_CUSTOM_CONTEXT_WINDOW = 128_000;
@@ -89,11 +96,23 @@ async function lookupCatalogModel(modelId: string): Promise<Model<Api> | undefin
   return undefined;
 }
 
-/** Look up built-in catalog capacity metadata for a model id (for custom provider UI hints). */
-export async function lookupCatalogModelLimits(modelId: string): Promise<CatalogModelLimits | null> {
+/** Look up built-in catalog capacity and reasoning metadata for a model id (for custom provider UI hints). */
+export async function lookupCatalogModelCapabilities(modelId: string): Promise<CatalogModelCapabilities | null> {
   const trimmed = modelId.trim();
   if (!trimmed) return null;
   const match = await lookupCatalogModel(trimmed);
+  if (!match) return null;
+  return {
+    contextWindow: match.contextWindow,
+    maxTokens: match.maxTokens,
+    api: match.api,
+    reasoning: match.reasoning,
+  };
+}
+
+/** Look up built-in catalog capacity metadata for a model id (for custom provider UI hints). */
+export async function lookupCatalogModelLimits(modelId: string): Promise<CatalogModelLimits | null> {
+  const match = await lookupCatalogModelCapabilities(modelId);
   if (!match) return null;
   return {
     contextWindow: match.contextWindow,
@@ -142,11 +161,12 @@ export async function resolveRuntimeModel(config: RuntimeModelConfig): Promise<M
   const explicitMaxTokens = positiveLimit(config.maxTokens);
 
   // Same-API catalog hit: keep catalog protocol/reasoning capabilities, while
-  // letting user-specified or probed limits take precedence.
+  // letting user-specified or probed limits and explicit reasoning overrides take precedence.
   if (catalogModel && catalogModel.api === config.api) {
     const contextWindow = explicitContext ?? catalogModel.contextWindow;
     const rawMaxTokens = explicitMaxTokens ?? catalogModel.maxTokens;
     const maxTokens = rawMaxTokens > 0 ? Math.min(rawMaxTokens, contextWindow) : 0;
+    const reasoning = typeof config.reasoning === "boolean" ? config.reasoning : catalogModel.reasoning;
     const compat =
       config.api === "openai-completions"
         ? { ...CUSTOM_OPENAI_COMPAT, ...(catalogModel.compat as Record<string, unknown> | undefined) }
@@ -157,6 +177,7 @@ export async function resolveRuntimeModel(config: RuntimeModelConfig): Promise<M
       name: config.model,
       provider: config.provider,
       baseUrl,
+      reasoning,
       input,
       contextWindow,
       maxTokens,
@@ -166,8 +187,9 @@ export async function resolveRuntimeModel(config: RuntimeModelConfig): Promise<M
 
   // Cross-API catalog hit (e.g. claude-* or gpt-5 served through an
   // OpenAI-compatible relay) or unknown private model: never inherit wire
-  // protocol or compat fields from another API; reuse only capacity metadata
-  // when neither the user nor `/models` probing provided limits.
+  // protocol or compat fields from another API; reuse capacity metadata when
+  // unspecified and honor explicit user reasoning opt-in (defaulting to false
+  // so legacy relays that reject `reasoning_effort` do not fail out of the box).
   const contextWindow =
     explicitContext ?? positiveLimit(catalogModel?.contextWindow) ?? DEFAULT_CUSTOM_CONTEXT_WINDOW;
   const resolvedMaxTokens = explicitMaxTokens ?? positiveLimit(catalogModel?.maxTokens);
@@ -177,6 +199,7 @@ export async function resolveRuntimeModel(config: RuntimeModelConfig): Promise<M
       : config.api === "anthropic-messages"
         ? Math.min(DEFAULT_ANTHROPIC_MAX_TOKENS, Math.max(256, Math.floor(contextWindow / 4)))
         : 0;
+  const reasoning = typeof config.reasoning === "boolean" ? config.reasoning : false;
 
   return {
     id: config.model,
@@ -184,7 +207,7 @@ export async function resolveRuntimeModel(config: RuntimeModelConfig): Promise<M
     api: config.api as Api,
     provider: config.provider,
     baseUrl,
-    reasoning: false,
+    reasoning,
     input,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
