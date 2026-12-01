@@ -220,6 +220,15 @@ export const AssistantMessage = memo(function AssistantMessage({
             <span className="text-2xs text-muted-foreground/70">{t("chat.stopped")}</span>
           </div>
         )}
+        {!streaming && message.stopReason === "length" && (
+          <div
+            role="status"
+            className="flex items-center gap-1.5 rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground"
+          >
+            <AlertCircle className="h-3.5 w-3.5 shrink-0 opacity-75" />
+            <span className="min-w-0 break-words">{t("chat.truncated")}</span>
+          </div>
+        )}
         {isError && (
           <div
             role="alert"

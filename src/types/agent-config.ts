@@ -1,3 +1,9 @@
+/** Optional context window and max output limits for a single custom model. */
+export interface CustomModelLimits {
+  contextWindow?: number;
+  maxTokens?: number;
+}
+
 /** A custom OpenAI-compatible provider entry listed in the settings dialog. */
 export interface CustomProviderEntry {
   id: string;
@@ -7,6 +13,10 @@ export interface CustomProviderEntry {
   hasApiKey: boolean;
   /** The user declared the provider's models accept image input. */
   imageInput: boolean;
+  /** User-specified per-model context window / max output overrides, keyed by model id. */
+  modelOverrides?: Record<string, CustomModelLimits>;
+  /** Probed per-model limits from `/models`, keyed by model id (used as UI placeholder hints). */
+  probedLimits?: Record<string, CustomModelLimits>;
 }
 
 /** The ChatGPT account signed in on this device. */

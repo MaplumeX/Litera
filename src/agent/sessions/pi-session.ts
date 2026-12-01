@@ -937,7 +937,10 @@ export function visibleMessages(session: DecodedPiSession): UiAgentMessage[] {
       output.push({ role: "user", content: contentText(message.content), ...(selection ? { selection } : {}), ...(chapterHref ? { chapterHref } : {}), ...(guide ? { guide } : {}), ...(guideRequest ? { guideRequest } : {}) });
       continue;
     }
-    const stopReason = message.stopReason === "aborted" || message.stopReason === "error" ? message.stopReason : undefined;
+    const stopReason =
+      message.stopReason === "aborted" || message.stopReason === "error" || message.stopReason === "length"
+        ? message.stopReason
+        : undefined;
     const errorMessage = stopReason === "error" ? string(message.errorMessage) ?? undefined : undefined;
     const blocks: AssistantBlock[] = Array.isArray(message.content)
       ? message.content.flatMap((part): AssistantBlock[] => {
@@ -1690,7 +1693,7 @@ function collectStepRevisionBuckets(
 function projectRevisionBucket(bucket: GroupedRevisionBucket): StepRevisionEntry {
   const blocks: AssistantBlock[] = [];
   const toolOwners = new Map<string, number>();
-  let stopReason: "aborted" | "error" | undefined;
+  let stopReason: "aborted" | "error" | "length" | undefined;
   let errorMessage: string | undefined;
 
   for (const entry of bucket.entries) {
@@ -1711,7 +1714,7 @@ function projectRevisionBucket(bucket: GroupedRevisionBucket): StepRevisionEntry
     }
     if (message.role !== "assistant") continue;
     const nextStop =
-      message.stopReason === "aborted" || message.stopReason === "error"
+      message.stopReason === "aborted" || message.stopReason === "error" || message.stopReason === "length"
         ? message.stopReason
         : undefined;
     const nextError = nextStop === "error" ? (string(message.errorMessage) ?? undefined) : undefined;

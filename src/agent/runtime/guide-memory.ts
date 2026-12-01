@@ -15,7 +15,9 @@ import type {
 const RETELLING_MAX_CHARS = 55_000;
 const SIDE_QA_MAX_CHARS = 6_000;
 const MEMORY_MAX_TOKENS = 2_400;
+const MEMORY_REASONING_MAX_TOKENS = 6_000;
 const DIGEST_ONLY_MAX_TOKENS = 1_400;
+const DIGEST_ONLY_REASONING_MAX_TOKENS = 3_500;
 
 /** Chapters below BOTH thresholds skip standalone LLM summarization so short front matter/interludes don't waste calls. */
 export const TRIVIAL_CHAPTER_MAX_CHARS = 600;
@@ -512,8 +514,11 @@ export async function generateChapterMemoryBundle(
     systemPrompt: MEMORY_SYSTEM_PROMPT,
     messages: [{ role: "user", content: [{ type: "text", text: blocks.join("\n\n") }], timestamp: Date.now() }],
   });
-  const targetMax = input.digestOnly ? DIGEST_ONLY_MAX_TOKENS : MEMORY_MAX_TOKENS;
-  const maxTokens = Math.min(targetMax, model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY);
+  const needsReasoningHeadroom = model.reasoning || model.provider.startsWith("custom-");
+  const targetMax = input.digestOnly
+    ? (needsReasoningHeadroom ? DIGEST_ONLY_REASONING_MAX_TOKENS : DIGEST_ONLY_MAX_TOKENS)
+    : (needsReasoningHeadroom ? MEMORY_REASONING_MAX_TOKENS : MEMORY_MAX_TOKENS);
+  const maxTokens = model.maxTokens > 0 ? Math.min(targetMax, model.maxTokens) : targetMax;
   const stream = await streamFn(model, context, {
     maxTokens,
     signal,

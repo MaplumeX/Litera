@@ -1259,4 +1259,31 @@ describe("chapter side-threads in Pi sessions", () => {
     const sideCtx = sideThreadContextEntries(session, "u2", "a2_2");
     expect(sideCtx.find((e) => e.customType === GUIDE_BOOK_MEMORY)?.id).toBe(frozenEntry?.id);
   });
+
+  it("preserves stopReason 'length' in visibleMessages for truncated answers", () => {
+    const session = makeSession([
+      entry("u1", null, "user", "Explain this chapter", 1),
+      {
+        type: "message",
+        id: "a1",
+        parentId: "u1",
+        timestamp: ts(2),
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "Truncated explanation..." }],
+          stopReason: "length",
+          timestamp: 2,
+        },
+      },
+    ], "a1");
+    expect(visibleMessages(session)).toEqual([
+      { role: "user", content: "Explain this chapter" },
+      {
+        role: "assistant",
+        content: "Truncated explanation...",
+        blocks: [{ type: "text", text: "Truncated explanation..." }],
+        stopReason: "length",
+      },
+    ]);
+  });
 });

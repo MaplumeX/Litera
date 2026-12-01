@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { AgentConfigSnapshot, ChatgptAccount, CustomProviderEntry } from "@/types/agent-config";
+import type { AgentConfigSnapshot, ChatgptAccount, CustomModelLimits, CustomProviderEntry } from "@/types/agent-config";
 import { invokeErrorMessage, isInvokeAppError } from "@/lib/app-error";
 import { embeddedAgentRuntime } from "@/agent/runtime/embedded-runtime";
 
@@ -57,7 +57,14 @@ export function useAgentConfig() {
   }, [load]);
 
   const addCustomProvider = useCallback(
-    async (name: string, baseUrl: string, apiKey: string, models: string[], imageInput: boolean) => {
+    async (
+      name: string,
+      baseUrl: string,
+      apiKey: string,
+      models: string[],
+      imageInput: boolean,
+      modelOverrides?: Record<string, CustomModelLimits>,
+    ) => {
       setSaving(true);
       setError(null);
       try {
@@ -67,6 +74,7 @@ export function useAgentConfig() {
           apiKey,
           models,
           imageInput,
+          ...(modelOverrides !== undefined ? { modelOverrides } : {}),
         });
         await configChanged();
         return entry;
@@ -98,7 +106,15 @@ export function useAgentConfig() {
   );
 
   const updateCustomProvider = useCallback(
-    async (id: string, name: string, baseUrl: string, apiKey: string, models: string[], imageInput: boolean) => {
+    async (
+      id: string,
+      name: string,
+      baseUrl: string,
+      apiKey: string,
+      models: string[],
+      imageInput: boolean,
+      modelOverrides?: Record<string, CustomModelLimits>,
+    ) => {
       setSaving(true);
       setError(null);
       try {
@@ -109,6 +125,7 @@ export function useAgentConfig() {
           apiKey,
           models,
           imageInput,
+          ...(modelOverrides !== undefined ? { modelOverrides } : {}),
         });
         await configChanged();
         return entry;

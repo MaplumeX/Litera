@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listBuiltinModelIds, resolveRuntimeModel } from "./model-resolution";
+import { listBuiltinModelIds, lookupCatalogModelLimits, resolveRuntimeModel } from "./model-resolution";
 
 describe("listBuiltinModelIds", () => {
   it("lists the built-in catalog model ids in catalog order", async () => {
@@ -67,18 +67,59 @@ describe("resolveRuntimeModel", () => {
     });
   });
 
-  it("skips a catalog entry whose wire api differs from the configured one", async () => {
-    // claude-* exists in the pi-ai catalog as anthropic-messages; a custom
-    // OpenAI-compatible relay must fall through to probe/default instead.
-    await expect(resolveRuntimeModel({
+  it("reuses capacity metadata across APIs while preserving custom wire api and safe compat", async () => {
+    // claude-* / gpt-5 exist in the pi-ai catalog under different wire APIs; a custom
+    // OpenAI-compatible relay keeps openai-completions + compatible fields, while
+    // inheriting contextWindow and maxTokens from the catalog.
+    const claude = await resolveRuntimeModel({
       provider: "custom-abc12345",
       model: "claude-fable-5",
       api: "openai-completions",
       baseUrl: "https://relay.example/v1",
-    })).resolves.toMatchObject({ api: "openai-completions", contextWindow: 128_000, maxTokens: 8_192 });
+    });
+    expect(claude.api).toBe("openai-completions");
+    expect(claude.reasoning).toBe(false);
+    expect(claude.contextWindow).toBeGreaterThanOrEqual(128_000);
+    expect(claude.compat).toMatchObject({
+      maxTokensField: "max_tokens",
+      supportsStore: false,
+      supportsDeveloperRole: false,
+    });
+
+    const gpt5Prefixed = await resolveRuntimeModel({
+      provider: "custom-abc12345",
+      model: "openai/gpt-5",
+      api: "openai-completions",
+      baseUrl: "https://relay.example/v1",
+    });
+    expect(gpt5Prefixed).toMatchObject({
+      id: "openai/gpt-5",
+      api: "openai-completions",
+      contextWindow: 400_000,
+      maxTokens: 128_000,
+      compat: {
+        maxTokensField: "max_tokens",
+        supportsStore: false,
+        supportsDeveloperRole: false,
+      },
+    });
   });
 
-  it("uses the Rust-probed context window for custom models missing from the catalog", async () => {
+  it("prefers explicit user/probed contextWindow and maxTokens over catalog and omits maxTokens when unknown", async () => {
+    await expect(resolveRuntimeModel({
+      provider: "custom-abc12345",
+      model: "deepseek-v4-pro",
+      api: "openai-completions",
+      baseUrl: "https://relay.example/v1",
+      contextWindow: 200_000,
+      maxTokens: 32_768,
+    })).resolves.toMatchObject({
+      provider: "custom-abc12345",
+      baseUrl: "https://relay.example/v1",
+      contextWindow: 200_000,
+      maxTokens: 32_768,
+    });
+
     await expect(resolveRuntimeModel({
       provider: "custom-abc12345",
       model: "private-model",
@@ -89,11 +130,16 @@ describe("resolveRuntimeModel", () => {
       provider: "custom-abc12345",
       baseUrl: "https://relay.example/v1",
       contextWindow: 200_000,
-      maxTokens: 25_000,
+      maxTokens: 0,
+      compat: {
+        maxTokensField: "max_tokens",
+        supportsStore: false,
+        supportsDeveloperRole: false,
+      },
     });
   });
 
-  it("falls back to 128k/8192 when no catalog entry or probe value exists", async () => {
+  it("omits maxTokens (0) for unknown openai-completions and uses a safe default for anthropic-messages", async () => {
     await expect(resolveRuntimeModel({
       provider: "custom-abc12345",
       model: "private-model",
@@ -101,8 +147,26 @@ describe("resolveRuntimeModel", () => {
       baseUrl: "https://relay.example/v1",
     })).resolves.toMatchObject({
       contextWindow: 128_000,
-      maxTokens: 8_192,
+      maxTokens: 0,
     });
+
+    await expect(resolveRuntimeModel({
+      provider: "custom-abc12345",
+      model: "private-anthropic-model",
+      api: "anthropic-messages",
+      baseUrl: "https://relay.example",
+    })).resolves.toMatchObject({
+      contextWindow: 128_000,
+      maxTokens: 16_384,
+    });
+  });
+
+  it("looks up catalog model limits including provider-prefixed ids", async () => {
+    await expect(lookupCatalogModelLimits("openai/gpt-5")).resolves.toEqual({
+      contextWindow: 400_000,
+      maxTokens: 128_000,
+    });
+    await expect(lookupCatalogModelLimits("totally-unknown-model")).resolves.toBeNull();
   });
 
   it("keeps ChatGPT models on the openai provider so pi-ai treats the token as a sign-in", async () => {
