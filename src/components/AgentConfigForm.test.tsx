@@ -190,7 +190,7 @@ describe("AgentConfigForm", () => {
     ).toBe(true);
   });
 
-  it("orders fields provider, name, base url, key, model, then image input", () => {
+  it("orders fields provider, name, base url, key, model, limits, then image input", () => {
     const view = renderForm(customSnapshot);
     const labels = Array.from(view.container.querySelectorAll("label")).map(
       (label) => label.textContent,
@@ -201,6 +201,8 @@ describe("AgentConfigForm", () => {
       "Base URL",
       "API Key",
       "Model",
+      "上下文窗口",
+      "最大输出",
       "支持图片输入开启后 AI 可以查看书中的插图。仅在模型确实支持图片时开启，否则请求会失败。",
     ]);
   });
@@ -222,13 +224,16 @@ describe("AgentConfigForm", () => {
       "",
       ["llama-3.1"],
       true,
+      {},
     );
     expect(hook.switchProvider).toHaveBeenCalledWith("custom-abc12345", "llama-3.1");
   });
 
-  it("hides the image input toggle for built-in providers", () => {
+  it("hides the image input toggle and model limit inputs for built-in providers", () => {
     const view = renderForm(builtinSnapshot);
     expect(view.queryByRole("switch", { name: /支持图片输入/ })).toBeNull();
+    expect(view.queryByLabelText("上下文窗口")).toBeNull();
+    expect(view.queryByLabelText("最大输出")).toBeNull();
   });
 
   it("applies a built-in provider through save", async () => {
@@ -271,6 +276,7 @@ describe("AgentConfigForm", () => {
       "",
       ["llama-3.1"],
       false,
+      {},
     );
     expect(hook.switchProvider).toHaveBeenCalledWith("custom-abc12345", "llama-3.1");
   });
@@ -294,6 +300,7 @@ describe("AgentConfigForm", () => {
       "sk-local",
       ["qwen-2.5"],
       false,
+      {},
     );
     expect(hook.switchProvider).toHaveBeenCalledWith("custom-new", "qwen-2.5");
     expect(hook.save).not.toHaveBeenCalled();
@@ -413,6 +420,7 @@ describe("AgentConfigForm", () => {
       "",
       ["qwen-2.5", "qwen-3"],
       false,
+      {},
     );
     expect(hook.switchProvider).toHaveBeenCalledWith("custom-abc12345", "qwen-2.5");
   });
@@ -470,6 +478,7 @@ describe("AgentConfigForm", () => {
       "sk-local",
       ["qwen-2.5"],
       false,
+      {},
     );
   });
 
@@ -488,6 +497,7 @@ describe("AgentConfigForm", () => {
       "",
       ["llama-3.1", "qwen-2.5"],
       false,
+      {},
     );
     expect(hook.switchProvider).toHaveBeenCalledWith("custom-abc12345", "qwen-2.5");
     expect(hook.save).not.toHaveBeenCalled();
@@ -509,6 +519,75 @@ describe("AgentConfigForm", () => {
       view.getByRole("button", { name: "使用 ChatGPT 登录" }).click();
     });
     expect(hook.chatgptLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves per-model context window and max output overrides independently and validates limits", async () => {
+    const multiModelSnapshot: AgentConfigSnapshot = {
+      configured: true,
+      provider: "custom-abc12345",
+      model: "model-a",
+      hasApiKey: true,
+      providersWithKey: [],
+      thinkingLevel: "medium",
+      customProviders: [
+        {
+          id: "custom-abc12345",
+          name: "Relay",
+          baseUrl: "https://relay.example/v1",
+          models: ["model-a", "model-b"],
+          hasApiKey: true,
+          imageInput: false,
+          modelOverrides: { "model-a": { contextWindow: 200_000, maxTokens: 32_768 } },
+          probedLimits: { "model-b": { contextWindow: 131_072, maxTokens: 16_384 } },
+        },
+      ],
+    };
+    const view = renderForm(multiModelSnapshot);
+    const contextInput = view.getByLabelText("上下文窗口") as HTMLInputElement;
+    const maxInput = view.getByLabelText("最大输出") as HTMLInputElement;
+
+    // Seeded from model-a overrides.
+    expect(contextInput.value).toBe("200000");
+    expect(maxInput.value).toBe("32768");
+
+    // Switch to model-b: inputs clear and placeholders show probed limits.
+    await openModelCombobox(view);
+    act(() => {
+      view.getByRole("option", { name: "model-b" }).click();
+    });
+    expect(contextInput.value).toBe("");
+    expect(maxInput.value).toBe("");
+    expect(contextInput.placeholder).toBe("自动 (131072)");
+    expect(maxInput.placeholder).toBe("自动 (16384)");
+
+    // Invalid max > context disables Apply and shows inline validation error.
+    fireEvent.change(contextInput, { target: { value: "8192" } });
+    fireEvent.change(maxInput, { target: { value: "16384" } });
+    expect(view.getByText("最大输出不能大于上下文窗口。")).toBeTruthy();
+    expect(
+      (view.getByRole("button", { name: "保存并应用" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    // Fix model-b limits and apply; model-a overrides remain preserved.
+    fireEvent.change(contextInput, { target: { value: "65536" } });
+    fireEvent.change(maxInput, { target: { value: "16384" } });
+    await act(async () => {
+      view.getByRole("button", { name: "保存并应用" }).click();
+    });
+
+    expect(hook.updateCustomProvider).toHaveBeenCalledWith(
+      "custom-abc12345",
+      "Relay",
+      "https://relay.example/v1",
+      "",
+      ["model-a", "model-b"],
+      false,
+      {
+        "model-a": { contextWindow: 200_000, maxTokens: 32_768 },
+        "model-b": { contextWindow: 65_536, maxTokens: 16_384 },
+      },
+    );
+    expect(hook.switchProvider).toHaveBeenCalledWith("custom-abc12345", "model-b");
   });
 
   it("applies a signed-in ChatGPT account through switch", async () => {

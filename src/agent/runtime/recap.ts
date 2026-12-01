@@ -5,6 +5,7 @@ import type { RecapChapters } from "./guide";
 /** Upper bound on the retelling sent for one recap; a chapter's retelling rarely comes near it. */
 const RETELLING_MAX_CHARS = 60_000;
 const RECAP_MAX_TOKENS = 1_500;
+const RECAP_REASONING_MAX_TOKENS = 4_096;
 
 const RECAP_SYSTEM_PROMPT = "You write chapter recaps for a reading assistant that takes a reader through a book chapter by chapter. Output only the recap.";
 
@@ -59,7 +60,8 @@ export async function generateChapterRecap(
     systemPrompt: RECAP_SYSTEM_PROMPT,
     messages: [{ role: "user", content: [{ type: "text", text }], timestamp: Date.now() }],
   });
-  const maxTokens = Math.min(RECAP_MAX_TOKENS, model.maxTokens > 0 ? model.maxTokens : Number.POSITIVE_INFINITY);
+  const targetMax = model.reasoning || model.provider.startsWith("custom-") ? RECAP_REASONING_MAX_TOKENS : RECAP_MAX_TOKENS;
+  const maxTokens = model.maxTokens > 0 ? Math.min(targetMax, model.maxTokens) : targetMax;
   const stream = await streamFn(model, context, { maxTokens, signal, apiKey, cacheRetention: "none", sessionId: crypto.randomUUID() });
   const response = await stream.result();
   if (response.stopReason === "aborted") throw new DOMException("Recap aborted", "AbortError");

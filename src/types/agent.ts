@@ -289,7 +289,7 @@ export interface StepRevisionEntry {
   provider?: string;
   content: string;
   blocks?: AssistantBlock[];
-  stopReason?: "aborted" | "error";
+  stopReason?: "aborted" | "error" | "length";
   errorMessage?: string;
 }
 
@@ -349,7 +349,7 @@ export interface AssistantChatMessage {
   content: string;
   blocks?: AssistantBlock[];
   /** Terminal state of the persisted assistant message (UI only cares about non-normal endings). */
-  stopReason?: "aborted" | "error";
+  stopReason?: "aborted" | "error" | "length";
   /** Preset, credential-free failure reason when `stopReason` is "error". */
   errorMessage?: string;
 }

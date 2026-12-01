@@ -33,7 +33,7 @@ export interface GuideSideQaNode {
   answer: string;
   blocks?: AssistantBlock[];
   streaming: boolean;
-  stopReason?: "aborted" | "error";
+  stopReason?: "aborted" | "error" | "length";
   errorMessage?: string;
   branchAnchorId?: string;
   branchInfo?: AnchorBranchInfo;
@@ -69,7 +69,7 @@ export interface GuideStepNode {
   explanation: string;
   blocks?: AssistantBlock[];
   streaming: boolean;
-  stopReason?: "aborted" | "error";
+  stopReason?: "aborted" | "error" | "length";
   errorMessage?: string;
   branchAnchorId?: string;
   branchInfo?: AnchorBranchInfo;
@@ -110,7 +110,7 @@ export interface GuideIncompleteStepNode {
   content: string;
   blocks?: AssistantBlock[];
   streaming: boolean;
-  stopReason?: "aborted" | "error";
+  stopReason?: "aborted" | "error" | "length";
   errorMessage?: string;
   branchAnchorId?: string;
   branchInfo?: AnchorBranchInfo;

@@ -41,8 +41,13 @@ import {
   CHATGPT_PROVIDER_ID,
   findProviderExample,
   isCustomProviderId,
+  type CustomModelLimits,
 } from "@/types/agent-config";
-import { listBuiltinModelIds } from "@/agent/runtime/model-resolution";
+import {
+  listBuiltinModelIds,
+  lookupCatalogModelLimits,
+  type CatalogModelLimits,
+} from "@/agent/runtime/model-resolution";
 import { useT, type MessageKey } from "@/lib/i18n";
 
 export interface AgentConfigFormProps {
@@ -50,8 +55,91 @@ export interface AgentConfigFormProps {
   onClose?: () => void;
 }
 
+interface ModelLimitDraft {
+  contextWindow: string;
+  maxTokens: string;
+}
+
 function sameModels(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+function toOverrideDrafts(overrides?: Record<string, CustomModelLimits>): Record<string, ModelLimitDraft> {
+  if (!overrides) return {};
+  const drafts: Record<string, ModelLimitDraft> = {};
+  for (const [id, limits] of Object.entries(overrides)) {
+    if (limits.contextWindow !== undefined || limits.maxTokens !== undefined) {
+      drafts[id] = {
+        contextWindow: limits.contextWindow !== undefined ? String(limits.contextWindow) : "",
+        maxTokens: limits.maxTokens !== undefined ? String(limits.maxTokens) : "",
+      };
+    }
+  }
+  return drafts;
+}
+
+function parseDraftLimit(raw: string): { value?: number; valid: boolean } {
+  const trimmed = raw.trim();
+  if (trimmed === "") return { value: undefined, valid: true };
+  if (!/^\d+$/.test(trimmed)) return { valid: false };
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) return { valid: false };
+  return { value: parsed, valid: true };
+}
+
+function validateModelLimitDraft(draft?: ModelLimitDraft): {
+  limits?: CustomModelLimits;
+  errorKey: MessageKey | null;
+} {
+  if (!draft) return { errorKey: null };
+  const cw = parseDraftLimit(draft.contextWindow);
+  const mt = parseDraftLimit(draft.maxTokens);
+  if (!cw.valid || !mt.valid) {
+    return { errorKey: "agent.invalidLimitPositive" };
+  }
+  if (cw.value !== undefined && mt.value !== undefined && mt.value > cw.value) {
+    return { errorKey: "agent.invalidMaxExceedsContext" };
+  }
+  if (cw.value === undefined && mt.value === undefined) {
+    return { errorKey: null };
+  }
+  return {
+    limits: {
+      ...(cw.value !== undefined ? { contextWindow: cw.value } : {}),
+      ...(mt.value !== undefined ? { maxTokens: mt.value } : {}),
+    },
+    errorKey: null,
+  };
+}
+
+function normalizeModelOverridesForSave(
+  drafts: Record<string, ModelLimitDraft>,
+  models: string[],
+): { overrides: Record<string, CustomModelLimits>; valid: boolean } {
+  const overrides: Record<string, CustomModelLimits> = {};
+  for (const id of models) {
+    const result = validateModelLimitDraft(drafts[id]);
+    if (result.errorKey) return { overrides: {}, valid: false };
+    if (result.limits) overrides[id] = result.limits;
+  }
+  return { overrides, valid: true };
+}
+
+function sameModelOverrides(
+  a: Record<string, CustomModelLimits>,
+  b?: Record<string, CustomModelLimits>,
+): boolean {
+  const keysA = Object.keys(a);
+  const bNormalized = b ?? {};
+  const keysB = Object.keys(bNormalized).filter(
+    (id) => bNormalized[id]?.contextWindow !== undefined || bNormalized[id]?.maxTokens !== undefined,
+  );
+  if (keysA.length !== keysB.length) return false;
+  return keysA.every(
+    (id) =>
+      a[id]?.contextWindow === bNormalized[id]?.contextWindow &&
+      a[id]?.maxTokens === bNormalized[id]?.maxTokens,
+  );
 }
 
 function isLocalBaseUrl(url: string) {
@@ -90,6 +178,8 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
   const [customBaseUrl, setCustomBaseUrl] = useState("");
   const [customModels, setCustomModels] = useState<string[]>([]);
   const [customImageInput, setCustomImageInput] = useState(false);
+  const [customModelOverrides, setCustomModelOverrides] = useState<Record<string, ModelLimitDraft>>({});
+  const [catalogLimitHint, setCatalogLimitHint] = useState<CatalogModelLimits | null>(null);
 
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -110,11 +200,18 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
     void load();
   }, [active, load]);
 
-  const fillCustomFields = (name: string, baseUrl: string, models: string[], imageInput = false) => {
+  const fillCustomFields = (
+    name: string,
+    baseUrl: string,
+    models: string[],
+    imageInput = false,
+    modelOverrides?: Record<string, CustomModelLimits>,
+  ) => {
     setCustomName(name);
     setCustomBaseUrl(baseUrl);
     setCustomModels(models);
     setCustomImageInput(imageInput);
+    setCustomModelOverrides(toOverrideDrafts(modelOverrides));
   };
 
   useEffect(() => {
@@ -125,7 +222,7 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
     if (isCustomProviderId(currentProvider)) {
       const cp = snapshot.customProviders.find((entry) => entry.id === currentProvider);
       if (cp) {
-        fillCustomFields(cp.name, cp.baseUrl, cp.models, cp.imageInput);
+        fillCustomFields(cp.name, cp.baseUrl, cp.models, cp.imageInput, cp.modelOverrides);
         setModel(
           snapshot.model && cp.models.includes(snapshot.model)
             ? snapshot.model
@@ -167,6 +264,42 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
       cancelled = true;
     };
   }, [isChatgpt]);
+  useEffect(() => {
+    if (!isCustom || !model.trim()) {
+      setCatalogLimitHint(null);
+      return;
+    }
+    let cancelled = false;
+    void lookupCatalogModelLimits(model).then((hint) => {
+      if (!cancelled) setCatalogLimitHint(hint);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCustom, model]);
+
+  const currentModelDraft = model ? customModelOverrides[model] : undefined;
+  const currentLimitErrorKey = isCustom && model ? validateModelLimitDraft(currentModelDraft).errorKey : null;
+  const normalizedOverrides = isCustom
+    ? normalizeModelOverridesForSave(customModelOverrides, customModels)
+    : { overrides: {}, valid: true };
+  const probedModelLimits = model ? selectedCustom?.probedLimits?.[model] : undefined;
+  const autoContextWindow = probedModelLimits?.contextWindow ?? catalogLimitHint?.contextWindow;
+  const autoMaxTokens = probedModelLimits?.maxTokens ?? catalogLimitHint?.maxTokens;
+
+  const updateCurrentModelLimit = (field: keyof ModelLimitDraft, value: string) => {
+    if (!model) return;
+    setCustomModelOverrides((prev) => {
+      const current = prev[model] ?? { contextWindow: "", maxTokens: "" };
+      const next = { ...current, [field]: value };
+      if (next.contextWindow === "" && next.maxTokens === "") {
+        const { [model]: _removed, ...rest } = prev;
+        return rest;
+      }
+      return { ...prev, [model]: next };
+    });
+  };
+
   const apiKeyPlaceholder = hasExistingKey
     ? t("agent.apiKeyKeep")
     : isCustom && isLocalBaseUrl(customBaseUrl)
@@ -181,7 +314,8 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
       (customName.trim() !== "" &&
         customBaseUrl.trim() !== "" &&
         customModels.length > 0 &&
-        customModels.includes(model)));
+        customModels.includes(model) &&
+        normalizedOverrides.valid));
 
   const handleProviderChange = (value: string) => {
     setSuccessMessage(null);
@@ -194,7 +328,7 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
     } else if (isCustomProviderId(value)) {
       const cp = snapshot?.customProviders.find((entry) => entry.id === value);
       if (cp) {
-        fillCustomFields(cp.name, cp.baseUrl, cp.models, cp.imageInput);
+        fillCustomFields(cp.name, cp.baseUrl, cp.models, cp.imageInput, cp.modelOverrides);
         setModel(
           snapshot?.provider === value && snapshot.model && cp.models.includes(snapshot.model)
             ? snapshot.model
@@ -239,7 +373,14 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
       if (isChatgpt) {
         await switchProvider(CHATGPT_PROVIDER_ID, model);
       } else if (isNewCustom) {
-        const entry = await addCustomProvider(customName, customBaseUrl, apiKey, customModels, customImageInput);
+        const entry = await addCustomProvider(
+          customName,
+          customBaseUrl,
+          apiKey,
+          customModels,
+          customImageInput,
+          normalizedOverrides.overrides,
+        );
         // Point at the created entry so a failed switch retries it instead of adding a duplicate.
         setProvider(entry.id);
         setApiKey("");
@@ -250,7 +391,8 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
           customBaseUrl === selectedCustom.baseUrl &&
           apiKey === "" &&
           sameModels(customModels, selectedCustom.models) &&
-          customImageInput === selectedCustom.imageInput;
+          customImageInput === selectedCustom.imageInput &&
+          sameModelOverrides(normalizedOverrides.overrides, selectedCustom.modelOverrides);
         if (!unchanged) {
           await updateCustomProvider(
             selectedCustom.id,
@@ -259,6 +401,7 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
             apiKey,
             customModels,
             customImageInput,
+            normalizedOverrides.overrides,
           );
         }
         await switchProvider(selectedCustom.id, model);
@@ -482,17 +625,60 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
         </Field>
 
         {isCustom && (
-          <label className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-muted-foreground">{t("agent.imageInput")}</div>
-              <div className="text-2xs text-muted-foreground/80">{t("agent.imageInputHint")}</div>
+          <>
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-2 gap-2">
+                <Field label={t("agent.contextWindow")} htmlFor="agent-custom-context-window">
+                  <Input
+                    id="agent-custom-context-window"
+                    type="text"
+                    inputMode="numeric"
+                    value={currentModelDraft?.contextWindow ?? ""}
+                    onChange={(event) => updateCurrentModelLimit("contextWindow", event.target.value)}
+                    placeholder={
+                      autoContextWindow
+                        ? t("agent.limitAutoValue", { value: String(autoContextWindow) })
+                        : t("agent.limitAuto")
+                    }
+                    disabled={saving || !model}
+                    className="w-full"
+                  />
+                </Field>
+                <Field label={t("agent.maxTokens")} htmlFor="agent-custom-max-tokens">
+                  <Input
+                    id="agent-custom-max-tokens"
+                    type="text"
+                    inputMode="numeric"
+                    value={currentModelDraft?.maxTokens ?? ""}
+                    onChange={(event) => updateCurrentModelLimit("maxTokens", event.target.value)}
+                    placeholder={
+                      autoMaxTokens
+                        ? t("agent.limitAutoValue", { value: String(autoMaxTokens) })
+                        : t("agent.limitAuto")
+                    }
+                    disabled={saving || !model}
+                    className="w-full"
+                  />
+                </Field>
+              </div>
+              {currentLimitErrorKey ? (
+                <p className="text-2xs text-destructive">{t(currentLimitErrorKey)}</p>
+              ) : (
+                <p className="text-2xs text-muted-foreground/80">{t("agent.modelLimitsHint")}</p>
+              )}
             </div>
-            <Switch
-              checked={customImageInput}
-              disabled={saving}
-              onCheckedChange={setCustomImageInput}
-            />
-          </label>
+            <label className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-muted-foreground">{t("agent.imageInput")}</div>
+                <div className="text-2xs text-muted-foreground/80">{t("agent.imageInputHint")}</div>
+              </div>
+              <Switch
+                checked={customImageInput}
+                disabled={saving}
+                onCheckedChange={setCustomImageInput}
+              />
+            </label>
+          </>
         )}
       </div>
 
@@ -550,10 +736,20 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  children: ReactNode;
+}) {
   return (
     <div>
-      <Label className="mb-1 block text-xs font-medium text-muted-foreground">{label}</Label>
+      <Label htmlFor={htmlFor} className="mb-1 block text-xs font-medium text-muted-foreground">
+        {label}
+      </Label>
       {children}
     </div>
   );

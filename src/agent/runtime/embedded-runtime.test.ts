@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createFauxCore, fauxAssistantMessage, fauxToolCall, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
-import { LiteraAgentRuntime, SYSTEM_PROMPT, type RuntimeConfig } from "./embedded-runtime";
+import { LiteraAgentRuntime, resolveSafeStreamMaxTokens, SYSTEM_PROMPT, type RuntimeConfig } from "./embedded-runtime";
 import type { BookContentPort } from "@/agent/book/book-content";
 import type { SessionPort } from "@/agent/sessions/session-port";
 import type { DecodedPiSession, PiSessionEntry } from "@/agent/sessions/pi-session";
@@ -661,6 +661,63 @@ describe("LiteraAgentRuntime",()=>{
     expect(result?.isError).toBe(true);
     expect(result?.text).toContain("电子书上下文已切换");
     expect(result?.text).not.toContain("stale");
+  });
+
+  it("passes sessionId, disables inner SDK retries, and omits custom fetch for Google",async()=>{
+    const current=session();
+    const sessions:SessionPort={create:async()=>current,list:async()=>[],load:async()=>current,delete:async()=>{},append:async(_book,_session,_leaf,entries)=>entries[entries.length-1]?.id??null};
+    const book:BookContentPort={open:async()=>{},metadata:async()=>({title:"T",author:"A",language:"en",totalChapters:1}),toc:async()=>[],readChapter:async()=>({chapterIndex:0,chapterNumber:1,part:0,totalParts:1,text:"chapter"}),search:async()=>[],close:()=>{}};
+    const faux=createFauxCore({tokensPerSecond:10_000});
+    faux.setResponses([fauxAssistantMessage("answer"),fauxAssistantMessage("title")]);
+    const capturedOptions:Array<Record<string,unknown>>=[];
+    const config:RuntimeConfig={provider:"google",model:"gemini-2.5-pro",api:"google-generative-ai",baseUrl:"https://generativelanguage.googleapis.com/v1beta",apiKey:"secret",thinkingLevel:"off"};
+    const runtime=new LiteraAgentRuntime({
+      sessions,
+      book,
+      loadConfig:async()=>config,
+      loadStream:async()=>((requestModel,context,options)=>{
+        capturedOptions.push({...(options as Record<string,unknown>)});
+        return faux.streamSimple(requestModel,context,options);
+      }),
+    });
+    await runtime.openBook("book",new ArrayBuffer(1));
+    await runtime.prompt("hello",{});
+    await new Promise((resolve)=>setTimeout(resolve,0));
+    expect(capturedOptions[0].sessionId).toBe("session-1");
+    expect(capturedOptions[0].maxRetries).toBe(0);
+    expect(capturedOptions[0].fetch).toBeUndefined();
+    // Title generation gets reasoning headroom (> 64).
+    expect(capturedOptions[1].maxTokens).toBe(1024);
+  });
+
+  it("clamps oversized catalog maxTokens and CJK-heavy contexts while leaving custom maxTokens=0 untouched",()=>{
+    // Custom model with maxTokens=0 keeps undefined so OpenAI-compatible relays omit max_tokens.
+    expect(resolveSafeStreamMaxTokens(
+      {contextWindow:128_000,maxTokens:0},
+      {messages:[{role:"user",content:"你好"}]},
+    )).toBeUndefined();
+
+    // Normal built-in model with plenty of room keeps undefined.
+    expect(resolveSafeStreamMaxTokens(
+      {contextWindow:400_000,maxTokens:128_000},
+      {messages:[{role:"user",content:"short question"}]},
+    )).toBeUndefined();
+
+    // Extreme catalog entry (maxTokens === contextWindow) is capped to half contextWindow.
+    expect(resolveSafeStreamMaxTokens(
+      {contextWindow:131_072,maxTokens:131_072},
+      {messages:[{role:"user",content:"hello"}]},
+    )).toBe(65_536);
+
+    // Long Chinese context conservatively estimates ~1.5 tokens/char and clamps below model.maxTokens.
+    const longChinese="中".repeat(70_000);
+    const clamped=resolveSafeStreamMaxTokens(
+      {contextWindow:128_000,maxTokens:32_768},
+      {messages:[{role:"user",content:longChinese}]},
+    );
+    expect(clamped).toBeDefined();
+    expect(clamped!).toBeLessThan(32_768);
+    expect(clamped!).toBeGreaterThanOrEqual(256);
   });
 });
 

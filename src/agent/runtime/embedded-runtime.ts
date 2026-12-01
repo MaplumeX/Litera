@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Agent, type AgentEvent as PiEvent, type AgentMessage as PiMessage, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
-import { clampThinkingLevel, isContextOverflow, normalizeContext, retryAssistantCall, type AssistantMessage, type ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { clampThinkingLevel, isContextOverflow, normalizeContext, retryAssistantCall, type Api, type AssistantMessage, type Model, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { guideMarkKey, type GuideBlockTarget, type GuidePageMarks } from "@/lib/guide-marks";
 import { BookWorkerClient, chapterAside, chapterForHref, formatBookSnapshot, guideParagraphsBefore, type BookContentPort, type BookTocEntry, type GuideBlock, type GuideBlockImage, type ModelImage, type QuoteLocation } from "@/agent/book/book-content";
@@ -31,7 +31,7 @@ export interface CanonicalGuideSnapshot {
   guideMemory?: GuideMemorySnapshot;
 }
 
-export interface RuntimeConfig { provider:string; model:string; api:string; baseUrl:string; apiKey:string; thinkingLevel:string; contextWindow?:number; imageInput?:boolean }
+export interface RuntimeConfig { provider:string; model:string; api:string; baseUrl:string; apiKey:string; thinkingLevel:string; contextWindow?:number; maxTokens?:number; imageInput?:boolean }
 type Listener = (event: AgentEvent) => void;
 type RuntimeEventPayload = AgentEvent extends infer Event
   ? Event extends { version: number }
@@ -100,6 +100,60 @@ function withoutImageBlocks(value:unknown):unknown{const content=(value as {cont
 const RETRY_POLICY={enabled:true,maxRetries:3,baseDelayMs:500};
 const EDIT_TARGET_ERROR="Edited message is not a visible user message";
 const TITLE_PROMPT="Generate a short session title for the conversation below, in the user's language, at most 20 characters. Output only the title text itself: no quotes, no prefix, no explanation.";
+const STREAM_WIDE_CHARS=/[　-鿿가-힯豈-﫿＀-￯]/g;
+const STREAM_ESTIMATED_IMAGE_TOKENS=1_600;
+
+function estimateConservativeTextTokens(text:string):number{
+  const wide=text.match(STREAM_WIDE_CHARS)?.length??0;
+  return wide*1.5+(text.length-wide)/4;
+}
+
+function estimateContextInputTokens(context:{systemPrompt?:string;messages:ReadonlyArray<{role:string;content?:unknown}>;tools?:ReadonlyArray<unknown>}):number{
+  let tokens=context.systemPrompt?estimateConservativeTextTokens(context.systemPrompt):0;
+  if(context.tools?.length)tokens+=estimateConservativeTextTokens(JSON.stringify(context.tools));
+  for(const message of context.messages){
+    const content=message.content;
+    if(typeof content==="string")tokens+=estimateConservativeTextTokens(content);
+    else if(Array.isArray(content)){
+      for(const block of content){
+        const part=block as {type?:string;text?:string;thinking?:string;name?:string;arguments?:unknown};
+        if(part?.type==="text"&&typeof part.text==="string")tokens+=estimateConservativeTextTokens(part.text);
+        else if(part?.type==="thinking"&&typeof part.thinking==="string")tokens+=estimateConservativeTextTokens(part.thinking);
+        else if(part?.type==="toolCall")tokens+=estimateConservativeTextTokens((part.name??"")+JSON.stringify(part.arguments??{}));
+        else if(part?.type==="image")tokens+=STREAM_ESTIMATED_IMAGE_TOKENS;
+      }
+    }
+  }
+  return Math.ceil(tokens);
+}
+
+/**
+ * Clamp `maxTokens` conservatively when `model.maxTokens` is positive and the
+ * context is close to `model.contextWindow` (using CJK-aware estimation) or
+ * when a built-in catalog declares `maxTokens >= contextWindow`. Leaves
+ * `options.maxTokens` untouched when `model.maxTokens === 0` (so OpenAI-compat
+ * custom models omit `max_tokens`) or when the default already fits safely.
+ */
+export function resolveSafeStreamMaxTokens(
+  model:{contextWindow:number;maxTokens:number},
+  context:{systemPrompt?:string;messages:ReadonlyArray<{role:string;content?:unknown}>;tools?:ReadonlyArray<unknown>},
+  explicitMaxTokens?:number,
+):number|undefined{
+  if(explicitMaxTokens!==undefined){
+    if(!(model.contextWindow>0))return explicitMaxTokens;
+    const safetyMargin=Math.min(4_096,Math.floor(model.contextWindow*0.1));
+    const safeAvailable=Math.max(256,model.contextWindow-estimateContextInputTokens(context)-safetyMargin);
+    return Math.min(explicitMaxTokens,safeAvailable);
+  }
+  if(!(model.maxTokens>0)||!(model.contextWindow>0))return undefined;
+  const safetyMargin=Math.min(4_096,Math.floor(model.contextWindow*0.1));
+  const safeAvailable=Math.max(256,model.contextWindow-estimateContextInputTokens(context)-safetyMargin);
+  const ceiling=model.maxTokens>=model.contextWindow
+    ? Math.max(256,Math.floor(model.contextWindow*0.5))
+    : model.maxTokens;
+  const clamped=Math.min(ceiling,safeAvailable);
+  return clamped<model.maxTokens?clamped:undefined;
+}
 const SIDE_THREAD_PROMPT=`<guided_side_thread>
 This is a chapter-scoped follow-up discussion anchored to a chapter of a Guided reading session.
 Answer the reader's question directly and thoroughly using the chapter explanations, recaps, and book tools as needed.
@@ -906,7 +960,7 @@ export class LiteraAgentRuntime {
       const metadata=await this.book.metadata();const toc=await this.book.toc();
       const snapshot=formatBookSnapshot(metadata,toc);
       const contextEntries=sideThreadContextEntries(session,key,spineEndEntryId,currentSideLeaf,this.activePreferredRevisions(session));
-      const agent=await this.ensureSideAgent(config,session,promptBookId,contextEntries,sessionConfig(session));
+      const agent=await this.ensureSideAgent(config,session,promptBookId,key,contextEntries,sessionConfig(session));
       if(this.bookId!==promptBookId)throw new Error("Agent context changed");
       this.promptAgent=agent;
 
@@ -1025,7 +1079,7 @@ export class LiteraAgentRuntime {
 
       const config=await this.loadConfig();if(this.bookId!==promptBookId)throw new Error("Book context changed");
       const contextEntries=sideThreadContextEntries(session,key,spineEndEntryId,target.id,this.activePreferredRevisions(session));
-      const agent=await this.ensureSideAgent(config,session,promptBookId,contextEntries,sessionConfig(session));
+      const agent=await this.ensureSideAgent(config,session,promptBookId,key,contextEntries,sessionConfig(session));
       if(this.bookId!==promptBookId)throw new Error("Agent context changed");
       this.promptAgent=agent;
 
@@ -1151,8 +1205,9 @@ export class LiteraAgentRuntime {
       const configAtStart=this.configRevision;
       const baseConfig=await this.loadConfig();
       if(this.bookId!==promptBookId)throw new Error("Book context changed");
-      const effectiveConfig:RuntimeConfig=options.modelOverride?.trim()
-        ? {...baseConfig,model:options.modelOverride.trim()}
+      const overrideModel=options.modelOverride?.trim();
+      const effectiveConfig:RuntimeConfig=overrideModel&&overrideModel!==baseConfig.model
+        ? {...baseConfig,model:overrideModel,contextWindow:undefined,maxTokens:undefined}
         : baseConfig;
       const cleanStyle=options.styleOverride?.trim()||undefined;
       const pace=options.pace;
@@ -1169,7 +1224,7 @@ export class LiteraAgentRuntime {
       if(!span)throw new Error("Guided step range could not be located in the current book");
 
       const contextEntries=stepRevisionContextEntries(session,targetAnchorId,this.activePreferredRevisions(session));
-      const agent=await this.ensureRevisionAgent(effectiveConfig,session,promptBookId,contextEntries,sessionConfig(session));
+      const agent=await this.ensureRevisionAgent(effectiveConfig,session,promptBookId,targetAnchorId,contextEntries,sessionConfig(session));
       if(this.bookId!==promptBookId)throw new Error("Agent context changed");
       this.promptAgent=agent;
 
@@ -1252,17 +1307,31 @@ export class LiteraAgentRuntime {
     }finally{unsubscribe?.();if(this.promptAbort===promptAbort)this.promptAbort=null;if(this.promptId===promptId){this.promptId=null;this.promptAgent=null;this.turnSteps=[];}}
   }
 
-  private async ensureRevisionAgent(config:RuntimeConfig,_session:DecodedPiSession,bookId:string,contextEntries:readonly PiSessionEntry[],configured:SessionConfig|null){
-    const resolvedModel=await resolveRuntimeModel(config);
-    const nativeFetch=createGuardedNativeFetch({baseUrl:resolvedModel.baseUrl,provider:config.provider});
+  private async createStreamFn(config:RuntimeConfig,resolvedModel:Model<Api>):Promise<StreamFn>{
+    const nativeFetch=resolvedModel.api==="google-generative-ai"
+      ? undefined
+      : createGuardedNativeFetch({baseUrl:resolvedModel.baseUrl,provider:config.provider});
     const providerStream=await this.loadStream(resolvedModel.api);
-    const stream:StreamFn=(requestModel,requestContext,options)=>providerStream(requestModel,requestContext,{...options,fetch:nativeFetch,maxRetries:3});
+    return (requestModel,requestContext,options)=>{
+      const safeMaxTokens=resolveSafeStreamMaxTokens(requestModel,requestContext,options?.maxTokens);
+      return providerStream(requestModel,requestContext,{
+        ...options,
+        ...(nativeFetch?{fetch:nativeFetch}:{}),
+        ...(safeMaxTokens!==undefined?{maxTokens:safeMaxTokens}:{}),
+        maxRetries:options?.maxRetries??0,
+      });
+    };
+  }
+
+  private async ensureRevisionAgent(config:RuntimeConfig,session:DecodedPiSession,bookId:string,targetAnchorId:string,contextEntries:readonly PiSessionEntry[],configured:SessionConfig|null){
+    const resolvedModel=await resolveRuntimeModel(config);
+    const stream=await this.createStreamFn(config,resolvedModel);
     const vision=resolvedModel.input.includes("image");
     const tools=await this.tools(bookId,vision,false,true);
     const userPrompt=configured?.systemPrompt.trim();
     const basePrompt=`${SYSTEM_PROMPT}\n\n${guidedRevisionPrompt(this.loadGuidedStyle()??undefined)}`;
     const convertToLlm=async(messages:PiMessage[])=>{const llm=convertPiContextToLlm(messages);return vision?restoreImageRefs(llm,async(src)=>{const image=await this.bookCall(bookId,()=>this.loadImage(src));return{type:"image",data:image.data,mimeType:image.mimeType};}):llm;};
-    return new Agent({initialState:{systemPrompt:userPrompt?`${basePrompt}\n\n${userPrompt}`:basePrompt,model:resolvedModel,thinkingLevel:clampThinkingLevel(resolvedModel,config.thinkingLevel as ModelThinkingLevel),messages:entriesToPiContextMessages(contextEntries),tools},streamFn:stream,convertToLlm,getApiKey:config.provider==="chatgpt"?async()=>{
+    return new Agent({sessionId:`${session.header.id}:revision:${targetAnchorId}`,initialState:{systemPrompt:userPrompt?`${basePrompt}\n\n${userPrompt}`:basePrompt,model:resolvedModel,thinkingLevel:clampThinkingLevel(resolvedModel,config.thinkingLevel as ModelThinkingLevel),messages:entriesToPiContextMessages(contextEntries),tools},streamFn:stream,convertToLlm,getApiKey:config.provider==="chatgpt"?async()=>{
       const current=await this.loadConfig();if(current.provider!=="chatgpt")throw new Error("ChatGPT is no longer the active provider");return current.apiKey;}:()=>config.apiKey,transport:"sse"});
   }
 
@@ -1270,23 +1339,21 @@ export class LiteraAgentRuntime {
     void this.runMemoryTaskForTarget(agent,session,bookId,{mode:"chapter",chapterIndex,runAnchorId});
   }
 
-  private async ensureSideAgent(config:RuntimeConfig,_session:DecodedPiSession,bookId:string,contextEntries:readonly PiSessionEntry[],configured:SessionConfig|null){
+  private async ensureSideAgent(config:RuntimeConfig,session:DecodedPiSession,bookId:string,sideThreadKey:string,contextEntries:readonly PiSessionEntry[],configured:SessionConfig|null){
     const resolvedModel=await resolveRuntimeModel(config);
-    const nativeFetch=createGuardedNativeFetch({baseUrl:resolvedModel.baseUrl,provider:config.provider});
-    const providerStream=await this.loadStream(resolvedModel.api);
-    const stream:StreamFn=(requestModel,requestContext,options)=>providerStream(requestModel,requestContext,{...options,fetch:nativeFetch,maxRetries:3});
+    const stream=await this.createStreamFn(config,resolvedModel);
     const vision=resolvedModel.input.includes("image");
     const tools=await this.tools(bookId,vision,false,true);
     const userPrompt=configured?.systemPrompt.trim();
     const basePrompt=`${SYSTEM_PROMPT}\n\n${SIDE_THREAD_PROMPT}`;
     const convertToLlm=async(messages:PiMessage[])=>{const llm=convertPiContextToLlm(messages);return vision?restoreImageRefs(llm,async(src)=>{const image=await this.bookCall(bookId,()=>this.loadImage(src));return{type:"image",data:image.data,mimeType:image.mimeType};}):llm;};
-    return new Agent({initialState:{systemPrompt:userPrompt?`${basePrompt}\n\n${userPrompt}`:basePrompt,model:resolvedModel,thinkingLevel:clampThinkingLevel(resolvedModel,config.thinkingLevel as ModelThinkingLevel),messages:entriesToPiContextMessages(contextEntries),tools},streamFn:stream,convertToLlm,getApiKey:config.provider==="chatgpt"?async()=>{
+    return new Agent({sessionId:`${session.header.id}:side:${sideThreadKey}`,initialState:{systemPrompt:userPrompt?`${basePrompt}\n\n${userPrompt}`:basePrompt,model:resolvedModel,thinkingLevel:clampThinkingLevel(resolvedModel,config.thinkingLevel as ModelThinkingLevel),messages:entriesToPiContextMessages(contextEntries),tools},streamFn:stream,convertToLlm,getApiKey:config.provider==="chatgpt"?async()=>{
       const current=await this.loadConfig();if(current.provider!=="chatgpt")throw new Error("ChatGPT is no longer the active provider");return current.apiKey;}:()=>config.apiKey,transport:"sse"});
   }
 
-  private async ensureAgent(config:RuntimeConfig,session:DecodedPiSession,bookId:string,configured:SessionConfig|null){if(this.agent)return this.agent;const resolvedModel=await resolveRuntimeModel(config);const nativeFetch=createGuardedNativeFetch({baseUrl:resolvedModel.baseUrl,provider:config.provider});const providerStream=await this.loadStream(resolvedModel.api);const stream:StreamFn=(requestModel,requestContext,options)=>providerStream(requestModel,requestContext,{...options,fetch:nativeFetch,maxRetries:3});const vision=resolvedModel.input.includes("image");const tools=await this.tools(bookId,vision,session.header.kind==="guided");const userPrompt=configured?.systemPrompt.trim();const basePrompt=session.header.kind==="guided"?`${SYSTEM_PROMPT}\n\n${guidedPrompt(this.loadGuidedStyle()??undefined)}`:SYSTEM_PROMPT;
+  private async ensureAgent(config:RuntimeConfig,session:DecodedPiSession,bookId:string,configured:SessionConfig|null){if(this.agent)return this.agent;const resolvedModel=await resolveRuntimeModel(config);const stream=await this.createStreamFn(config,resolvedModel);const vision=resolvedModel.input.includes("image");const tools=await this.tools(bookId,vision,session.header.kind==="guided");const userPrompt=configured?.systemPrompt.trim();const basePrompt=session.header.kind==="guided"?`${SYSTEM_PROMPT}\n\n${guidedPrompt(this.loadGuidedStyle()??undefined)}`:SYSTEM_PROMPT;
     // Persisted tool results carry Image references; put the images back for vision models.
-    const convertToLlm=async(messages:PiMessage[])=>{const llm=convertPiContextToLlm(messages);return vision?restoreImageRefs(llm,async(src)=>{const image=await this.bookCall(bookId,()=>this.loadImage(src));return{type:"image",data:image.data,mimeType:image.mimeType};}):llm;};return new Agent({initialState:{systemPrompt:userPrompt?`${basePrompt}\n\n${userPrompt}`:basePrompt,model:resolvedModel,thinkingLevel:clampThinkingLevel(resolvedModel,config.thinkingLevel as ModelThinkingLevel),messages:piContextMessages(session,this.activePreferredRevisions(session)),tools},streamFn:stream,convertToLlm,getApiKey:config.provider==="chatgpt"?async()=>{
+    const convertToLlm=async(messages:PiMessage[])=>{const llm=convertPiContextToLlm(messages);return vision?restoreImageRefs(llm,async(src)=>{const image=await this.bookCall(bookId,()=>this.loadImage(src));return{type:"image",data:image.data,mimeType:image.mimeType};}):llm;};return new Agent({sessionId:session.header.id,initialState:{systemPrompt:userPrompt?`${basePrompt}\n\n${userPrompt}`:basePrompt,model:resolvedModel,thinkingLevel:clampThinkingLevel(resolvedModel,config.thinkingLevel as ModelThinkingLevel),messages:piContextMessages(session,this.activePreferredRevisions(session)),tools},streamFn:stream,convertToLlm,getApiKey:config.provider==="chatgpt"?async()=>{
       // Refreshes the short-lived ChatGPT token; the provider may have been
       // switched since, and another provider's key must never reach ChatGPT.
       const current=await this.loadConfig();if(current.provider!=="chatgpt")throw new Error("ChatGPT is no longer the active provider");return current.apiKey;}:()=>config.apiKey,transport:"sse"});}
@@ -1304,7 +1371,9 @@ export class LiteraAgentRuntime {
       const model=agent.state.model;
       const apiKey=await agent.getApiKey?.(model.provider);
       const context=normalizeContext({systemPrompt:"You generate concise chat session titles. Output only the title.",messages:[{role:"user",content:[{type:"text",text:`${TITLE_PROMPT}\n\n<conversation>\n[User]: ${userText}\n[Assistant]: ${assistantText.slice(0,2000)}\n</conversation>`}],timestamp:Date.now()}]});
-      const stream=await agent.streamFunction(model,context,{apiKey:apiKey??"",maxTokens:64,cacheRetention:"none",sessionId:crypto.randomUUID()});
+      const targetTitleMax=model.reasoning||model.provider.startsWith("custom-")?1024:256;
+      const titleMaxTokens=model.maxTokens>0?Math.min(targetTitleMax,model.maxTokens):targetTitleMax;
+      const stream=await agent.streamFunction(model,context,{apiKey:apiKey??"",maxTokens:titleMaxTokens,cacheRetention:"none",sessionId:crypto.randomUUID()});
       const response=await stream.result();
       if(response.stopReason==="error")throw new Error(response.errorMessage||"Title request failed");
       if(this.bookId!==bookId||this.session?.header.id!==sessionId||this.promptId)return;

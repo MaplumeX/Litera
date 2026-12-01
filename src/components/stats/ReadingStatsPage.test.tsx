@@ -13,9 +13,12 @@ vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (path: string) => path,
 }));
 
-const today = localDateKey(Date.now());
+// Pin to a mid-week, mid-month local date so `dayBefore` stays in the same
+// week and month regardless of when CI runs (e.g. on the 1st of a month).
+const FIXED_NOW = new Date(2026, 5, 17, 12, 0, 0).getTime();
+const today = localDateKey(FIXED_NOW);
 // Sittings carry their date in `start`; the time of day does not matter here.
-const dayBefore = localDateKey(Date.now() - 86_400_000);
+const dayBefore = localDateKey(FIXED_NOW - 86_400_000);
 
 function sitting(id: string, bookId: string, date: string, seconds: number) {
   return {
@@ -69,12 +72,17 @@ function renderPage(onOpenBook = vi.fn()) {
 
 describe("ReadingStatsPage", () => {
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(FIXED_NOW);
     setLocale("en");
     localStorage.clear();
     vi.mocked(invoke).mockReset();
     vi.mocked(invoke).mockResolvedValue(logs());
   });
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
 
   it("explains an empty log, and still shows the page", async () => {
     vi.mocked(invoke).mockResolvedValue([]);

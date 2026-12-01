@@ -557,4 +557,14 @@ describe("AssistantMessage citations", () => {
     });
     expect(await findByText(/与回答标注的章节不同/)).toBeTruthy();
   });
+
+  it("shows a truncation notice when stopReason is length", () => {
+    const { getByRole, getByText } = render(
+      <AssistantMessage
+        message={{ role: "assistant", content: "半截回答", stopReason: "length" }}
+      />,
+    );
+    expect(getByRole("status")).toBeTruthy();
+    expect(getByText(/最大长度上限/)).toBeTruthy();
+  });
 });

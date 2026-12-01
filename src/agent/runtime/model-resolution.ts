@@ -6,8 +6,29 @@ export interface RuntimeModelConfig {
   api: string;
   baseUrl: string;
   contextWindow?: number;
+  maxTokens?: number;
   /** Custom providers only: the user declared the model accepts images. */
   imageInput?: boolean;
+}
+
+export interface CatalogModelLimits {
+  contextWindow: number;
+  maxTokens: number;
+}
+
+const DEFAULT_CUSTOM_CONTEXT_WINDOW = 128_000;
+const DEFAULT_ANTHROPIC_MAX_TOKENS = 16_384;
+
+const CUSTOM_OPENAI_COMPAT = {
+  maxTokensField: "max_tokens" as const,
+  supportsStore: false,
+  supportsDeveloperRole: false,
+};
+
+function positiveLimit(value: number | undefined): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : undefined;
 }
 
 type ModelCatalog = Record<string, Model<Api>>;
@@ -35,7 +56,7 @@ export async function listBuiltinModelIds(provider: string): Promise<string[]> {
   return catalog ? Object.keys(catalog) : [];
 }
 
-const FULL_CATALOG_PROVIDERS = ["anthropic", "openai", "deepseek", "google", "openrouter", "groq", "mistral", "xai", "together", "fireworks"] as const;
+const FULL_CATALOG_PROVIDERS = ["anthropic", "openai", "deepseek", "google", "mistral", "xai", "openrouter", "groq", "together", "fireworks"] as const;
 let fullCatalogPromise: Promise<Map<string, Model<Api>>> | null = null;
 
 function fullCatalogIndex(): Promise<Map<string, Model<Api>>> {
@@ -44,11 +65,40 @@ function fullCatalogIndex(): Promise<Map<string, Model<Api>>> {
     for (const provider of FULL_CATALOG_PROVIDERS) {
       const catalog = await builtinCatalog(provider);
       if (!catalog) continue;
-      for (const model of Object.values(catalog)) index.set(model.id, model);
+      for (const model of Object.values(catalog)) {
+        if (!index.has(model.id)) index.set(model.id, model);
+      }
     }
     return index;
   })();
   return fullCatalogPromise;
+}
+
+async function lookupCatalogModel(modelId: string): Promise<Model<Api> | undefined> {
+  const index = await fullCatalogIndex();
+  const exact = index.get(modelId);
+  if (exact) return exact;
+  // Support gateway-prefixed ids like "openai/gpt-5" or "anthropic/claude-opus-4-5".
+  const slash = modelId.lastIndexOf("/");
+  if (slash !== -1) {
+    const suffix = modelId.slice(slash + 1).trim();
+    if (suffix.length >= 3) {
+      return index.get(suffix);
+    }
+  }
+  return undefined;
+}
+
+/** Look up built-in catalog capacity metadata for a model id (for custom provider UI hints). */
+export async function lookupCatalogModelLimits(modelId: string): Promise<CatalogModelLimits | null> {
+  const trimmed = modelId.trim();
+  if (!trimmed) return null;
+  const match = await lookupCatalogModel(trimmed);
+  if (!match) return null;
+  return {
+    contextWindow: match.contextWindow,
+    maxTokens: match.maxTokens,
+  };
 }
 
 /**
@@ -87,28 +137,47 @@ export async function resolveRuntimeModel(config: RuntimeModelConfig): Promise<M
   // A relay may serve a catalog id from a text-only backend: image input is
   // the user's declaration, never inherited from the catalog.
   const input: Model<Api>["input"] = config.imageInput ? ["text", "image"] : ["text"];
-  // Catalog hit is only valid when its wire API matches the configured one
-  // (a custom OpenAI-compatible relay must not inherit an anthropic-messages
-  // stream function just because the model id exists in the pi-ai catalog).
-  const catalogModel = (await fullCatalogIndex()).get(config.model);
+  const catalogModel = await lookupCatalogModel(config.model);
+  const explicitContext = positiveLimit(config.contextWindow);
+  const explicitMaxTokens = positiveLimit(config.maxTokens);
+
+  // Same-API catalog hit: keep catalog protocol/reasoning capabilities, while
+  // letting user-specified or probed limits take precedence.
   if (catalogModel && catalogModel.api === config.api) {
-    return { ...catalogModel, provider: config.provider, baseUrl, input };
-  }
-  const probed = config.contextWindow;
-  if (probed && probed > 0) {
+    const contextWindow = explicitContext ?? catalogModel.contextWindow;
+    const rawMaxTokens = explicitMaxTokens ?? catalogModel.maxTokens;
+    const maxTokens = rawMaxTokens > 0 ? Math.min(rawMaxTokens, contextWindow) : 0;
+    const compat =
+      config.api === "openai-completions"
+        ? { ...CUSTOM_OPENAI_COMPAT, ...(catalogModel.compat as Record<string, unknown> | undefined) }
+        : catalogModel.compat;
     return {
+      ...catalogModel,
       id: config.model,
       name: config.model,
-      api: config.api as Api,
       provider: config.provider,
       baseUrl,
-      reasoning: false,
       input,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: probed,
-      maxTokens: Math.max(256, Math.floor(probed / 8)),
-    };
+      contextWindow,
+      maxTokens,
+      ...(compat ? { compat } : {}),
+    } as Model<Api>;
   }
+
+  // Cross-API catalog hit (e.g. claude-* or gpt-5 served through an
+  // OpenAI-compatible relay) or unknown private model: never inherit wire
+  // protocol or compat fields from another API; reuse only capacity metadata
+  // when neither the user nor `/models` probing provided limits.
+  const contextWindow =
+    explicitContext ?? positiveLimit(catalogModel?.contextWindow) ?? DEFAULT_CUSTOM_CONTEXT_WINDOW;
+  const resolvedMaxTokens = explicitMaxTokens ?? positiveLimit(catalogModel?.maxTokens);
+  const maxTokens =
+    resolvedMaxTokens !== undefined
+      ? Math.min(resolvedMaxTokens, contextWindow)
+      : config.api === "anthropic-messages"
+        ? Math.min(DEFAULT_ANTHROPIC_MAX_TOKENS, Math.max(256, Math.floor(contextWindow / 4)))
+        : 0;
+
   return {
     id: config.model,
     name: config.model,
@@ -118,7 +187,8 @@ export async function resolveRuntimeModel(config: RuntimeModelConfig): Promise<M
     reasoning: false,
     input,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: 128_000,
-    maxTokens: 8_192,
-  };
+    contextWindow,
+    maxTokens,
+    ...(config.api === "openai-completions" ? { compat: CUSTOM_OPENAI_COMPAT } : {}),
+  } as Model<Api>;
 }

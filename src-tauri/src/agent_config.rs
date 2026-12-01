@@ -1,7 +1,8 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::Manager;
 
@@ -43,6 +44,22 @@ pub struct AgentConfigSnapshot {
     pub chatgpt_account: Option<chatgpt_auth::ChatgptAccount>,
 }
 
+/// Optional context window and max output token limits for a single custom model.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelLimits {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u64>,
+}
+
+impl ModelLimits {
+    fn is_empty(&self) -> bool {
+        self.context_window.is_none() && self.max_tokens.is_none()
+    }
+}
+
 /// A custom OpenAI-compatible provider entry listed in the settings dialog.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,6 +71,12 @@ pub struct CustomProviderEntry {
     pub has_api_key: bool,
     /// The user declared the provider's models accept image input.
     pub image_input: bool,
+    /// User-specified per-model context window / max output overrides, keyed by model id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_overrides: BTreeMap<String, ModelLimits>,
+    /// Probed per-model limits from `/models`, keyed by model id (used as UI placeholder hints).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub probed_limits: BTreeMap<String, ModelLimits>,
 }
 
 #[derive(Debug, Serialize)]
@@ -65,9 +88,12 @@ pub struct AgentRuntimeConfig {
     pub base_url: String,
     pub api_key: String,
     pub thinking_level: String,
-    /// Probed context window for custom models; absent for built-in providers.
+    /// User-specified or probed context window for custom models; absent for built-in providers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u64>,
+    /// User-specified or probed max output tokens for custom models; absent for built-in providers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u64>,
     /// Custom models only: declared to accept images (`input` includes "image").
     pub image_input: bool,
 }
@@ -132,12 +158,14 @@ pub async fn add_custom_provider(
     api_key: String,
     models: Vec<String>,
     image_input: Option<bool>,
+    model_overrides: Option<BTreeMap<String, ModelLimits>>,
 ) -> AppResult<CustomProviderEntry> {
     let image_input = image_input.unwrap_or(false);
     let name = name.trim().to_string();
     let base_url = base_url.trim().to_string();
     let api_key = api_key.trim().to_string();
     let models = normalize_model_ids(models)?;
+    let model_overrides = normalize_model_overrides(model_overrides, &models)?;
     if name.is_empty() || base_url.is_empty() || api_key.is_empty() {
         return Err(AppError::invalid_input(
             "name, base_url, api_key, and models are all required",
@@ -146,7 +174,15 @@ pub async fn add_custom_provider(
 
     let agent_dir = resolve_agent_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        add_custom_provider_impl(&agent_dir, &name, &base_url, &api_key, &models, image_input)
+        add_custom_provider_with_overrides(
+            &agent_dir,
+            &name,
+            &base_url,
+            &api_key,
+            &models,
+            image_input,
+            Some(&model_overrides),
+        )
     })
     .await
     .map_err(|error| AppError::storage_io(format!("Agent config write worker failed: {error}")))?
@@ -177,6 +213,7 @@ pub async fn update_custom_provider(
     api_key: String,
     models: Vec<String>,
     image_input: Option<bool>,
+    model_overrides: Option<BTreeMap<String, ModelLimits>>,
 ) -> AppResult<CustomProviderEntry> {
     let image_input = image_input.unwrap_or(false);
     let provider_id = provider_id.trim().to_string();
@@ -184,6 +221,7 @@ pub async fn update_custom_provider(
     let base_url = base_url.trim().to_string();
     let api_key = api_key.trim().to_string();
     let models = normalize_model_ids(models)?;
+    let model_overrides = normalize_model_overrides(model_overrides, &models)?;
     if !provider_id.starts_with("custom-") {
         return Err(AppError::invalid_input(
             "provider_id must start with 'custom-'",
@@ -197,7 +235,7 @@ pub async fn update_custom_provider(
 
     let agent_dir = resolve_agent_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        update_custom_provider_impl(
+        update_custom_provider_with_overrides(
             &agent_dir,
             &provider_id,
             &name,
@@ -205,6 +243,7 @@ pub async fn update_custom_provider(
             &api_key,
             &models,
             image_input,
+            Some(&model_overrides),
         )
     })
     .await
@@ -365,7 +404,7 @@ fn read_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
             .ok_or_else(|| AppError::invalid_input("Agent API key is not configured"))?
             .to_string()
     };
-    let (api, base_url, context_window, image_input) = if provider.starts_with("custom-") {
+    let (api, base_url, context_window, max_tokens, image_input) = if provider.starts_with("custom-") {
         let models = read_json_or_empty(&agent_dir.join("models.json"), "models.json")?;
         let definition = models
             .get("providers")
@@ -396,8 +435,21 @@ fn read_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
             .flatten()
             .find(|entry| entry.get("id").and_then(Value::as_str) == Some(model.as_str()));
         let context_window = model_entry
-            .and_then(|entry| entry.get("contextWindow"))
-            .and_then(Value::as_u64);
+            .and_then(|entry| entry.get("userContextWindow"))
+            .and_then(parse_positive_u64)
+            .or_else(|| {
+                model_entry
+                    .and_then(|entry| entry.get("contextWindow"))
+                    .and_then(parse_positive_u64)
+            });
+        let max_tokens = model_entry
+            .and_then(|entry| entry.get("userMaxTokens"))
+            .and_then(parse_positive_u64)
+            .or_else(|| {
+                model_entry
+                    .and_then(|entry| entry.get("maxTokens"))
+                    .and_then(parse_positive_u64)
+            });
         let image_input = model_entry.is_some_and(accepts_images);
         (
             definition
@@ -407,6 +459,7 @@ fn read_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
                 .to_string(),
             base.to_string(),
             context_window,
+            max_tokens,
             image_input,
         )
     } else {
@@ -432,7 +485,7 @@ fn read_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
             "fireworks" => ("anthropic-messages", "https://api.fireworks.ai/inference"),
             _ => return Err(AppError::invalid_input("Unsupported built-in provider")),
         };
-        (pair.0.to_string(), pair.1.to_string(), None, false)
+        (pair.0.to_string(), pair.1.to_string(), None, None, false)
     };
     let parsed = reqwest::Url::parse(&base_url)
         .map_err(|_| AppError::invalid_input("Provider base URL is invalid"))?;
@@ -450,6 +503,7 @@ fn read_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
         api_key,
         thinking_level,
         context_window,
+        max_tokens,
         image_input,
     })
 }
@@ -501,6 +555,8 @@ fn read_custom_providers(
             .get("models")
             .and_then(Value::as_array)
             .is_some_and(|entries| entries.iter().any(accepts_images));
+        let model_overrides = extract_model_limits(provider, "userContextWindow", "userMaxTokens");
+        let probed_limits = extract_model_limits(provider, "contextWindow", "maxTokens");
 
         let has_api_key = auth_has_api_key(auth, id);
 
@@ -511,6 +567,8 @@ fn read_custom_providers(
             models,
             has_api_key,
             image_input,
+            model_overrides,
+            probed_limits,
         });
     }
 
@@ -554,6 +612,55 @@ fn normalize_model_ids(models: Vec<String>) -> AppResult<Vec<String>> {
     Ok(out)
 }
 
+fn validate_optional_limit(value: Option<u64>, label: &str) -> AppResult<Option<u64>> {
+    match value {
+        Some(0) => Err(AppError::invalid_input(format!(
+            "{label} must be greater than 0"
+        ))),
+        other => Ok(other),
+    }
+}
+
+fn normalize_model_overrides(
+    overrides: Option<BTreeMap<String, ModelLimits>>,
+    allowed_models: &[String],
+) -> AppResult<BTreeMap<String, ModelLimits>> {
+    let mut normalized = BTreeMap::new();
+    let Some(overrides) = overrides else {
+        return Ok(normalized);
+    };
+    for (raw_id, raw_limits) in overrides {
+        let id = raw_id.trim();
+        if id.is_empty() || !allowed_models.iter().any(|model| model == id) {
+            continue;
+        }
+        let context_window = validate_optional_limit(raw_limits.context_window, "contextWindow")?;
+        let max_tokens = validate_optional_limit(raw_limits.max_tokens, "maxTokens")?;
+        if let (Some(cw), Some(mt)) = (context_window, max_tokens) {
+            if mt > cw {
+                return Err(AppError::invalid_input(
+                    "maxTokens must not exceed contextWindow",
+                ));
+            }
+        }
+        let limits = ModelLimits {
+            context_window,
+            max_tokens,
+        };
+        if !limits.is_empty() {
+            normalized.insert(id.to_string(), limits);
+        }
+    }
+    Ok(normalized)
+}
+
+fn parse_positive_u64(field: &Value) -> Option<u64> {
+    let number = field
+        .as_u64()
+        .or_else(|| field.as_f64().filter(|v| v.is_finite() && *v > 0.0).map(|v| v as u64))?;
+    (number > 0).then_some(number)
+}
+
 /// True when a models.json model entry declares image input (pi's `input` list).
 fn accepts_images(entry: &Value) -> bool {
     entry
@@ -562,12 +669,14 @@ fn accepts_images(entry: &Value) -> bool {
         .is_some_and(|input| input.iter().any(|kind| kind.as_str() == Some("image")))
 }
 
-/// Build the models.json model array; stamps a probed `contextWindow` onto
-/// matching ids and omits the field otherwise. `image_input` declares every
-/// model as accepting images via pi's `input` list.
-fn models_json_with_windows(
+/// Build the models.json model array; stamps probed `contextWindow`/`maxTokens`
+/// and user-specified `userContextWindow`/`userMaxTokens` onto matching ids,
+/// omitting absent fields. `image_input` declares every model as accepting
+/// images via pi's `input` list.
+fn models_json_with_limits(
     models: &[String],
-    windows: &std::collections::HashMap<String, u64>,
+    probed: &BTreeMap<String, ModelLimits>,
+    overrides: &BTreeMap<String, ModelLimits>,
     image_input: bool,
 ) -> serde_json::Value {
     serde_json::Value::Array(
@@ -575,8 +684,21 @@ fn models_json_with_windows(
             .iter()
             .map(|id| {
                 let mut entry = serde_json::json!({ "id": id });
-                if let Some(window) = windows.get(id) {
-                    entry["contextWindow"] = serde_json::json!(window);
+                if let Some(limits) = probed.get(id) {
+                    if let Some(window) = limits.context_window {
+                        entry["contextWindow"] = serde_json::json!(window);
+                    }
+                    if let Some(max_tokens) = limits.max_tokens {
+                        entry["maxTokens"] = serde_json::json!(max_tokens);
+                    }
+                }
+                if let Some(limits) = overrides.get(id) {
+                    if let Some(window) = limits.context_window {
+                        entry["userContextWindow"] = serde_json::json!(window);
+                    }
+                    if let Some(max_tokens) = limits.max_tokens {
+                        entry["userMaxTokens"] = serde_json::json!(max_tokens);
+                    }
                 }
                 if image_input {
                     entry["input"] = serde_json::json!(["text", "image"]);
@@ -585,6 +707,45 @@ fn models_json_with_windows(
             })
             .collect(),
     )
+}
+
+fn extract_model_limits(
+    provider: &Value,
+    context_key: &str,
+    max_tokens_key: &str,
+) -> BTreeMap<String, ModelLimits> {
+    let mut map = BTreeMap::new();
+    let Some(models) = provider.get("models").and_then(Value::as_array) else {
+        return map;
+    };
+    for entry in models {
+        let Some(id) = entry.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) else {
+            continue;
+        };
+        let limits = ModelLimits {
+            context_window: entry.get(context_key).and_then(parse_positive_u64),
+            max_tokens: entry.get(max_tokens_key).and_then(parse_positive_u64),
+        };
+        if !limits.is_empty() {
+            map.insert(id.to_string(), limits);
+        }
+    }
+    map
+}
+
+fn filter_limits_for_models(
+    limits: &BTreeMap<String, ModelLimits>,
+    models: &[String],
+) -> BTreeMap<String, ModelLimits> {
+    models
+        .iter()
+        .filter_map(|id| {
+            limits
+                .get(id)
+                .filter(|item| !item.is_empty())
+                .map(|item| (id.clone(), item.clone()))
+        })
+        .collect()
 }
 
 fn models_endpoint_url(base_url: &str) -> AppResult<String> {
@@ -703,46 +864,84 @@ async fn fetch_remote_models(url: &str, api_key: &str) -> AppResult<Vec<String>>
     parse_openai_model_ids(&body)
 }
 
-/// Extract the context window (tokens) for `model_id` from a `/models` response
-/// body. Reads OpenRouter's `context_length` or vLLM's `max_model_len`; returns
-/// `None` when the entry or field is absent or non-numeric.
-fn parse_probed_context_window(body: &[u8], model_id: &str) -> Option<u64> {
-    let value: serde_json::Value = serde_json::from_slice(body).ok()?;
-    let entries = value
+/// Extract context window and max output tokens for `model_id` from a `/models`
+/// response body. Handles OpenRouter, vLLM, Groq, OpenAI-compatible relays, and
+/// Gemini-style metadata fields. Bare `max_tokens` is only trusted when strictly
+/// smaller than the probed context window (some relays confuse the two).
+fn parse_probed_model_limits(body: &[u8], model_id: &str) -> ModelLimits {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return ModelLimits::default();
+    };
+    let Some(entries) = value
         .get("data")
         .and_then(Value::as_array)
-        .or_else(|| value.as_array())?;
-    let entry = entries
+        .or_else(|| value.as_array())
+    else {
+        return ModelLimits::default();
+    };
+    let Some(entry) = entries
         .iter()
-        .find(|entry| entry.get("id").and_then(Value::as_str) == Some(model_id))?;
-    let field = entry
+        .find(|entry| entry.get("id").and_then(Value::as_str) == Some(model_id))
+    else {
+        return ModelLimits::default();
+    };
+
+    let context_window = entry
         .get("context_length")
-        .or_else(|| entry.get("max_model_len"))?;
-    let window = field.as_u64().or_else(|| field.as_f64().map(|v| v as u64))?;
-    (window > 0).then_some(window)
+        .or_else(|| entry.get("max_model_len"))
+        .or_else(|| entry.get("context_window"))
+        .or_else(|| entry.get("input_token_limit"))
+        .or_else(|| entry.get("top_provider").and_then(|tp| tp.get("context_length")))
+        .and_then(parse_positive_u64);
+
+    let max_tokens = entry
+        .get("top_provider")
+        .and_then(|tp| tp.get("max_completion_tokens"))
+        .or_else(|| entry.get("max_completion_tokens"))
+        .or_else(|| entry.get("max_output_tokens"))
+        .or_else(|| entry.get("output_token_limit"))
+        .and_then(parse_positive_u64)
+        .or_else(|| {
+            let cw = context_window?;
+            let mt = entry.get("max_tokens").and_then(parse_positive_u64)?;
+            (mt < cw).then_some(mt)
+        });
+
+    ModelLimits {
+        context_window,
+        max_tokens,
+    }
 }
 
-/// Probe `{baseUrl}/models` once for the context windows of `model_ids`.
+/// Extract the context window (tokens) for `model_id` from a `/models` response body.
+#[cfg(test)]
+fn parse_probed_context_window(body: &[u8], model_id: &str) -> Option<u64> {
+    parse_probed_model_limits(body, model_id).context_window
+}
+
+/// Probe `{baseUrl}/models` once for the context windows and max output tokens
+/// of `model_ids`.
 ///
 /// Best-effort by design: any failure (network, auth, parse, missing field)
-/// yields an empty map so the save path proceeds without probed windows.
-async fn probe_context_windows(
+/// yields an empty map so the save path proceeds without probed limits.
+async fn probe_model_limits(
     base_url: &str,
     api_key: &str,
     model_ids: &[String],
-) -> std::collections::HashMap<String, u64> {
-    let mut windows = std::collections::HashMap::new();
+) -> BTreeMap<String, ModelLimits> {
+    let mut limits = BTreeMap::new();
     let Ok(url) = models_endpoint_url(base_url) else {
-        return windows;
+        return limits;
     };
     if let Ok(body) = fetch_models_body(&url, api_key).await {
         for model_id in model_ids {
-            if let Some(window) = parse_probed_context_window(&body, model_id) {
-                windows.insert(model_id.clone(), window);
+            let probed = parse_probed_model_limits(&body, model_id);
+            if !probed.is_empty() {
+                limits.insert(model_id.clone(), probed);
             }
         }
     }
-    windows
+    limits
 }
 
 fn save_config(agent_dir: &Path, provider: &str, api_key: &str, model: &str) -> AppResult<()> {
@@ -809,6 +1008,7 @@ fn save_config(agent_dir: &Path, provider: &str, api_key: &str, model: &str) -> 
     Ok(())
 }
 
+#[cfg(test)]
 fn add_custom_provider_impl(
     agent_dir: &Path,
     name: &str,
@@ -817,10 +1017,24 @@ fn add_custom_provider_impl(
     models: &[String],
     image_input: bool,
 ) -> AppResult<CustomProviderEntry> {
+    add_custom_provider_with_overrides(agent_dir, name, base_url, api_key, models, image_input, None)
+}
+
+fn add_custom_provider_with_overrides(
+    agent_dir: &Path,
+    name: &str,
+    base_url: &str,
+    api_key: &str,
+    models: &[String],
+    image_input: bool,
+    model_overrides: Option<&BTreeMap<String, ModelLimits>>,
+) -> AppResult<CustomProviderEntry> {
     let models = normalize_model_ids(models.to_vec())?;
+    let model_overrides = normalize_model_overrides(model_overrides.cloned(), &models)?;
     let custom_id = generate_custom_id();
-    // Best-effort context window probe; an empty map keeps the save untouched.
-    let windows = tauri::async_runtime::block_on(probe_context_windows(base_url, api_key, &models));
+    // Best-effort model limits probe; an empty map keeps the save untouched.
+    let probed_limits = tauri::async_runtime::block_on(probe_model_limits(base_url, api_key, &models));
+    let probed_limits = filter_limits_for_models(&probed_limits, &models);
 
     // Write models.json provider entry.
     let models_path = agent_dir.join("models.json");
@@ -843,7 +1057,7 @@ fn add_custom_provider_impl(
             "name": name,
             "baseUrl": base_url,
             "api": "openai-completions",
-            "models": models_json_with_windows(&models, &windows, image_input)
+            "models": models_json_with_limits(&models, &probed_limits, &model_overrides, image_input)
         }),
     );
     let models_bytes = serde_json::to_vec_pretty(&models_file).map_err(|error| {
@@ -875,6 +1089,8 @@ fn add_custom_provider_impl(
         models,
         has_api_key: true,
         image_input,
+        model_overrides,
+        probed_limits,
     })
 }
 
@@ -932,6 +1148,7 @@ fn delete_custom_provider_impl(agent_dir: &Path, provider_id: &str) -> AppResult
     Ok(())
 }
 
+#[cfg(test)]
 fn update_custom_provider_impl(
     agent_dir: &Path,
     provider_id: &str,
@@ -941,7 +1158,30 @@ fn update_custom_provider_impl(
     models: &[String],
     image_input: bool,
 ) -> AppResult<CustomProviderEntry> {
+    update_custom_provider_with_overrides(
+        agent_dir,
+        provider_id,
+        name,
+        base_url,
+        api_key,
+        models,
+        image_input,
+        None,
+    )
+}
+
+fn update_custom_provider_with_overrides(
+    agent_dir: &Path,
+    provider_id: &str,
+    name: &str,
+    base_url: &str,
+    api_key: &str,
+    models: &[String],
+    image_input: bool,
+    model_overrides: Option<&BTreeMap<String, ModelLimits>>,
+) -> AppResult<CustomProviderEntry> {
     let models = normalize_model_ids(models.to_vec())?;
+    let model_overrides = normalize_model_overrides(model_overrides.cloned(), &models)?;
 
     // Update models.json provider entry.
     let models_path = agent_dir.join("models.json");
@@ -966,13 +1206,35 @@ fn update_custom_provider_impl(
         .and_then(|value| value.as_str())
         .unwrap_or("openai-completions")
         .to_string();
-    // Best-effort context window probe; an empty map keeps the save untouched.
-    let windows = tauri::async_runtime::block_on(probe_context_windows(base_url, api_key, &models));
+    let same_base_url = existing
+        .get("baseUrl")
+        .and_then(Value::as_str)
+        .is_some_and(|prev| prev == base_url);
+    let previous_probed = if same_base_url {
+        extract_model_limits(existing, "contextWindow", "maxTokens")
+    } else {
+        BTreeMap::new()
+    };
+    // Best-effort model limits probe using either the new key or the stored key.
+    let probe_key =
+        resolve_list_models_key(agent_dir, api_key, Some(provider_id)).unwrap_or_default();
+    let mut probed_limits =
+        tauri::async_runtime::block_on(probe_model_limits(base_url, &probe_key, &models));
+    for (id, prev) in previous_probed {
+        let entry = probed_limits.entry(id).or_default();
+        if entry.context_window.is_none() {
+            entry.context_window = prev.context_window;
+        }
+        if entry.max_tokens.is_none() {
+            entry.max_tokens = prev.max_tokens;
+        }
+    }
+    let probed_limits = filter_limits_for_models(&probed_limits, &models);
     *existing = serde_json::json!({
         "name": name,
         "baseUrl": base_url,
         "api": api,
-        "models": models_json_with_windows(&models, &windows, image_input)
+        "models": models_json_with_limits(&models, &probed_limits, &model_overrides, image_input)
     });
     let models_bytes = serde_json::to_vec_pretty(&models_file).map_err(|error| {
         AppError::storage_io(format!("Failed to serialize models.json: {error}"))
@@ -1022,6 +1284,8 @@ fn update_custom_provider_impl(
         models,
         has_api_key,
         image_input,
+        model_overrides,
+        probed_limits,
     })
 }
 
@@ -1969,15 +2233,275 @@ mod tests {
 
 
     #[test]
-    fn models_json_with_windows_stamps_probed_values_only() {
-        let mut windows = std::collections::HashMap::new();
-        windows.insert("a".to_string(), 1_000_000u64);
-        let models = models_json_with_windows(&ids(&["a", "b"]), &windows, false);
-        assert_eq!(models[0]["contextWindow"], 1_000_000u64);
-        assert!(models[1].get("contextWindow").is_none());
+    fn parse_probed_model_limits_reads_output_limits_and_guards_max_tokens() {
+        let openrouter = br#"{"data":[{"id":"m1","context_length":200000,"top_provider":{"max_completion_tokens":64000}}]}"#;
+        assert_eq!(
+            parse_probed_model_limits(openrouter, "m1"),
+            ModelLimits {
+                context_window: Some(200_000),
+                max_tokens: Some(64_000),
+            }
+        );
 
-        let no_windows = models_json_with_windows(&ids(&["a"]), &std::collections::HashMap::new(), false);
-        assert_eq!(no_windows[0], serde_json::json!({ "id": "a" }));
+        let direct = br#"{"data":[{"id":"m2","context_window":131072,"max_output_tokens":32768}]}"#;
+        assert_eq!(
+            parse_probed_model_limits(direct, "m2"),
+            ModelLimits {
+                context_window: Some(131_072),
+                max_tokens: Some(32_768),
+            }
+        );
+
+        let bare_smaller = br#"{"data":[{"id":"m3","context_length":128000,"max_tokens":16384}]}"#;
+        assert_eq!(
+            parse_probed_model_limits(bare_smaller, "m3"),
+            ModelLimits {
+                context_window: Some(128_000),
+                max_tokens: Some(16_384),
+            }
+        );
+
+        // Bare max_tokens equal to context_length is ignored (many relays alias them).
+        let bare_equal = br#"{"data":[{"id":"m4","context_length":128000,"max_tokens":128000}]}"#;
+        assert_eq!(
+            parse_probed_model_limits(bare_equal, "m4"),
+            ModelLimits {
+                context_window: Some(128_000),
+                max_tokens: None,
+            }
+        );
+    }
+
+    #[test]
+    fn models_json_with_limits_stamps_probed_and_user_overrides() {
+        let mut probed = BTreeMap::new();
+        probed.insert(
+            "a".to_string(),
+            ModelLimits {
+                context_window: Some(1_000_000),
+                max_tokens: Some(65_536),
+            },
+        );
+        let mut overrides = BTreeMap::new();
+        overrides.insert(
+            "a".to_string(),
+            ModelLimits {
+                context_window: Some(200_000),
+                max_tokens: Some(32_768),
+            },
+        );
+        let models = models_json_with_limits(&ids(&["a", "b"]), &probed, &overrides, false);
+        assert_eq!(models[0]["contextWindow"], 1_000_000u64);
+        assert_eq!(models[0]["maxTokens"], 65_536u64);
+        assert_eq!(models[0]["userContextWindow"], 200_000u64);
+        assert_eq!(models[0]["userMaxTokens"], 32_768u64);
+        assert!(models[1].get("contextWindow").is_none());
+        assert!(models[1].get("userContextWindow").is_none());
+
+        let empty = BTreeMap::new();
+        let no_limits = models_json_with_limits(&ids(&["a"]), &empty, &empty, false);
+        assert_eq!(no_limits[0], serde_json::json!({ "id": "a" }));
+    }
+
+    #[test]
+    fn per_model_overrides_round_trip_and_beat_probed_limits() {
+        let dir = temp_agent_dir();
+        let mut overrides = BTreeMap::new();
+        overrides.insert(
+            "model-a".to_string(),
+            ModelLimits {
+                context_window: Some(200_000),
+                max_tokens: Some(32_768),
+            },
+        );
+        let entry = add_custom_provider_with_overrides(
+            dir.path(),
+            "Relay",
+            "http://127.0.0.1:9/v1",
+            "sk-relay",
+            &ids(&["model-a", "model-b"]),
+            false,
+            Some(&overrides),
+        )
+        .expect("add custom provider");
+        assert_eq!(entry.model_overrides, overrides);
+
+        // Seed probed limits for both models into models.json to verify precedence.
+        let models_path = dir.path().join("models.json");
+        let mut models_json: serde_json::Value =
+            serde_json::from_slice(&fs::read(&models_path).expect("read")).expect("parse");
+        models_json["providers"][&entry.id]["models"][0]["contextWindow"] = serde_json::json!(1_000_000u64);
+        models_json["providers"][&entry.id]["models"][0]["maxTokens"] = serde_json::json!(65_536u64);
+        models_json["providers"][&entry.id]["models"][1]["contextWindow"] = serde_json::json!(128_000u64);
+        models_json["providers"][&entry.id]["models"][1]["maxTokens"] = serde_json::json!(16_384u64);
+        fs::write(&models_path, serde_json::to_vec(&models_json).expect("ser")).expect("write");
+
+        // Model A gets user overrides; Model B gets probed limits.
+        switch_provider_impl(dir.path(), &entry.id, "model-a").expect("switch a");
+        let runtime_a = read_runtime_config(dir.path()).expect("runtime a");
+        assert_eq!(runtime_a.context_window, Some(200_000));
+        assert_eq!(runtime_a.max_tokens, Some(32_768));
+
+        switch_provider_impl(dir.path(), &entry.id, "model-b").expect("switch b");
+        let runtime_b = read_runtime_config(dir.path()).expect("runtime b");
+        assert_eq!(runtime_b.context_window, Some(128_000));
+        assert_eq!(runtime_b.max_tokens, Some(16_384));
+
+        // Snapshot exposes overrides and probed_limits separately.
+        let snapshot = read_snapshot(dir.path()).expect("snapshot");
+        let cp = &snapshot.custom_providers[0];
+        assert_eq!(cp.model_overrides.get("model-a"), overrides.get("model-a"));
+        assert!(!cp.model_overrides.contains_key("model-b"));
+        assert_eq!(
+            cp.probed_limits.get("model-a"),
+            Some(&ModelLimits {
+                context_window: Some(1_000_000),
+                max_tokens: Some(65_536),
+            })
+        );
+
+        // Clearing overrides on update preserves probed limits when endpoint is unreachable.
+        let empty = BTreeMap::new();
+        let updated = update_custom_provider_with_overrides(
+            dir.path(),
+            &entry.id,
+            "Relay",
+            "http://127.0.0.1:9/v1",
+            "",
+            &ids(&["model-a", "model-b"]),
+            false,
+            Some(&empty),
+        )
+        .expect("update");
+        assert!(updated.model_overrides.is_empty());
+        assert_eq!(
+            updated.probed_limits.get("model-a").and_then(|l| l.context_window),
+            Some(1_000_000)
+        );
+        switch_provider_impl(dir.path(), &entry.id, "model-a").expect("switch a again");
+        let runtime_a_after = read_runtime_config(dir.path()).expect("runtime a after");
+        assert_eq!(runtime_a_after.context_window, Some(1_000_000));
+        assert_eq!(runtime_a_after.max_tokens, Some(65_536));
+    }
+
+    #[test]
+    fn model_overrides_reject_zero_and_max_exceeding_context() {
+        let dir = temp_agent_dir();
+        let mut zero_max = BTreeMap::new();
+        zero_max.insert(
+            "m1".to_string(),
+            ModelLimits {
+                context_window: Some(128_000),
+                max_tokens: Some(0),
+            },
+        );
+        let err = add_custom_provider_with_overrides(
+            dir.path(),
+            "Relay",
+            "http://127.0.0.1:9/v1",
+            "key",
+            &ids(&["m1"]),
+            false,
+            Some(&zero_max),
+        )
+        .expect_err("zero max_tokens");
+        assert_eq!(err.code, AppErrorCode::InvalidInput);
+
+        let mut inverted = BTreeMap::new();
+        inverted.insert(
+            "m1".to_string(),
+            ModelLimits {
+                context_window: Some(16_384),
+                max_tokens: Some(32_768),
+            },
+        );
+        let err = add_custom_provider_with_overrides(
+            dir.path(),
+            "Relay",
+            "http://127.0.0.1:9/v1",
+            "key",
+            &ids(&["m1"]),
+            false,
+            Some(&inverted),
+        )
+        .expect_err("max > context");
+        assert_eq!(err.code, AppErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn update_custom_provider_probes_with_stored_key_when_api_key_empty() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let dir = temp_agent_dir();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let base_url = format!("http://{addr}/v1");
+
+        // Seed provider with stored key without hitting the listener yet (create on unreachable port first, then switch url? Or serve 2 requests).
+        let server = std::thread::spawn(move || {
+            let mut seen_auth = Vec::new();
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).expect("read");
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                seen_auth.push(req);
+                let body = r#"{"data":[{"id":"m1","context_length":262144,"max_output_tokens":32768}]}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).expect("write");
+            }
+            seen_auth
+        });
+
+        let entry = add_custom_provider_with_overrides(
+            dir.path(),
+            "Relay",
+            &base_url,
+            "sk-stored-secret",
+            &ids(&["m1"]),
+            false,
+            None,
+        )
+        .expect("add");
+        assert_eq!(
+            entry.probed_limits.get("m1"),
+            Some(&ModelLimits {
+                context_window: Some(262_144),
+                max_tokens: Some(32_768),
+            })
+        );
+
+        let updated = update_custom_provider_with_overrides(
+            dir.path(),
+            &entry.id,
+            "Relay Renamed",
+            &base_url,
+            "",
+            &ids(&["m1"]),
+            false,
+            None,
+        )
+        .expect("update with empty key");
+        assert_eq!(
+            updated.probed_limits.get("m1"),
+            Some(&ModelLimits {
+                context_window: Some(262_144),
+                max_tokens: Some(32_768),
+            })
+        );
+
+        let requests = server.join().expect("server thread");
+        assert_eq!(requests.len(), 2);
+        assert!(
+            requests[1].to_ascii_lowercase().contains("authorization: bearer sk-stored-secret"),
+            "expected stored key on update probe, got:\n{}",
+            requests[1]
+        );
     }
 
     #[test]
