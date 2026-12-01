@@ -44,7 +44,7 @@ pub struct AgentConfigSnapshot {
     pub chatgpt_account: Option<chatgpt_auth::ChatgptAccount>,
 }
 
-/// Optional context window and max output token limits for a single custom model.
+/// Optional per-model overrides / limits for a single custom model.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelLimits {
@@ -52,11 +52,13 @@ pub struct ModelLimits {
     pub context_window: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<bool>,
 }
 
 impl ModelLimits {
     fn is_empty(&self) -> bool {
-        self.context_window.is_none() && self.max_tokens.is_none()
+        self.context_window.is_none() && self.max_tokens.is_none() && self.reasoning.is_none()
     }
 }
 
@@ -96,6 +98,9 @@ pub struct AgentRuntimeConfig {
     pub max_tokens: Option<u64>,
     /// Custom models only: declared to accept images (`input` includes "image").
     pub image_input: bool,
+    /// Custom models only: explicit user/config reasoning capability override (`userReasoning` / `reasoning`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasoning: Option<bool>,
 }
 
 #[tauri::command]
@@ -404,7 +409,7 @@ fn read_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
             .ok_or_else(|| AppError::invalid_input("Agent API key is not configured"))?
             .to_string()
     };
-    let (api, base_url, context_window, max_tokens, image_input) = if provider.starts_with("custom-") {
+    let (api, base_url, context_window, max_tokens, image_input, reasoning) = if provider.starts_with("custom-") {
         let models = read_json_or_empty(&agent_dir.join("models.json"), "models.json")?;
         let definition = models
             .get("providers")
@@ -451,6 +456,14 @@ fn read_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
                     .and_then(parse_positive_u64)
             });
         let image_input = model_entry.is_some_and(accepts_images);
+        let reasoning = model_entry
+            .and_then(|entry| entry.get("userReasoning"))
+            .and_then(Value::as_bool)
+            .or_else(|| {
+                model_entry
+                    .and_then(|entry| entry.get("reasoning"))
+                    .and_then(Value::as_bool)
+            });
         (
             definition
                 .get("api")
@@ -461,6 +474,7 @@ fn read_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
             context_window,
             max_tokens,
             image_input,
+            reasoning,
         )
     } else {
         let pair = match provider.as_str() {
@@ -485,7 +499,7 @@ fn read_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
             "fireworks" => ("anthropic-messages", "https://api.fireworks.ai/inference"),
             _ => return Err(AppError::invalid_input("Unsupported built-in provider")),
         };
-        (pair.0.to_string(), pair.1.to_string(), None, None, false)
+        (pair.0.to_string(), pair.1.to_string(), None, None, false, None)
     };
     let parsed = reqwest::Url::parse(&base_url)
         .map_err(|_| AppError::invalid_input("Provider base URL is invalid"))?;
@@ -505,6 +519,7 @@ fn read_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
         context_window,
         max_tokens,
         image_input,
+        reasoning,
     })
 }
 
@@ -555,8 +570,9 @@ fn read_custom_providers(
             .get("models")
             .and_then(Value::as_array)
             .is_some_and(|entries| entries.iter().any(accepts_images));
-        let model_overrides = extract_model_limits(provider, "userContextWindow", "userMaxTokens");
-        let probed_limits = extract_model_limits(provider, "contextWindow", "maxTokens");
+        let model_overrides =
+            extract_model_limits(provider, "userContextWindow", "userMaxTokens", Some("userReasoning"));
+        let probed_limits = extract_model_limits(provider, "contextWindow", "maxTokens", None);
 
         let has_api_key = auth_has_api_key(auth, id);
 
@@ -646,6 +662,7 @@ fn normalize_model_overrides(
         let limits = ModelLimits {
             context_window,
             max_tokens,
+            reasoning: raw_limits.reasoning,
         };
         if !limits.is_empty() {
             normalized.insert(id.to_string(), limits);
@@ -670,9 +687,9 @@ fn accepts_images(entry: &Value) -> bool {
 }
 
 /// Build the models.json model array; stamps probed `contextWindow`/`maxTokens`
-/// and user-specified `userContextWindow`/`userMaxTokens` onto matching ids,
-/// omitting absent fields. `image_input` declares every model as accepting
-/// images via pi's `input` list.
+/// and user-specified `userContextWindow`/`userMaxTokens`/`userReasoning` onto
+/// matching ids, omitting absent fields. `image_input` declares every model as
+/// accepting images via pi's `input` list.
 fn models_json_with_limits(
     models: &[String],
     probed: &BTreeMap<String, ModelLimits>,
@@ -699,6 +716,9 @@ fn models_json_with_limits(
                     if let Some(max_tokens) = limits.max_tokens {
                         entry["userMaxTokens"] = serde_json::json!(max_tokens);
                     }
+                    if let Some(reasoning) = limits.reasoning {
+                        entry["userReasoning"] = serde_json::json!(reasoning);
+                    }
                 }
                 if image_input {
                     entry["input"] = serde_json::json!(["text", "image"]);
@@ -713,6 +733,7 @@ fn extract_model_limits(
     provider: &Value,
     context_key: &str,
     max_tokens_key: &str,
+    reasoning_key: Option<&str>,
 ) -> BTreeMap<String, ModelLimits> {
     let mut map = BTreeMap::new();
     let Some(models) = provider.get("models").and_then(Value::as_array) else {
@@ -725,6 +746,7 @@ fn extract_model_limits(
         let limits = ModelLimits {
             context_window: entry.get(context_key).and_then(parse_positive_u64),
             max_tokens: entry.get(max_tokens_key).and_then(parse_positive_u64),
+            reasoning: reasoning_key.and_then(|key| entry.get(key).and_then(Value::as_bool)),
         };
         if !limits.is_empty() {
             map.insert(id.to_string(), limits);
@@ -817,25 +839,74 @@ fn parse_openai_model_ids(body: &[u8]) -> AppResult<Vec<String>> {
 }
 
 const MAX_MODELS_BODY: usize = 1024 * 1024;
+const MAX_MODELS_REDIRECTS: usize = 3;
 const APP_USER_AGENT: &str = concat!("Litera/", env!("CARGO_PKG_VERSION"));
 
+/// Matches `native-fetch.ts`'s `isAllowedRedirectTarget`: only allow redirects
+/// that stay on the same origin or upgrade the exact same host from `http` to
+/// `https` (never crossing hosts, changing ports, or downgrading `https` -> `http`).
+fn is_allowed_models_redirect(origin: &reqwest::Url, target: &reqwest::Url) -> bool {
+    if !matches!(target.scheme(), "http" | "https") {
+        return false;
+    }
+    if target.scheme() == origin.scheme()
+        && target.host_str() == origin.host_str()
+        && target.port_or_known_default() == origin.port_or_known_default()
+    {
+        return true;
+    }
+    origin.scheme() == "http"
+        && target.scheme() == "https"
+        && target.host_str() == origin.host_str()
+        && origin.port() == target.port()
+}
+
 pub(crate) async fn fetch_models_body(url: &str, api_key: &str) -> AppResult<Vec<u8>> {
+    let parsed_origin = reqwest::Url::parse(url)
+        .map_err(|_| AppError::invalid_input("Provider base URL is invalid"))?;
+    if !matches!(parsed_origin.scheme(), "http" | "https") {
+        return Err(AppError::invalid_input(
+            "Provider base URL must use HTTP(S)",
+        ));
+    }
+
+    let allowed_origin = parsed_origin.clone();
+    let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= MAX_MODELS_REDIRECTS {
+            attempt.error("too many redirects")
+        } else if !is_allowed_models_redirect(&allowed_origin, attempt.url()) {
+            attempt.error("disallowed redirect")
+        } else {
+            attempt.follow()
+        }
+    });
+
     let client = reqwest::Client::builder()
         .user_agent(APP_USER_AGENT)
+        .connect_timeout(std::time::Duration::from_secs(5))
         .timeout(std::time::Duration::from_secs(10))
+        .redirect(redirect_policy)
         .build()
         .map_err(|_| AppError::invalid_input("Failed to initialize model discovery"))?;
 
     let mut response = client
-        .get(url)
+        .get(parsed_origin)
         .header(reqwest::header::AUTHORIZATION, format!("Bearer {api_key}"))
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await
-        // reqwest errors may echo the full user-controlled URL.  That URL can
-        // contain credentials or secret query parameters, so keep the UI error
-        // deliberately generic just like the embedded model transport.
-        .map_err(|_| AppError::invalid_input("Failed to fetch models"))?;
+        // reqwest errors may echo the full user-controlled URL. That URL can
+        // contain credentials or secret query parameters, so classify into
+        // preset credential-free messages just like the embedded model transport.
+        .map_err(|error| {
+            if error.is_timeout() {
+                AppError::invalid_input("Models request timed out")
+            } else if error.is_redirect() {
+                AppError::invalid_input("Models endpoint returned a disallowed redirect")
+            } else {
+                AppError::invalid_input("Failed to fetch models")
+            }
+        })?;
 
     let status = response.status();
     if !status.is_success() {
@@ -910,6 +981,7 @@ fn parse_probed_model_limits(body: &[u8], model_id: &str) -> ModelLimits {
     ModelLimits {
         context_window,
         max_tokens,
+        reasoning: None,
     }
 }
 
@@ -1211,7 +1283,7 @@ fn update_custom_provider_with_overrides(
         .and_then(Value::as_str)
         .is_some_and(|prev| prev == base_url);
     let previous_probed = if same_base_url {
-        extract_model_limits(existing, "contextWindow", "maxTokens")
+        extract_model_limits(existing, "contextWindow", "maxTokens", None)
     } else {
         BTreeMap::new()
     };
@@ -2240,6 +2312,7 @@ mod tests {
             ModelLimits {
                 context_window: Some(200_000),
                 max_tokens: Some(64_000),
+                reasoning: None,
             }
         );
 
@@ -2249,6 +2322,7 @@ mod tests {
             ModelLimits {
                 context_window: Some(131_072),
                 max_tokens: Some(32_768),
+                reasoning: None,
             }
         );
 
@@ -2258,6 +2332,7 @@ mod tests {
             ModelLimits {
                 context_window: Some(128_000),
                 max_tokens: Some(16_384),
+                reasoning: None,
             }
         );
 
@@ -2268,6 +2343,7 @@ mod tests {
             ModelLimits {
                 context_window: Some(128_000),
                 max_tokens: None,
+                reasoning: None,
             }
         );
     }
@@ -2280,6 +2356,7 @@ mod tests {
             ModelLimits {
                 context_window: Some(1_000_000),
                 max_tokens: Some(65_536),
+                reasoning: None,
             },
         );
         let mut overrides = BTreeMap::new();
@@ -2288,6 +2365,7 @@ mod tests {
             ModelLimits {
                 context_window: Some(200_000),
                 max_tokens: Some(32_768),
+                reasoning: Some(true),
             },
         );
         let models = models_json_with_limits(&ids(&["a", "b"]), &probed, &overrides, false);
@@ -2295,8 +2373,10 @@ mod tests {
         assert_eq!(models[0]["maxTokens"], 65_536u64);
         assert_eq!(models[0]["userContextWindow"], 200_000u64);
         assert_eq!(models[0]["userMaxTokens"], 32_768u64);
+        assert_eq!(models[0]["userReasoning"], true);
         assert!(models[1].get("contextWindow").is_none());
         assert!(models[1].get("userContextWindow").is_none());
+        assert!(models[1].get("userReasoning").is_none());
 
         let empty = BTreeMap::new();
         let no_limits = models_json_with_limits(&ids(&["a"]), &empty, &empty, false);
@@ -2312,6 +2392,7 @@ mod tests {
             ModelLimits {
                 context_window: Some(200_000),
                 max_tokens: Some(32_768),
+                reasoning: Some(true),
             },
         );
         let entry = add_custom_provider_with_overrides(
@@ -2341,11 +2422,13 @@ mod tests {
         let runtime_a = read_runtime_config(dir.path()).expect("runtime a");
         assert_eq!(runtime_a.context_window, Some(200_000));
         assert_eq!(runtime_a.max_tokens, Some(32_768));
+        assert_eq!(runtime_a.reasoning, Some(true));
 
         switch_provider_impl(dir.path(), &entry.id, "model-b").expect("switch b");
         let runtime_b = read_runtime_config(dir.path()).expect("runtime b");
         assert_eq!(runtime_b.context_window, Some(128_000));
         assert_eq!(runtime_b.max_tokens, Some(16_384));
+        assert_eq!(runtime_b.reasoning, None);
 
         // Snapshot exposes overrides and probed_limits separately.
         let snapshot = read_snapshot(dir.path()).expect("snapshot");
@@ -2357,6 +2440,7 @@ mod tests {
             Some(&ModelLimits {
                 context_window: Some(1_000_000),
                 max_tokens: Some(65_536),
+                reasoning: None,
             })
         );
 
@@ -2382,6 +2466,7 @@ mod tests {
         let runtime_a_after = read_runtime_config(dir.path()).expect("runtime a after");
         assert_eq!(runtime_a_after.context_window, Some(1_000_000));
         assert_eq!(runtime_a_after.max_tokens, Some(65_536));
+        assert_eq!(runtime_a_after.reasoning, None);
     }
 
     #[test]
@@ -2393,6 +2478,7 @@ mod tests {
             ModelLimits {
                 context_window: Some(128_000),
                 max_tokens: Some(0),
+                reasoning: None,
             },
         );
         let err = add_custom_provider_with_overrides(
@@ -2413,6 +2499,7 @@ mod tests {
             ModelLimits {
                 context_window: Some(16_384),
                 max_tokens: Some(32_768),
+                reasoning: None,
             },
         );
         let err = add_custom_provider_with_overrides(
@@ -2473,6 +2560,7 @@ mod tests {
             Some(&ModelLimits {
                 context_window: Some(262_144),
                 max_tokens: Some(32_768),
+                reasoning: None,
             })
         );
 
@@ -2492,6 +2580,7 @@ mod tests {
             Some(&ModelLimits {
                 context_window: Some(262_144),
                 max_tokens: Some(32_768),
+                reasoning: None,
             })
         );
 
@@ -2800,5 +2889,78 @@ mod tests {
             !raw_request.contains("\r\norigin:"),
             "unexpected Origin header in request:\n{raw_request}"
         );
+    }
+
+    #[test]
+    fn allowed_models_redirect_matches_transport_policy() {
+        let http_base = reqwest::Url::parse("http://relay.example/v1/models").unwrap();
+        let https_base = reqwest::Url::parse("https://relay.example/v1/models").unwrap();
+
+        assert!(is_allowed_models_redirect(
+            &http_base,
+            &reqwest::Url::parse("http://relay.example/api/v1/models").unwrap()
+        ));
+        assert!(is_allowed_models_redirect(
+            &http_base,
+            &reqwest::Url::parse("https://relay.example/v1/models").unwrap()
+        ));
+        assert!(!is_allowed_models_redirect(
+            &https_base,
+            &reqwest::Url::parse("http://relay.example/v1/models").unwrap()
+        ));
+        assert!(!is_allowed_models_redirect(
+            &https_base,
+            &reqwest::Url::parse("https://other.example/v1/models").unwrap()
+        ));
+        assert!(!is_allowed_models_redirect(
+            &http_base,
+            &reqwest::Url::parse("http://relay.example:8080/v1/models").unwrap()
+        ));
+    }
+
+    #[tokio::test]
+    async fn fetch_models_body_follows_same_origin_redirect_and_blocks_cross_origin() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+
+        let server = tokio::spawn(async move {
+            // Request 1: same-origin redirect -> /v2/models
+            let (mut s1, _) = listener.accept().await.expect("accept 1");
+            let mut buf = [0u8; 4096];
+            let _ = s1.read(&mut buf).await.expect("read 1");
+            let resp1 = "HTTP/1.1 307 Temporary Redirect\r\nLocation: /v2/models\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            s1.write_all(resp1.as_bytes()).await.expect("write 1");
+
+            // Request 2: target /v2/models returns 200
+            let (mut s2, _) = listener.accept().await.expect("accept 2");
+            let _ = s2.read(&mut buf).await.expect("read 2");
+            let body = r#"{"data":[{"id":"redirected-model"}]}"#;
+            let resp2 = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            s2.write_all(resp2.as_bytes()).await.expect("write 2");
+
+            // Request 3: cross-origin redirect -> must be rejected
+            let (mut s3, _) = listener.accept().await.expect("accept 3");
+            let _ = s3.read(&mut buf).await.expect("read 3");
+            let resp3 = "HTTP/1.1 302 Found\r\nLocation: https://evil.example/secret?token=xyz\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            s3.write_all(resp3.as_bytes()).await.expect("write 3");
+        });
+
+        let ok_url = format!("http://{addr}/v1/models");
+        let body = fetch_models_body(&ok_url, "sk-test").await.expect("same-origin redirect");
+        assert_eq!(parse_openai_model_ids(&body).expect("parse"), vec!["redirected-model"]);
+
+        let err = fetch_models_body(&ok_url, "sk-test").await.expect_err("cross-origin blocked");
+        assert!(err.message.contains("disallowed redirect"), "got: {}", err.message);
+        assert!(!err.message.contains("evil.example"));
+        assert!(!err.message.contains("token=xyz"));
+
+        server.await.expect("server");
     }
 }

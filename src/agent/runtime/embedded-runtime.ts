@@ -5,7 +5,7 @@ import { Type } from "typebox";
 import { guideMarkKey, type GuideBlockTarget, type GuidePageMarks } from "@/lib/guide-marks";
 import { BookWorkerClient, chapterAside, chapterForHref, formatBookSnapshot, guideParagraphsBefore, type BookContentPort, type BookTocEntry, type GuideBlock, type GuideBlockImage, type ModelImage, type QuoteLocation } from "@/agent/book/book-content";
 import { contextBudget, estimateBranchTokens, generateSummary, guideContextTokens, guideWindowTarget, prepareCompaction, prepareGuideWindowAdvance, preparePrune } from "@/agent/compaction/compaction";
-import { createGuardedNativeFetch } from "@/agent/transport/native-fetch";
+import { acquireScopedGlobalFetch, createGuardedNativeFetch, type NativeFetchOptions } from "@/agent/transport/native-fetch";
 import { validateMindmapParams } from "@/agent/runtime/mindmap";
 import { GUIDE_INLINE_MAX_PARTS, collectStepImages, dueRecap, findableGuideBlock, guideBlockPage, guideCursor, guideReadingState, guideRequestContext, guidedPrompt, guidedRevisionPrompt, guideOutlinePlan, guidePageMarkPlan, guideRevisionUserMessage, guideSpanTo, guideStepContext, guideTocProgress, isNonAdjacentChapterJump, locateGuideStep, nearbySectionBreaks, nextGuideSpan, recappedChapters, recordGuideSpan, requestedGuideSpan, searchGuideHistoryRecords, skipChapterSpan, spanReadRanges, stepChapters, type GuideChapterProgress, type GuideOutline, type GuidePoint, type GuideSpan, type GuideStepRequest, type RecapChapters } from "@/agent/runtime/guide";
 import { generateChapterMemoryBundle, isTrivialChapterForMemory, type ChapterSideQa } from "@/agent/runtime/guide-memory";
@@ -31,7 +31,7 @@ export interface CanonicalGuideSnapshot {
   guideMemory?: GuideMemorySnapshot;
 }
 
-export interface RuntimeConfig { provider:string; model:string; api:string; baseUrl:string; apiKey:string; thinkingLevel:string; contextWindow?:number; maxTokens?:number; imageInput?:boolean }
+export interface RuntimeConfig { provider:string; model:string; api:string; baseUrl:string; apiKey:string; thinkingLevel:string; contextWindow?:number; maxTokens?:number; imageInput?:boolean; reasoning?:boolean }
 type Listener = (event: AgentEvent) => void;
 type RuntimeEventPayload = AgentEvent extends infer Event
   ? Event extends { version: number }
@@ -100,6 +100,10 @@ function withoutImageBlocks(value:unknown):unknown{const content=(value as {cont
 const RETRY_POLICY={enabled:true,maxRetries:3,baseDelayMs:500};
 const EDIT_TARGET_ERROR="Edited message is not a visible user message";
 const TITLE_PROMPT="Generate a short session title for the conversation below, in the user's language, at most 20 characters. Output only the title text itself: no quotes, no prefix, no explanation.";
+const DEFAULT_MAINTENANCE_WAIT_TIMEOUT_MS=8_000;
+const DEFAULT_BACKGROUND_MAINTENANCE_TIMEOUT_MS=45_000;
+const DEFAULT_TITLE_TIMEOUT_MS=30_000;
+const DEFAULT_MEMORY_TASK_TIMEOUT_MS=120_000;
 const STREAM_WIDE_CHARS=/[　-鿿가-힯豈-﫿＀-￯]/g;
 const STREAM_ESTIMATED_IMAGE_TOKENS=1_600;
 
@@ -169,6 +173,11 @@ export class LiteraAgentRuntime {
   private readonly listeners=new Set<Listener>(); private readonly sessions:SessionPort; private book:BookContentPort;
   private readonly loadConfig:()=>Promise<RuntimeConfig>; private readonly loadStream:(api:string)=>Promise<StreamFn>;
   private readonly loadAnnotations:(bookId:string)=>Promise<AnnotationsFile>; private readonly loadGuidedStyle:()=>string|null;
+  private readonly fetchOptions?:Omit<NativeFetchOptions,"baseUrl"|"provider">;
+  private readonly maintenanceWaitTimeoutMs:number;
+  private readonly backgroundMaintenanceTimeoutMs:number;
+  private readonly titleTimeoutMs:number;
+  private readonly memoryTaskTimeoutMs:number;
   private images=new Map<string,Promise<ModelImage>>();
   /** Full-resolution blob URLs for inline UI display of Book images, revoked on book switch/close. */
   private rawImageUrls=new Map<string,Promise<string>>();
@@ -184,10 +193,12 @@ export class LiteraAgentRuntime {
   /** Selected active off-spine revision id per spine step anchor for the open Session (defaults to newest good revision when absent). */
   private selectedStepRevisions=new Map<string,string>();
   private bookId:string|null=null; private session:DecodedPiSession|null=null; private agent:Agent|null=null; private promptId:string|null=null; private revision=0; private bookGeneration=0; private configRevision=0; private promptAbort:AbortController|null=null; private promptAgent:Agent|null=null;
-  /** Background context maintenance (prune / window cut / compaction); a new prompt awaits it. */
+  /** Background context maintenance (prune / window cut / compaction); a new prompt awaits it up to a bounded timeout. */
   private maintenance:{abort:AbortController;done:Promise<void>}|null=null;
   /** Non-blocking off-spine Guide memory task (Chapter Digest + Rolling Ledger); NEVER blocks `prompt()`. */
   private memoryTask:{abort:AbortController;done:Promise<void>}|null=null;
+  /** Background session title generation task, cancelled on stop/switch/close. */
+  private titleAbort:AbortController|null=null;
   private memoryGeneratingChapters=new Set<number>();
   private memoryFailedChapters=new Map<number,string>();
   private sessionSideThreads(session:DecodedPiSession):Record<string,SideThreadSnapshot>{
@@ -207,6 +218,7 @@ export class LiteraAgentRuntime {
   }
   private clearMemoryStatus(){this.memoryGeneratingChapters.clear();this.memoryFailedChapters.clear();}
   private cancelMemoryTask(){this.memoryTask?.abort.abort();this.memoryTask=null;this.memoryGeneratingChapters.clear();}
+  private cancelTitleTask(){this.titleAbort?.abort();this.titleAbort=null;}
   private pinnedCutMemoryFields(session:DecodedPiSession,firstKeptEntryId:string|null):{memoryEntryId?:string;focusEntryId?:string}{
     const path=activeBranch(session);
     const keptIdx=firstKeptEntryId?path.findIndex((entry)=>entry.id===firstKeptEntryId):-1;
@@ -218,15 +230,15 @@ export class LiteraAgentRuntime {
   private activePreferredRevisions(session:DecodedPiSession):ReadonlyMap<string,string>|undefined{
     return this.session?.header.id===session.header.id?this.selectedStepRevisions:undefined;
   }
-  constructor(options?:{sessions?:SessionPort;book?:BookContentPort;loadConfig?:()=>Promise<RuntimeConfig>;loadStream?:(api:string)=>Promise<StreamFn>;loadAnnotations?:(bookId:string)=>Promise<AnnotationsFile>;loadGuidedStyle?:()=>string|null}){this.loadGuidedStyle=options?.loadGuidedStyle??loadGuidedStyle;this.sessions=options?.sessions??tauriSessionPort;this.book=options?.book??new BookWorkerClient();this.loadConfig=options?.loadConfig??(()=>invoke<RuntimeConfig>("get_agent_runtime_config"));this.loadStream=options?.loadStream??streamFor;this.loadAnnotations=options?.loadAnnotations??((bookId)=>invoke<AnnotationsFile>("get_annotations",{bookId}));}
+  constructor(options?:{sessions?:SessionPort;book?:BookContentPort;loadConfig?:()=>Promise<RuntimeConfig>;loadStream?:(api:string)=>Promise<StreamFn>;loadAnnotations?:(bookId:string)=>Promise<AnnotationsFile>;loadGuidedStyle?:()=>string|null;fetchOptions?:Omit<NativeFetchOptions,"baseUrl"|"provider">;maintenanceWaitTimeoutMs?:number;backgroundMaintenanceTimeoutMs?:number;titleTimeoutMs?:number;memoryTaskTimeoutMs?:number}){this.loadGuidedStyle=options?.loadGuidedStyle??loadGuidedStyle;this.sessions=options?.sessions??tauriSessionPort;this.book=options?.book??new BookWorkerClient();this.loadConfig=options?.loadConfig??(()=>invoke<RuntimeConfig>("get_agent_runtime_config"));this.loadStream=options?.loadStream??streamFor;this.loadAnnotations=options?.loadAnnotations??((bookId)=>invoke<AnnotationsFile>("get_annotations",{bookId}));this.fetchOptions=options?.fetchOptions;this.maintenanceWaitTimeoutMs=options?.maintenanceWaitTimeoutMs??DEFAULT_MAINTENANCE_WAIT_TIMEOUT_MS;this.backgroundMaintenanceTimeoutMs=options?.backgroundMaintenanceTimeoutMs??DEFAULT_BACKGROUND_MAINTENANCE_TIMEOUT_MS;this.titleTimeoutMs=options?.titleTimeoutMs??DEFAULT_TITLE_TIMEOUT_MS;this.memoryTaskTimeoutMs=options?.memoryTaskTimeoutMs??DEFAULT_MEMORY_TASK_TIMEOUT_MS;}
   subscribe(listener:Listener){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
   syncBook(bookId:string){if(this.bookId===bookId)this.emit({type:"book_ready",bookId});}
   private emit(payload:RuntimeEventPayload){const event={version:++this.revision,...payload} as AgentEvent; for(const listener of this.listeners)listener(event);}
   // A config change only affects later prompts: an in-flight answer finishes on
   // the config it started with, and only the cached Agent is dropped.
-  invalidateConfig(){this.configRevision+=1;this.cancelMaintenance();this.cancelMemoryTask();this.agent=null;}
-  async openBook(bookId:string,bytes:ArrayBuffer){this.cancelMaintenance();this.cancelMemoryTask();this.clearMemoryStatus();this.promptAbort?.abort();this.promptAgent?.abort();this.agent?.abort();this.book.close();this.images.clear();this.clearRawImageUrls();this.guideBlockCache.clear();this.sideThreadLeaves.clear();this.selectedStepRevisions.clear();const generation=++this.bookGeneration;this.bookId=bookId;this.session=null;this.agent=null;this.emit({type:"book_loading",bookId});try{await this.book.open(bookId,bytes);if(this.bookGeneration===generation&&this.bookId===bookId)this.emit({type:"book_ready",bookId});}catch(error){if(this.bookGeneration===generation&&this.bookId===bookId)this.emit({type:"error",scope:"book",message:error instanceof Error?error.message:String(error),recoverable:true,bookId});}}
-  closeBook(){const id=this.bookId;this.cancelMaintenance();this.cancelMemoryTask();this.clearMemoryStatus();this.promptAbort?.abort();this.promptAgent?.abort();this.agent?.abort();this.book.close();this.images.clear();this.clearRawImageUrls();this.guideBlockCache.clear();this.sideThreadLeaves.clear();this.selectedStepRevisions.clear();this.bookGeneration+=1;this.bookId=null;this.session=null;this.agent=null;if(id)this.emit({type:"book_closed",bookId:id});}
+  invalidateConfig(){this.configRevision+=1;this.cancelMaintenance();this.cancelMemoryTask();this.cancelTitleTask();this.agent=null;}
+  async openBook(bookId:string,bytes:ArrayBuffer){this.cancelMaintenance();this.cancelMemoryTask();this.cancelTitleTask();this.clearMemoryStatus();this.promptAbort?.abort();this.promptAgent?.abort();this.agent?.abort();this.book.close();this.images.clear();this.clearRawImageUrls();this.guideBlockCache.clear();this.sideThreadLeaves.clear();this.selectedStepRevisions.clear();const generation=++this.bookGeneration;this.bookId=bookId;this.session=null;this.agent=null;this.emit({type:"book_loading",bookId});try{await this.book.open(bookId,bytes);if(this.bookGeneration===generation&&this.bookId===bookId)this.emit({type:"book_ready",bookId});}catch(error){if(this.bookGeneration===generation&&this.bookId===bookId)this.emit({type:"error",scope:"book",message:error instanceof Error?error.message:String(error),recoverable:true,bookId});}}
+  closeBook(){const id=this.bookId;this.cancelMaintenance();this.cancelMemoryTask();this.cancelTitleTask();this.clearMemoryStatus();this.promptAbort?.abort();this.promptAgent?.abort();this.agent?.abort();this.book.close();this.images.clear();this.clearRawImageUrls();this.guideBlockCache.clear();this.sideThreadLeaves.clear();this.selectedStepRevisions.clear();this.bookGeneration+=1;this.bookId=null;this.session=null;this.agent=null;if(id)this.emit({type:"book_closed",bookId:id});}
   async listSessions(requestId?:string){if(!this.bookId)return;const bookId=this.bookId;const sessions=await this.sessions.list(bookId);if(this.bookId===bookId)this.emit({type:"sessions_list",bookId,requestId,sessions});return sessions;}
   /** Read-only snapshot of the open Book's canonical Guided session without switching `this.session`. */
   async loadCanonicalGuide(bookId:string):Promise<CanonicalGuideSnapshot|null>{
@@ -260,7 +272,7 @@ export class LiteraAgentRuntime {
     await this.newSession(requestId,"guided");
     return this.session?.header.id??null;
   }
-  async newSession(requestId?:string,kind?:SessionKind){if(!this.bookId)return;this.cancelMaintenance();this.cancelMemoryTask();this.clearMemoryStatus();const bookId=this.bookId;const session=await this.sessions.create(bookId,kind);if(this.bookId!==bookId)return;this.session=session;this.agent=null;this.sideThreadLeaves.clear();this.selectedStepRevisions.clear();this.emit({type:"session_created",bookId,sessionId:session.header.id,requestId,...(kind?{kind}:{})});}
+  async newSession(requestId?:string,kind?:SessionKind){if(!this.bookId)return;this.cancelMaintenance();this.cancelMemoryTask();this.cancelTitleTask();this.clearMemoryStatus();const bookId=this.bookId;const session=await this.sessions.create(bookId,kind);if(this.bookId!==bookId)return;this.session=session;this.agent=null;this.sideThreadLeaves.clear();this.selectedStepRevisions.clear();this.emit({type:"session_created",bookId,sessionId:session.header.id,requestId,...(kind?{kind}:{})});}
   /** The open Guided session's next step; before its first step, start from `startHref`'s chapter. Null at the end of the Book or outside a Guided session. */
   async nextGuideStep(startHref?:string):Promise<GuideStep|null>{if(!this.bookId)return null;const bookId=this.bookId;const session=this.session;if(session?.header.kind!=="guided")return null;const toc=await this.bookCall(bookId,()=>this.book.toc());return this.recordSpan(bookId,nextGuideSpan(toc,await this.guideCursorIn(bookId,toc,session),chapterForHref(toc,startHref)?.index));}
   /** The first guided step of the chapter after `step`'s. */
@@ -339,7 +351,7 @@ export class LiteraAgentRuntime {
     return pending;
   }
   async guideStepAnchor(step:RecordedGuideStep):Promise<{chapterIndex:number;href?:string;snippet:string;target:GuideBlockTarget}|null>{if(!this.bookId)return null;const bookId=this.bookId;const toc=await this.bookCall(bookId,()=>this.book.toc());const span=await this.locateStep(bookId,toc,step);if(!span)return null;const {entry}=span.from;const blocks=await this.chapterGuideBlocks(bookId,entry.index);const block=findableGuideBlock(blocks,span.from.block);if(block===null)return null;const {snippet}=blocks[block];const key=guideMarkKey(snippet);const occurrence=blocks.slice(0,block).filter((before)=>!before.kind&&guideMarkKey(before.snippet)===key).length;return{chapterIndex:entry.index,...(entry.hrefs[0]?{href:entry.hrefs[0]}:{}),snippet,target:{hrefs:entry.hrefs,key,occurrence}};}
-  async switchSession(sessionId:string,requestId?:string){if(!this.bookId)return;this.cancelMaintenance();this.cancelMemoryTask();this.clearMemoryStatus();const bookId=this.bookId;const session=await this.sessions.load(bookId,sessionId);if(this.bookId!==bookId)return;this.session=session;this.agent=null;this.sideThreadLeaves.clear();this.selectedStepRevisions.clear();this.emit({type:"session_switched",bookId,sessionId,requestId,messages:visibleMessages(session),...sessionNavigation(session),...this.sessionOffSpine(session)});}
+  async switchSession(sessionId:string,requestId?:string){if(!this.bookId)return;this.cancelMaintenance();this.cancelMemoryTask();this.cancelTitleTask();this.clearMemoryStatus();const bookId=this.bookId;const session=await this.sessions.load(bookId,sessionId);if(this.bookId!==bookId)return;this.session=session;this.agent=null;this.sideThreadLeaves.clear();this.selectedStepRevisions.clear();this.emit({type:"session_switched",bookId,sessionId,requestId,messages:visibleMessages(session),...sessionNavigation(session),...this.sessionOffSpine(session)});}
   // Sync merged another device's entries into the files: show them, unless a
   // prompt or background maintenance is still writing to the open session.
   // A session another device deleted is closed.
@@ -536,7 +548,7 @@ export class LiteraAgentRuntime {
     this.session=updated;this.agent=null;
     this.emit({type:"branch_switched",bookId,sessionId,requestId,messages:visibleMessages(updated),...sessionNavigation(updated),...this.sessionOffSpine(updated)});
   }
-  async deleteSession(sessionId:string,requestId?:string){if(!this.bookId)return;const bookId=this.bookId;await this.sessions.delete(bookId,sessionId);if(this.bookId!==bookId)return;if(this.session?.header.id===sessionId){this.cancelMaintenance();this.cancelMemoryTask();this.clearMemoryStatus();this.session=null;this.agent=null;this.sideThreadLeaves.clear();this.selectedStepRevisions.clear();}this.emit({type:"session_deleted",bookId,sessionId,requestId});}
+  async deleteSession(sessionId:string,requestId?:string){if(!this.bookId)return;const bookId=this.bookId;await this.sessions.delete(bookId,sessionId);if(this.bookId!==bookId)return;if(this.session?.header.id===sessionId){this.cancelMaintenance();this.cancelMemoryTask();this.cancelTitleTask();this.clearMemoryStatus();this.session=null;this.agent=null;this.sideThreadLeaves.clear();this.selectedStepRevisions.clear();}this.emit({type:"session_deleted",bookId,sessionId,requestId});}
   /** Mark a session as archived (e.g. superseded Guided session) without deleting its transcript. */
   async archiveSession(sessionId:string,requestId?:string){if(!this.bookId)return;const bookId=this.bookId;this.cancelMaintenance();this.cancelMemoryTask();const session=this.session?.header.id===sessionId?this.session:await this.sessions.load(bookId,sessionId);if(this.bookId!==bookId)return;const entry=newEntry("session_info",session.leafId,{archived:true});const leaf=await this.sessions.append(bookId,sessionId,session.leafId,[entry]);if(this.bookId!==bookId)return;session.entries.push(entry);session.leafId=leaf;this.emit({type:"session_archived",bookId,sessionId,requestId});}
   /** Archive the current Guided session and start a fresh canonical Guided session for the Book. */
@@ -619,10 +631,34 @@ export class LiteraAgentRuntime {
   }
   async renameSession(sessionId:string,title:string,requestId?:string){if(!this.bookId)return;const bookId=this.bookId;const clean=title.trim();if(!clean||clean.length>128)throw new Error("Invalid session title");const session=this.session?.header.id===sessionId?this.session:await this.sessions.load(bookId,sessionId);if(this.bookId!==bookId)return;const entry=newEntry("session_info",session.leafId,{name:clean});const leaf=await this.sessions.append(bookId,sessionId,session.leafId,[entry]);if(this.bookId!==bookId)return;session.entries.push(entry);session.leafId=leaf;this.emit({type:"session_renamed",bookId,sessionId,title:clean,requestId});}
   async updateSessionConfig(sessionId:string,systemPrompt:string,requestId?:string){if(!this.bookId)throw new Error("No book is open");this.cancelMaintenance();const bookId=this.bookId;if(systemPrompt.length>16*1024)throw new Error("Invalid system prompt");const session=this.session?.header.id===sessionId?this.session:await this.sessions.load(bookId,sessionId);if(this.bookId!==bookId)return;const entry=newEntry("session_config",session.leafId,{systemPrompt});const leaf=await this.sessions.append(bookId,sessionId,session.leafId,[entry]);if(this.bookId!==bookId)return;session.entries.push(entry);session.leafId=leaf;this.agent=null;this.emit({type:"session_config_updated",bookId,sessionId,systemPrompt,requestId});}
-  abort(_requestId?:string){this.cancelMaintenance();this.cancelMemoryTask();this.promptAbort?.abort();this.promptAgent?.abort();this.agent?.abort();}
+  abort(_requestId?:string){this.cancelMaintenance();this.cancelMemoryTask();this.cancelTitleTask();this.promptAbort?.abort();this.promptAgent?.abort();this.agent?.abort();}
   /** Resolves once background context maintenance and off-spine Guide memory generation have finished. */
   async settled(){await Promise.all([this.maintenance?.done,this.memoryTask?.done]);}
   private cancelMaintenance(){this.maintenance?.abort.abort();}
+  /**
+   * Wait briefly for post-turn background maintenance to land so the next prompt
+   * can reuse a freshly built summary, but never block indefinitely if a
+   * compaction request is slow or stalled.
+   */
+  private async awaitMaintenanceBeforePrompt(signal:AbortSignal):Promise<void>{
+    const active=this.maintenance;
+    if(!active)return;
+    if(signal.aborted||!(this.maintenanceWaitTimeoutMs>0)){
+      active.abort.abort();
+      await active.done;
+      return;
+    }
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const onAbort=()=>active.abort.abort();
+    signal.addEventListener("abort",onAbort,{once:true});
+    try{
+      timer=setTimeout(()=>active.abort.abort(),this.maintenanceWaitTimeoutMs);
+      await active.done;
+    }finally{
+      if(timer!==undefined)clearTimeout(timer);
+      signal.removeEventListener("abort",onAbort);
+    }
+  }
   /** Check a Citation against the open Book's text. */
   async locateQuote(chapterIndex:number,quote:string):Promise<QuoteLocation>{if(!this.bookId)throw new Error("No book is open");const bookId=this.bookId;return this.bookCall(bookId,()=>this.book.locateQuote(chapterIndex,quote));}
 
@@ -637,7 +673,7 @@ export class LiteraAgentRuntime {
     let rewoundFrom:string|null|undefined;let carriedConfig:SessionConfig|null=null;let userPersisted=false;let compactedBeforePrompt=false;
     try{
       // Never build a prompt on a context that background maintenance is still rewriting.
-      await this.maintenance?.done;if(this.bookId!==promptBookId)throw new Error("Book context changed");
+      await this.awaitMaintenanceBeforePrompt(promptAbort.signal);if(this.bookId!==promptBookId)throw new Error("Book context changed");
       if(!this.session){const created=await this.sessions.create(promptBookId);if(this.bookId!==promptBookId)throw new Error("Book context changed");this.session=created;this.agent=null;this.emit({type:"session_created",bookId:promptBookId,sessionId:created.header.id,requestId});} session=this.session!;
       const persistedLeaf=session.leafId;
       if(editIndex!==undefined){
@@ -802,7 +838,7 @@ export class LiteraAgentRuntime {
     let unsubscribe:(()=>void)|undefined;
     let rewoundFrom:string|null|undefined;let carriedConfig:SessionConfig|null=null;let persistedAny=false;let compactedBeforePrompt=false;
     try{
-      await this.maintenance?.done;if(this.bookId!==promptBookId)throw new Error("Book context changed");
+      await this.awaitMaintenanceBeforePrompt(promptAbort.signal);if(this.bookId!==promptBookId)throw new Error("Book context changed");
       session=this.session??undefined;
       if(!session)throw new Error(EDIT_TARGET_ERROR);
       const persistedLeaf=session.leafId;
@@ -926,7 +962,7 @@ export class LiteraAgentRuntime {
     let key:string|undefined;
     let hadPrevLeaf=false;let prevSideLeaf:string|undefined;let userPersisted=false;
     try{
-      await this.maintenance?.done;if(this.bookId!==promptBookId)throw new Error("Book context changed");
+      await this.awaitMaintenanceBeforePrompt(promptAbort.signal);if(this.bookId!==promptBookId)throw new Error("Book context changed");
       if(!this.session){
         const created=await this.sessions.create(promptBookId,"guided");
         if(this.bookId!==promptBookId)throw new Error("Book context changed");
@@ -1058,7 +1094,7 @@ export class LiteraAgentRuntime {
     let key:string|undefined;
     let hadPrevLeaf=false;let prevSideLeaf:string|undefined;let persistedAny=false;
     try{
-      await this.maintenance?.done;if(this.bookId!==promptBookId)throw new Error("Book context changed");
+      await this.awaitMaintenanceBeforePrompt(promptAbort.signal);if(this.bookId!==promptBookId)throw new Error("Book context changed");
       session=this.session??undefined;
       if(!session||session.header.kind!=="guided")throw new Error(EDIT_TARGET_ERROR);
       const spineRuns=guideSpineRuns(session);
@@ -1196,7 +1232,7 @@ export class LiteraAgentRuntime {
     let unsubscribe:(()=>void)|undefined;
     let target:ActiveStepRevisionTarget|undefined;
     try{
-      await this.maintenance?.done;if(this.bookId!==promptBookId)throw new Error("Book context changed");
+      await this.awaitMaintenanceBeforePrompt(promptAbort.signal);if(this.bookId!==promptBookId)throw new Error("Book context changed");
       session=this.session??undefined;
       if(!session||session.header.kind!=="guided")throw new Error("Guided session is not active");
       const recordedStep=this.resolveTargetStepOnSpine(session,targetAnchorId);
@@ -1207,7 +1243,7 @@ export class LiteraAgentRuntime {
       if(this.bookId!==promptBookId)throw new Error("Book context changed");
       const overrideModel=options.modelOverride?.trim();
       const effectiveConfig:RuntimeConfig=overrideModel&&overrideModel!==baseConfig.model
-        ? {...baseConfig,model:overrideModel,contextWindow:undefined,maxTokens:undefined}
+        ? {...baseConfig,model:overrideModel,contextWindow:undefined,maxTokens:undefined,reasoning:undefined}
         : baseConfig;
       const cleanStyle=options.styleOverride?.trim()||undefined;
       const pace=options.pace;
@@ -1308,18 +1344,39 @@ export class LiteraAgentRuntime {
   }
 
   private async createStreamFn(config:RuntimeConfig,resolvedModel:Model<Api>):Promise<StreamFn>{
-    const nativeFetch=resolvedModel.api==="google-generative-ai"
-      ? undefined
-      : createGuardedNativeFetch({baseUrl:resolvedModel.baseUrl,provider:config.provider});
+    const nativeFetch=createGuardedNativeFetch({
+      baseUrl:resolvedModel.baseUrl,
+      provider:config.provider,
+      ...this.fetchOptions,
+    });
     const providerStream=await this.loadStream(resolvedModel.api);
+    const isGoogle=resolvedModel.api==="google-generative-ai";
     return (requestModel,requestContext,options)=>{
       const safeMaxTokens=resolveSafeStreamMaxTokens(requestModel,requestContext,options?.maxTokens);
-      return providerStream(requestModel,requestContext,{
+      const streamOptions={
         ...options,
-        ...(nativeFetch?{fetch:nativeFetch}:{}),
+        ...(!isGoogle?{fetch:nativeFetch}:{}),
         ...(safeMaxTokens!==undefined?{maxTokens:safeMaxTokens}:{}),
         maxRetries:options?.maxRetries??0,
-      });
+      };
+      if(!isGoogle)return providerStream(requestModel,requestContext,streamOptions);
+      // `@earendil-works/pi-ai/api/google-generative-ai` rejects custom `options.fetch`
+      // because `@google/genai` always calls `globalThis.fetch`. Route only the
+      // Google model's origin through `nativeFetch` for the duration of the stream.
+      const release=acquireScopedGlobalFetch(resolvedModel.baseUrl,nativeFetch);
+      try{
+        const stream=providerStream(requestModel,requestContext,streamOptions);
+        Promise.resolve(stream).then((resolved)=>{
+          const result=resolved&&typeof (resolved as {result?:unknown}).result==="function"
+            ? (resolved as {result:()=>Promise<unknown>}).result()
+            : undefined;
+          return result?result.then(()=>{},()=>{}):undefined;
+        },()=>{}).finally(release);
+        return stream;
+      }catch(error){
+        release();
+        throw error;
+      }
     };
   }
 
@@ -1366,29 +1423,40 @@ export class LiteraAgentRuntime {
    * `first_user_text` fallback title stays in effect.
    */
   private async maybeGenerateTitle(bookId:string,sessionId:string,leafAtEnd:string|null,userText:string,assistantText:string,agent:Agent){
+    this.cancelTitleTask();
+    const abort=new AbortController();
+    this.titleAbort=abort;
+    const timeoutTimer=this.titleTimeoutMs>0?setTimeout(()=>abort.abort(),this.titleTimeoutMs):undefined;
     try{
       const startedAt=new Date().toISOString();
       const model=agent.state.model;
       const apiKey=await agent.getApiKey?.(model.provider);
+      if(abort.signal.aborted||this.bookId!==bookId||this.session?.header.id!==sessionId)return;
       const context=normalizeContext({systemPrompt:"You generate concise chat session titles. Output only the title.",messages:[{role:"user",content:[{type:"text",text:`${TITLE_PROMPT}\n\n<conversation>\n[User]: ${userText}\n[Assistant]: ${assistantText.slice(0,2000)}\n</conversation>`}],timestamp:Date.now()}]});
       const targetTitleMax=model.reasoning||model.provider.startsWith("custom-")?1024:256;
       const titleMaxTokens=model.maxTokens>0?Math.min(targetTitleMax,model.maxTokens):targetTitleMax;
-      const stream=await agent.streamFunction(model,context,{apiKey:apiKey??"",maxTokens:titleMaxTokens,cacheRetention:"none",sessionId:crypto.randomUUID()});
+      const stream=await agent.streamFunction(model,context,{apiKey:apiKey??"",maxTokens:titleMaxTokens,signal:abort.signal,cacheRetention:"none",sessionId:crypto.randomUUID()});
       const response=await stream.result();
+      if(abort.signal.aborted||response.stopReason==="aborted")return;
       if(response.stopReason==="error")throw new Error(response.errorMessage||"Title request failed");
       if(this.bookId!==bookId||this.session?.header.id!==sessionId||this.promptId)return;
       const title=response.content.flatMap((block)=>block.type==="text"&&typeof block.text==="string"?[block.text]:[]).join("").trim();
       if(!title||title.length>128)return;
       const session=await this.sessions.load(bookId,sessionId);
-      if(this.bookId!==bookId)return;
+      if(abort.signal.aborted||this.bookId!==bookId)return;
       if(session.entries.some((entry)=>entry.type==="session_info"&&entry.timestamp>startedAt))return;// user renamed while the title was generating
       if(!onlyMaintenanceSince(session,leafAtEnd))return;// a newer prompt/entry advanced the durable leaf
       const entry=newEntry("session_info",session.leafId,{name:title,auto:true});
       const leaf=await this.sessions.append(bookId,sessionId,session.leafId,[entry]);
-      if(this.bookId!==bookId||this.session?.header.id!==sessionId)return;
+      if(abort.signal.aborted||this.bookId!==bookId||this.session?.header.id!==sessionId)return;
       if(this.session?.leafId===session.leafId){this.session.entries.push(entry);this.session.leafId=leaf;}
       this.emit({type:"session_renamed",bookId,sessionId,title});
-    }catch(error){console.warn("Session title generation failed",error);}
+    }catch(error){
+      if(!abort.signal.aborted)console.warn("Session title generation failed",error);
+    }finally{
+      if(timeoutTimer!==undefined)clearTimeout(timeoutTimer);
+      if(this.titleAbort===abort)this.titleAbort=null;
+    }
   }
 
   /**
@@ -1398,8 +1466,12 @@ export class LiteraAgentRuntime {
    */
   private startMaintenance(agent:Agent,session:DecodedPiSession,bookId:string){
     const abort=new AbortController();
+    const timeoutTimer=this.backgroundMaintenanceTimeoutMs>0?setTimeout(()=>abort.abort(),this.backgroundMaintenanceTimeoutMs):undefined;
     const run=async()=>{await this.maintainContext(agent,session,bookId,abort.signal);};
-    const done=run().then(()=>{},()=>{}).finally(()=>{if(this.maintenance?.abort===abort)this.maintenance=null;});
+    const done=run().then(()=>{},()=>{}).finally(()=>{
+      if(timeoutTimer!==undefined)clearTimeout(timeoutTimer);
+      if(this.maintenance?.abort===abort)this.maintenance=null;
+    });
     this.maintenance={abort,done};
     if(session.header.kind==="guided"){
       void this.runMemoryTaskForTarget(agent,session,bookId,{mode:"due"});
@@ -1441,6 +1513,7 @@ export class LiteraAgentRuntime {
     if(target.mode==="due"&&this.memoryTask)return this.memoryTask.done;
     if(target.mode!=="due")this.cancelMemoryTask();
     const abort=new AbortController();
+    const timeoutTimer=this.memoryTaskTimeoutMs>0?setTimeout(()=>abort.abort(),this.memoryTaskTimeoutMs):undefined;
     const run=async()=>{
       const live=()=>!abort.signal.aborted&&this.bookId===bookId&&this.session===session;
       const markedChapters:number[]=[];
@@ -1592,7 +1665,10 @@ export class LiteraAgentRuntime {
         }
       }
     };
-    const done=run().then(()=>{},()=>{}).finally(()=>{if(this.memoryTask?.abort===abort)this.memoryTask=null;});
+    const done=run().then(()=>{},()=>{}).finally(()=>{
+      if(timeoutTimer!==undefined)clearTimeout(timeoutTimer);
+      if(this.memoryTask?.abort===abort)this.memoryTask=null;
+    });
     this.memoryTask={abort,done};
     return done;
   }

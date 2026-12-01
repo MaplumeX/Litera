@@ -203,6 +203,7 @@ describe("AgentConfigForm", () => {
       "Model",
       "上下文窗口",
       "最大输出",
+      "支持深度思考按当前所选模型单独保存。开启后，聊天中的思考等级会随请求发送（需中转站支持 reasoning_effort 等参数）。",
       "支持图片输入开启后 AI 可以查看书中的插图。仅在模型确实支持图片时开启，否则请求会失败。",
     ]);
   });
@@ -588,6 +589,63 @@ describe("AgentConfigForm", () => {
       },
     );
     expect(hook.switchProvider).toHaveBeenCalledWith("custom-abc12345", "model-b");
+  });
+
+  it("toggles per-model reasoning override independently for custom relay models", async () => {
+    const relaySnapshot: AgentConfigSnapshot = {
+      configured: true,
+      provider: "custom-abc12345",
+      model: "gpt-5",
+      hasApiKey: true,
+      providersWithKey: [],
+      thinkingLevel: "medium",
+      customProviders: [
+        {
+          id: "custom-abc12345",
+          name: "Relay",
+          baseUrl: "https://relay.example/v1",
+          models: ["gpt-5", "model-plain"],
+          hasApiKey: true,
+          imageInput: false,
+        },
+      ],
+    };
+    const view = renderForm(relaySnapshot);
+    const reasoningToggle = view.getByRole("switch", { name: /支持深度思考/ });
+    expect(reasoningToggle.getAttribute("aria-checked")).toBe("false");
+
+    await act(async () => {
+      reasoningToggle.click();
+    });
+    expect(reasoningToggle.getAttribute("aria-checked")).toBe("true");
+
+    // Switching to another model shows its own independent reasoning state.
+    await openModelCombobox(view);
+    act(() => {
+      view.getByRole("option", { name: "model-plain" }).click();
+    });
+    expect(view.getByRole("switch", { name: /支持深度思考/ }).getAttribute("aria-checked")).toBe("false");
+
+    // Switch back to gpt-5 and apply: persists reasoning: true only for gpt-5.
+    await openModelCombobox(view);
+    act(() => {
+      view.getByRole("option", { name: "gpt-5" }).click();
+    });
+    expect(view.getByRole("switch", { name: /支持深度思考/ }).getAttribute("aria-checked")).toBe("true");
+
+    await act(async () => {
+      view.getByRole("button", { name: "保存并应用" }).click();
+    });
+    expect(hook.updateCustomProvider).toHaveBeenCalledWith(
+      "custom-abc12345",
+      "Relay",
+      "https://relay.example/v1",
+      "",
+      ["gpt-5", "model-plain"],
+      false,
+      { "gpt-5": { reasoning: true } },
+    );
+    expect(hook.switchProvider).toHaveBeenCalledWith("custom-abc12345", "gpt-5");
   });
 
   it("applies a signed-in ChatGPT account through switch", async () => {

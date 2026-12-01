@@ -1,7 +1,9 @@
-/** Optional context window and max output limits for a single custom model. */
+/** Optional per-model limits and capability overrides for a single custom model. */
 export interface CustomModelLimits {
   contextWindow?: number;
   maxTokens?: number;
+  /** User-declared reasoning capability override for this custom model. */
+  reasoning?: boolean;
 }
 
 /** A custom OpenAI-compatible provider entry listed in the settings dialog. */

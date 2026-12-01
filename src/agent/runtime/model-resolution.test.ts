@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { listBuiltinModelIds, lookupCatalogModelLimits, resolveRuntimeModel } from "./model-resolution";
+import {
+  listBuiltinModelIds,
+  lookupCatalogModelCapabilities,
+  lookupCatalogModelLimits,
+  resolveRuntimeModel,
+} from "./model-resolution";
 
 describe("listBuiltinModelIds", () => {
   it("lists the built-in catalog model ids in catalog order", async () => {
@@ -161,12 +166,57 @@ describe("resolveRuntimeModel", () => {
     });
   });
 
-  it("looks up catalog model limits including provider-prefixed ids", async () => {
+  it("looks up catalog model limits and capabilities including provider-prefixed ids", async () => {
     await expect(lookupCatalogModelLimits("openai/gpt-5")).resolves.toEqual({
       contextWindow: 400_000,
       maxTokens: 128_000,
     });
+    await expect(lookupCatalogModelCapabilities("gpt-5")).resolves.toEqual({
+      contextWindow: 400_000,
+      maxTokens: 128_000,
+      api: "openai-responses",
+      reasoning: true,
+    });
+    await expect(lookupCatalogModelCapabilities("openai/gpt-5")).resolves.toMatchObject({
+      contextWindow: 400_000,
+      maxTokens: 128_000,
+      reasoning: true,
+    });
     await expect(lookupCatalogModelLimits("totally-unknown-model")).resolves.toBeNull();
+    await expect(lookupCatalogModelCapabilities("totally-unknown-model")).resolves.toBeNull();
+  });
+
+  it("honors explicit per-model reasoning overrides on cross-API, private, and same-API custom models", async () => {
+    // Cross-API catalog reasoning model opted in on an OpenAI-compatible relay.
+    const claudeOptIn = await resolveRuntimeModel({
+      provider: "custom-abc12345",
+      model: "claude-fable-5",
+      api: "openai-completions",
+      baseUrl: "https://relay.example/v1",
+      reasoning: true,
+    });
+    expect(claudeOptIn.api).toBe("openai-completions");
+    expect(claudeOptIn.reasoning).toBe(true);
+
+    // Unknown private reasoning model opted in.
+    const privateOptIn = await resolveRuntimeModel({
+      provider: "custom-abc12345",
+      model: "my-local-r1",
+      api: "openai-completions",
+      baseUrl: "http://localhost:11434/v1",
+      reasoning: true,
+    });
+    expect(privateOptIn.reasoning).toBe(true);
+
+    // Same-API catalog reasoning model explicitly disabled for relays rejecting reasoning_effort.
+    const deepseekOptOut = await resolveRuntimeModel({
+      provider: "custom-abc12345",
+      model: "deepseek-v4-pro",
+      api: "openai-completions",
+      baseUrl: "https://relay.example/v1",
+      reasoning: false,
+    });
+    expect(deepseekOptOut.reasoning).toBe(false);
   });
 
   it("keeps ChatGPT models on the openai provider so pi-ai treats the token as a sign-in", async () => {
