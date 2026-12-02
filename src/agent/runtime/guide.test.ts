@@ -365,34 +365,39 @@ describe("guidedPrompt", () => {
     const prompt = guidedPrompt();
     expect(prompt).toContain("guide_step is how the guide moves on");
     expect(prompt).toContain("reading state");
+    expect(prompt).toContain("never preview or spoil unread passages");
+    expect(prompt).toContain("without announcing that you checked their notes");
     expect(prompt).not.toContain("side question");
     expect(prompt).not.toContain("mid-chapter");
     expect(prompt).not.toContain("list_guide_blocks");
   });
 
-  it("guides direct structured rewriting, demoted footnotes, logical hierarchy, and scannable formatting", () => {
+  it("frames standalone close reading with load-bearing fidelity, source attribution, genre lens, clear hierarchy, and readable rhythm", () => {
     const prompt = guidedPrompt();
-    expect(prompt).toContain("structured reading edition of the original text");
-    expect(prompt).toContain("Write directly inside the text's own subject and argument");
-    expect(prompt).toContain("meta-commentary signposts");
-    expect(prompt).toContain("keep, but demote");
-    expect(prompt).toContain("brief context anchor");
-    expect(prompt).toContain("real logical tree");
-    expect(prompt).toContain("overarching argumentative skeleton");
-    expect(prompt).toContain("concise, nominal phrases");
-    expect(prompt).toContain("typically 2–4");
-    expect(prompt).toContain("never promote sub-points or examples to top-level ## siblings");
-    expect(prompt).toContain("never produce walls of dense prose");
+    expect(prompt).toContain("clear-headed, restrained deep-reading essayist and technical interpreter");
+    expect(prompt).toContain("high-fidelity close reading");
+    expect(prompt).toContain("Preserve every load-bearing element");
+    expect(prompt).toContain("Compress genuine fluff");
+    expect(prompt).toContain("Intuition before formalism");
+    expect(prompt).toContain("Source Attribution & Boundaries");
+    expect(prompt).toContain("never mistakes your gloss for the author's own claim");
+    expect(prompt).toContain("Footnotes & secondary notes");
+    expect(prompt).toContain("Genre Lens");
+    expect(prompt).toContain("Structure & Hierarchy");
+    expect(prompt).toContain("2–4 top-level ## sections");
+    expect(prompt).toContain("2–4 sentences per paragraph");
+    expect(prompt).toContain("Never output dense walls of solid prose");
+    expect(prompt).toContain("clickable citation links ([exact text](cite:CHAPTER_INDEX))");
+    expect(prompt).toContain("Reserve Markdown blockquotes (>) strictly for decisive verbatim quotes");
     expect(prompt).toContain("never raw HTML tags such as <blockquote>");
-    expect(prompt).not.toContain("numbered bite-sized sections");
-    expect(prompt).not.toContain("idiomatic modern prose");
   });
 
   it("keeps the mechanics when the reader's style replaces the default", () => {
     const prompt = guidedPrompt("Use a table.");
     expect(prompt).toContain("guide_step is how the guide moves on");
+    expect(prompt).toContain("never preview or spoil unread passages");
     expect(prompt).toContain("Use a table.");
-    expect(prompt).not.toContain("real logical tree");
+    expect(prompt).not.toContain("Structure & Hierarchy");
   });
 });
 
