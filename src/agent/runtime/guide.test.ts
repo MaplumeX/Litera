@@ -381,7 +381,9 @@ describe("guidedPrompt", () => {
     expect(prompt).toContain("Intuition before formalism");
     expect(prompt).toContain("Source Attribution & Boundaries");
     expect(prompt).toContain("never mistakes your gloss for the author's own claim");
-    expect(prompt).toContain("Footnotes & secondary notes");
+    expect(prompt).toContain("Footnotes & translator notes");
+    expect(prompt).toContain("weave it seamlessly into the relevant paragraph");
+    expect(prompt).toContain("Never break the flow with standalone mid-section note blocks");
     expect(prompt).toContain("Genre Lens");
     expect(prompt).toContain("Structure & Hierarchy");
     expect(prompt).toContain("2–4 top-level ## sections");
