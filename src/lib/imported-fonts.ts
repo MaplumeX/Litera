@@ -13,6 +13,7 @@ export interface ImportedFont {
   id: string;
   family: string;
   weight: number;
+  weightRange?: [number, number];
   italic: boolean;
   fileName: string;
   path: string;
@@ -136,7 +137,10 @@ export function importedFontFaceCss(list: readonly ImportedFont[]): string {
   return list
     .map((font) => {
       const format = font.path.toLowerCase().endsWith(".otf") ? "opentype" : "truetype";
-      return `@font-face { font-family: ${cssString(font.family)}; src: url(${cssString(convertFileSrc(font.path))}) format("${format}"); font-weight: ${font.weight}; font-style: ${font.italic ? "italic" : "normal"}; font-display: block; }`;
+      const weight = font.weightRange
+        ? `${font.weightRange[0]} ${font.weightRange[1]}`
+        : `${font.weight}`;
+      return `@font-face { font-family: ${cssString(font.family)}; src: url(${cssString(convertFileSrc(font.path))}) format("${format}"); font-weight: ${weight}; font-style: ${font.italic ? "italic" : "normal"}; font-display: block; }`;
     })
     .join("\n");
 }

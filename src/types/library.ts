@@ -2,6 +2,7 @@
 export interface ReadingSettings {
   fontSize?: number;
   fontFamily?: string;
+  fontWeight?: number; // 300–700
   theme?: string; // legacy "light" | "dark" | "sepia" — accepted for old files, not written
   lineHeight?: number | string; // number, or leftover "compact" | "normal" | "relaxed"
   pageMargin?: string; // leftover "narrow" | "normal" | "wide"

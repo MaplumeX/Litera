@@ -75,6 +75,7 @@ vi.mock("@/lib/use-agent-config", () => ({
 const styleState: ReaderStyleState = {
   fontSize: 16,
   fontFamily: "serif",
+  fontWeight: 400,
   theme: "light",
   lineHeight: 1.7,
   contentWidth: 42,
@@ -746,6 +747,56 @@ describe("SettingsDialog", () => {
       decrease.click();
     });
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("steps font weight by 50 and clamps to 300–700", () => {
+    const onChange = vi.fn();
+    const { getByRole, rerender } = render(
+      <SettingsDialog
+        open
+        onClose={noop}
+        bookTitle={null}
+        hasBook={false}
+        styleState={styleState}
+        onTypographyChange={onChange}
+        onRestoreDefault={noop}
+        overriddenKeys={[]}
+        theme="light"
+        onThemeChange={noop}
+      />,
+    );
+
+    const input = getByRole("textbox", { name: "字重" }) as HTMLInputElement;
+    expect(input.value).toBe("400");
+
+    act(() => {
+      getByRole("button", { name: "增大字重" }).click();
+    });
+    expect(onChange).toHaveBeenCalledWith("fontWeight", 450);
+
+    onChange.mockClear();
+    act(() => {
+      fireEvent.change(input, { target: { value: "900" } });
+      fireEvent.blur(input);
+    });
+    expect(onChange).toHaveBeenCalledWith("fontWeight", 700);
+
+    onChange.mockClear();
+    rerender(
+      <SettingsDialog
+        open
+        onClose={noop}
+        bookTitle={null}
+        hasBook={false}
+        styleState={{ ...styleState, fontWeight: 300 }}
+        onTypographyChange={onChange}
+        onRestoreDefault={noop}
+        overriddenKeys={[]}
+        theme="light"
+        onThemeChange={noop}
+      />,
+    );
+    expect(getByRole("button", { name: "减小字重" })).toHaveProperty("disabled", true);
   });
 
   it("reverts invalid typed values and clamps out-of-range input", () => {

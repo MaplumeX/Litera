@@ -15,6 +15,7 @@ export type TextAlignValue = (typeof TEXT_ALIGNS)[number]["value"];
 export type TypographyKey =
   | "fontSize"
   | "fontFamily"
+  | "fontWeight"
   | "lineHeight"
   | "contentWidth"
   | "pagePadding"
@@ -29,6 +30,7 @@ export type TypographyKey =
 export const TYPOGRAPHY_KEYS: TypographyKey[] = [
   "fontSize",
   "fontFamily",
+  "fontWeight",
   "lineHeight",
   "contentWidth",
   "pagePadding",
@@ -43,6 +45,7 @@ export const TYPOGRAPHY_KEYS: TypographyKey[] = [
 
 export const TYPOGRAPHY_RANGES = {
   fontSize: { min: 12, max: 32, step: 1, unit: "px" },
+  fontWeight: { min: 300, max: 700, step: 50, unit: "" },
   lineHeight: { min: 1.2, max: 2.4, step: 0.05, unit: "" },
   contentWidth: { min: 28, max: 60, step: 1, unit: "em" },
   pagePadding: { min: 0.5, max: 4, step: 0.25, unit: "rem" },
@@ -56,6 +59,7 @@ export type ContinuousKey = keyof typeof TYPOGRAPHY_RANGES;
 
 export const DEFAULT_FONT_SIZE = 16;
 export const DEFAULT_FONT_FAMILY = "serif";
+export const DEFAULT_FONT_WEIGHT = 400;
 export const DEFAULT_THEME = "light";
 export const DEFAULT_LINE_HEIGHT = 1.7;
 export const DEFAULT_CONTENT_WIDTH = 42;
@@ -83,6 +87,7 @@ const PAGE_MARGIN_ENUM: Record<string, { contentWidth: number; pagePadding: numb
 export interface TypographyDefaults {
   fontSize: number;
   fontFamily: string;
+  fontWeight: number;
   lineHeight: number;
   contentWidth: number;
   pagePadding: number;
@@ -98,6 +103,7 @@ export interface TypographyDefaults {
 export const DEFAULT_TYPOGRAPHY: TypographyDefaults = {
   fontSize: DEFAULT_FONT_SIZE,
   fontFamily: DEFAULT_FONT_FAMILY,
+  fontWeight: DEFAULT_FONT_WEIGHT,
   lineHeight: DEFAULT_LINE_HEIGHT,
   contentWidth: DEFAULT_CONTENT_WIDTH,
   pagePadding: DEFAULT_PAGE_PADDING,
@@ -203,6 +209,7 @@ export function normalizeSettings(
       : isFontFamily(preferences?.fontFamily)
         ? preferences!.fontFamily!
         : DEFAULT_FONT_FAMILY,
+    fontWeight: normalizeContinuous("fontWeight", settings?.fontWeight ?? preferences?.fontWeight),
     theme: preferences?.theme ?? DEFAULT_THEME,
     lineHeight: normalizeContinuous(
       "lineHeight",
@@ -248,6 +255,7 @@ function materializeOverrides(
   const result: Partial<Record<TypographyKey, TypographyValue>> = {};
   if (overrides.fontSize != null) result.fontSize = overrides.fontSize;
   if (overrides.fontFamily) result.fontFamily = overrides.fontFamily;
+  if (overrides.fontWeight != null) result.fontWeight = overrides.fontWeight;
   const lineHeight = migrateLineHeight(overrides.lineHeight);
   if (lineHeight != null) result.lineHeight = lineHeight;
   const split = splitPageMargin(overrides.pageMargin);
@@ -299,7 +307,7 @@ const PREVIEW_SELECTOR = ".litera-typography-preview";
 /** Typography-only preview CSS scoped to `.litera-typography-preview`.
  *  Strips the THEME_CSS branch so no global html/body background is injected. */
 export function generatePreviewCss(state: ReaderStyleState): string {
-  return `${PREVIEW_SELECTOR} { font-family: ${cssFontFamily(state.fontFamily)}; font-size: ${state.fontSize}px; line-height: ${state.lineHeight}; letter-spacing: ${state.letterSpacing}em; max-width: ${state.contentWidth}em; margin-inline: auto; padding-inline: ${state.pagePadding}rem; text-align: ${state.textAlign}; }
+  return `${PREVIEW_SELECTOR} { font-family: ${cssFontFamily(state.fontFamily)}; font-size: ${state.fontSize}px; font-weight: ${state.fontWeight}; line-height: ${state.lineHeight}; letter-spacing: ${state.letterSpacing}em; max-width: ${state.contentWidth}em; margin-inline: auto; padding-inline: ${state.pagePadding}rem; text-align: ${state.textAlign}; }
 ${PREVIEW_SELECTOR} p { margin-block-end: ${state.paragraphSpacing}em; text-indent: ${state.firstLineIndent}em; }`;
 }
 
@@ -391,7 +399,7 @@ function figureCss(paragraphSpacing: number): string {
  * `fontFaces` declares imported fonts, which the book's own documents can't see otherwise.
  */
 export function generateStylesCss(state: ReaderStyleState, fontFaces = ""): string {
-  let fontCss = `html, body { font-family: ${cssFontFamily(state.fontFamily)}; font-size: ${state.fontSize}px !important; line-height: ${state.lineHeight}; letter-spacing: ${state.letterSpacing}em; max-width: ${state.contentWidth}em; margin-inline: auto; padding-inline: ${state.pagePadding}rem; text-align: ${state.textAlign}; }
+  let fontCss = `html, body { font-family: ${cssFontFamily(state.fontFamily)}; font-size: ${state.fontSize}px !important; font-weight: ${state.fontWeight} !important; line-height: ${state.lineHeight}; letter-spacing: ${state.letterSpacing}em; max-width: ${state.contentWidth}em; margin-inline: auto; padding-inline: ${state.pagePadding}rem; text-align: ${state.textAlign}; }
 p { margin-block-end: ${state.paragraphSpacing}em !important; text-indent: ${state.firstLineIndent}em !important; }
 ${TABLE_CSS}
 ${BLOCKQUOTE_CSS}
