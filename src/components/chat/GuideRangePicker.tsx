@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { MobileSheet } from "@/mobile/MobileSheet";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { GuideStep } from "@/types/agent";
@@ -33,6 +34,7 @@ interface GuideRangePickerProps {
   /** The blocks from the step's start, or after chapter `after`. */
   loadOutline: (after?: number) => Promise<GuideOutline>;
   onPick: (to: PickedEnd) => void;
+  mobile?: boolean;
 }
 
 /** The last block of the section a heading at `index` (of `chapter.blocks`) opens. */
@@ -88,7 +90,14 @@ function upTo(end: PickedEnd | null, chapterIndex: number, block: number): boole
  * cursor, grouped by chapter and heading. The reader picks where the next
  * step ends, then reads up to there.
  */
-export function GuideRangePicker({ open, onOpenChange, step, loadOutline, onPick }: GuideRangePickerProps) {
+export function GuideRangePicker({
+  open,
+  onOpenChange,
+  step,
+  loadOutline,
+  onPick,
+  mobile = false,
+}: GuideRangePickerProps) {
   const { t, locale } = useT();
   const [chapters, setChapters] = useState<OutlineChapter[]>([]);
   const [more, setMore] = useState<number | null>(null);
@@ -136,103 +145,167 @@ export function GuideRangePicker({ open, onOpenChange, step, loadOutline, onPick
   const start = chapters[0];
   const endChapter = end && chapters.find((chapter) => chapter.chapterIndex === end.chapterIndex);
 
+  const hintText = start
+    ? t("chat.guide.pickHint", {
+        title: positionTitle(start),
+        where: paragraphsLabel(start.paragraphsBefore + 1, start.paragraphsBefore + 1),
+      })
+    : t("chat.guide.pickLoading");
+
+  const listContent = (
+    <div className={cn("-mx-1 min-h-0 flex-1 overflow-y-auto px-1", mobile && "mx-0 px-4")}>
+      {chapters.map((chapter) => {
+        const repeats = titleHeadings(chapter);
+        let paragraph = chapter.paragraphsBefore;
+        return (
+          <section key={chapter.chapterIndex} className="mb-2">
+            <button
+              type="button"
+              className={cn(
+                "sticky top-0 z-10 flex w-full items-baseline justify-between gap-2 rounded-md bg-background px-2 text-left text-sm font-semibold hover:bg-accent",
+                mobile ? "min-h-10 py-2" : "py-1.5",
+                end?.chapterIndex === chapter.chapterIndex &&
+                  end.block === chapter.firstBlock + chapter.blocks.length - 1 &&
+                  "text-primary",
+              )}
+              onClick={() =>
+                setEnd({
+                  chapterIndex: chapter.chapterIndex,
+                  block: chapter.firstBlock + chapter.blocks.length - 1,
+                })
+              }
+            >
+              <span className="min-w-0 truncate">{positionTitle(chapter)}</span>
+              <span className="shrink-0 text-xs font-normal text-muted-foreground">
+                {t("chat.guide.pickChapter")}
+              </span>
+            </button>
+            <ol>
+              {chapter.blocks.map((block, index) => {
+                // Paragraphs are numbered as the reader counts them; headings, images and blanks are not.
+                if (isGuideParagraph(block)) paragraph += 1;
+                // Blank blocks still count toward a range, but there is nothing to pick.
+                if (block.kind === "blank") return null;
+                // A heading that spells the chapter's title repeats the chapter's own row.
+                if (repeats.has(index)) return null;
+                const number = chapter.firstBlock + index;
+                const inRange = upTo(end, chapter.chapterIndex, number);
+                const isEnd = end?.chapterIndex === chapter.chapterIndex && end.block === number;
+                return (
+                  <li key={number}>
+                    <button
+                      type="button"
+                      className={cn(
+                        "flex w-full items-baseline gap-2 rounded-md px-2 text-left text-sm hover:bg-accent",
+                        mobile ? "min-h-10 py-2" : "py-1",
+                        inRange && "bg-accent/50",
+                        isEnd && "bg-primary/10 ring-1 ring-primary/40",
+                        block.heading > 0 && "mt-1 font-medium",
+                      )}
+                      onClick={() =>
+                        setEnd({
+                          chapterIndex: chapter.chapterIndex,
+                          block: block.heading > 0 ? sectionEnd(chapter, index) : number,
+                        })
+                      }
+                    >
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 truncate",
+                          block.heading === 0 && "text-muted-foreground",
+                        )}
+                      >
+                        {block.kind === "image"
+                          ? t("chat.guide.pickImage", { alt: block.snippet })
+                          : block.snippet}
+                      </span>
+                      <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
+                        {block.heading > 0
+                          ? t("chat.guide.pickSection")
+                          : isGuideParagraph(block)
+                            ? paragraph
+                            : null}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        );
+      })}
+      {error && <p className="px-2 py-1 text-xs text-destructive">{error}</p>}
+      {more !== null && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn("w-full text-muted-foreground", mobile && "h-10")}
+          disabled={loading}
+          onClick={() => void load(more)}
+        >
+          {loading ? t("chat.guide.pickLoading") : t("chat.guide.pickMore")}
+        </Button>
+      )}
+    </div>
+  );
+
+  const summaryBlock = (
+    <div className="space-y-1 text-xs" aria-live="polite">
+      <p className="text-muted-foreground">
+        {end && endChapter
+          ? t("chat.guide.pickSelected", {
+              title: positionTitle(endChapter),
+              where: paragraphsLabel(
+                paragraphThrough(endChapter, end.block),
+                paragraphThrough(endChapter, end.block),
+              ),
+              chars: t("chat.guide.pickChars", { count: format(chars) }),
+            })
+          : t("chat.guide.pickNone")}
+      </p>
+      {end && chars > LONG_STEP_CHARS && (
+        <p className="text-warning">{t("chat.guide.pickLong", { count: format(chars) })}</p>
+      )}
+    </div>
+  );
+
+  if (mobile) {
+    return (
+      <MobileSheet
+        open={open}
+        onOpenChange={onOpenChange}
+        title={t("chat.guide.pickTitle")}
+        className="h-[80vh]"
+      >
+        <div className="flex h-full min-h-0 flex-col">
+          <p className="shrink-0 px-6 pb-2 text-xs text-muted-foreground">{hintText}</p>
+          {listContent}
+          <div className="shrink-0 space-y-2.5 border-t border-border/60 bg-background px-5 py-3">
+            {summaryBlock}
+            <Button
+              size="sm"
+              className="h-10 w-full rounded-xl"
+              disabled={!end}
+              onClick={() => end && onPick(end)}
+            >
+              {t("chat.guide.pickRead")}
+            </Button>
+          </div>
+        </div>
+      </MobileSheet>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[85vh] flex-col gap-3 p-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{t("chat.guide.pickTitle")}</DialogTitle>
-          <DialogDescription>
-            {start
-              ? t("chat.guide.pickHint", { title: positionTitle(start), where: paragraphsLabel(start.paragraphsBefore + 1, start.paragraphsBefore + 1) })
-              : t("chat.guide.pickLoading")}
-          </DialogDescription>
+          <DialogDescription>{hintText}</DialogDescription>
         </DialogHeader>
 
-        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-          {chapters.map((chapter) => {
-            const repeats = titleHeadings(chapter);
-            let paragraph = chapter.paragraphsBefore;
-            return (
-              <section key={chapter.chapterIndex} className="mb-2">
-                <button
-                  type="button"
-                  className={cn(
-                    "sticky top-0 z-10 flex w-full items-baseline justify-between gap-2 rounded-md bg-background px-2 py-1.5 text-left text-sm font-semibold hover:bg-accent",
-                    end?.chapterIndex === chapter.chapterIndex && end.block === chapter.firstBlock + chapter.blocks.length - 1 && "text-primary",
-                  )}
-                  onClick={() => setEnd({ chapterIndex: chapter.chapterIndex, block: chapter.firstBlock + chapter.blocks.length - 1 })}
-                >
-                  <span className="min-w-0 truncate">{positionTitle(chapter)}</span>
-                  <span className="shrink-0 text-xs font-normal text-muted-foreground">{t("chat.guide.pickChapter")}</span>
-                </button>
-                <ol>
-                  {chapter.blocks.map((block, index) => {
-                    // Paragraphs are numbered as the reader counts them; headings, images and blanks are not.
-                    if (isGuideParagraph(block)) paragraph += 1;
-                    // Blank blocks still count toward a range, but there is nothing to pick.
-                    if (block.kind === "blank") return null;
-                    // A heading that spells the chapter's title repeats the chapter's own row.
-                    if (repeats.has(index)) return null;
-                    const number = chapter.firstBlock + index;
-                    const inRange = upTo(end, chapter.chapterIndex, number);
-                    const isEnd = end?.chapterIndex === chapter.chapterIndex && end.block === number;
-                    return (
-                      <li key={number}>
-                        <button
-                          type="button"
-                          className={cn(
-                            "flex w-full items-baseline gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent",
-                            inRange && "bg-accent/50",
-                            isEnd && "bg-primary/10 ring-1 ring-primary/40",
-                            block.heading > 0 && "mt-1 font-medium",
-                          )}
-                          onClick={() => setEnd({
-                            chapterIndex: chapter.chapterIndex,
-                            block: block.heading > 0 ? sectionEnd(chapter, index) : number,
-                          })}
-                        >
-                          <span className={cn("min-w-0 flex-1 truncate", block.heading === 0 && "text-muted-foreground")}>
-                            {block.kind === "image" ? t("chat.guide.pickImage", { alt: block.snippet }) : block.snippet}
-                          </span>
-                          <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
-                            {block.heading > 0 ? t("chat.guide.pickSection") : isGuideParagraph(block) ? paragraph : null}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </section>
-            );
-          })}
-          {error && <p className="px-2 py-1 text-xs text-destructive">{error}</p>}
-          {more !== null && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full text-muted-foreground"
-              disabled={loading}
-              onClick={() => void load(more)}
-            >
-              {loading ? t("chat.guide.pickLoading") : t("chat.guide.pickMore")}
-            </Button>
-          )}
-        </div>
-
-        <div className="space-y-1 text-xs" aria-live="polite">
-          <p className="text-muted-foreground">
-            {end && endChapter
-              ? t("chat.guide.pickSelected", {
-                  title: positionTitle(endChapter),
-                  where: paragraphsLabel(paragraphThrough(endChapter, end.block), paragraphThrough(endChapter, end.block)),
-                  chars: t("chat.guide.pickChars", { count: format(chars) }),
-                })
-              : t("chat.guide.pickNone")}
-          </p>
-          {end && chars > LONG_STEP_CHARS && (
-            <p className="text-warning">{t("chat.guide.pickLong", { count: format(chars) })}</p>
-          )}
-        </div>
+        {listContent}
+        {summaryBlock}
 
         <DialogFooter className="flex-row justify-end gap-2">
           <Button size="sm" disabled={!end} onClick={() => end && onPick(end)}>

@@ -37,9 +37,9 @@ import { guideController } from "@/agent/runtime/guide-controller";
 import { useGuideDocument } from "@/lib/use-guide-document";
 import { projectGuideDocument, type GuideDocument, type GuideStepNode } from "@/lib/guide-document";
 import {
+  buildGuideStepNote,
   defaultGuideExportFileName,
   formatGuideExportMarkdown,
-  markdownToPlainProse,
 } from "@/lib/guide-export";
 import type { AgentSessionSummary, GuideSelection } from "@/types/agent";
 import type { QuoteLocation } from "@/agent/book/book-content";
@@ -450,12 +450,9 @@ function App() {
         });
         return;
       }
-      const note = markdownToPlainProse(step.explanation).slice(0, 3500);
       session.handleAddHighlight({
         cfi,
-        excerpt: step.label,
-        note,
-        color: "blue",
+        ...buildGuideStepNote(step),
       });
       setGuideNotice({ message: t("guide.stepSavedNote") });
     },

@@ -6,6 +6,7 @@ import { GuideStepImages } from "@/components/chat/GuideStepImages";
 import { HoldHeight } from "@/components/chat/HoldHeight";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tip } from "@/components/ui/tooltip";
+import { MobileSheet } from "@/mobile/MobileSheet";
 import {
   formatRevisionLabel,
   GuideStepReexplainPopover,
@@ -29,6 +30,7 @@ interface GuideStepSectionProps {
   bookReady: boolean;
   isStreaming: boolean;
   readOnly?: boolean;
+  mobile?: boolean;
   canOpenStep: boolean;
   availableModels?: readonly string[];
   currentModel?: string | null;
@@ -56,6 +58,7 @@ export function GuideStepSection({
   bookReady,
   isStreaming,
   readOnly = false,
+  mobile = false,
   canOpenStep,
   availableModels,
   currentModel,
@@ -108,6 +111,65 @@ export function GuideStepSection({
   const canRegenerate = !isStreaming && bookReady && !readOnly;
   const canReviseInPlace = canRegenerate && Boolean(node.revisionAnchorId) && Boolean(onReviseStep);
 
+  const revisionList = (
+    <div
+      role="listbox"
+      aria-label={t("guide.revisionSwitchAria")}
+      className={cn("space-y-0.5", mobile && "space-y-1 px-4 pt-1 pb-5")}
+    >
+      {node.revisions.map((rev, idx) => {
+        const selected = rev.id === node.activeRevisionId;
+        return (
+          <button
+            key={rev.id}
+            type="button"
+            role="option"
+            aria-selected={selected}
+            data-testid="guide-step-revision-option"
+            onClick={() => {
+              setRevisionMenuOpen(false);
+              if (!selected && node.revisionAnchorId && onSelectRevision) {
+                onSelectRevision(node.revisionAnchorId, rev.id);
+              }
+            }}
+            className={cn(
+              "flex w-full items-center gap-2 text-left transition-colors",
+              mobile ? "min-h-11 rounded-xl px-3 text-sm" : "rounded-md px-2 py-1.5 text-xs",
+              selected
+                ? "bg-primary/10 font-medium text-primary"
+                : "text-foreground/90 hover:bg-foreground/5",
+            )}
+          >
+            <Check
+              className={cn("h-3.5 w-3.5 shrink-0", selected ? "opacity-100" : "opacity-0")}
+              aria-hidden
+            />
+            <span className="min-w-0 flex-1 truncate">
+              {formatRevisionLabel(rev, idx, t)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const revisionTrigger = (
+    <button
+      type="button"
+      disabled={isStreaming}
+      aria-label={t("guide.revisionSwitchAria")}
+      data-testid="guide-step-revision-switcher"
+      onClick={mobile ? () => setRevisionMenuOpen(true) : undefined}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full bg-primary/10 font-medium text-primary transition-colors hover:bg-primary/15 disabled:pointer-events-none disabled:opacity-50",
+        mobile ? "h-7 max-w-44 px-2.5 text-xs" : "h-5 max-w-44 px-2 text-2xs",
+      )}
+    >
+      <span className="truncate">{activeRevisionLabel}</span>
+      <ChevronDown className="h-3 w-3 shrink-0 opacity-80" aria-hidden />
+    </button>
+  );
+
   return (
     <article
       data-testid="guide-step-section"
@@ -128,58 +190,27 @@ export function GuideStepSection({
             {node.requestText}
           </span>
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <div className={cn("ml-auto flex shrink-0 items-center", mobile ? "gap-1" : "gap-1.5")}>
           {hasRevisions && !readOnly && (
-            <Popover open={revisionMenuOpen} onOpenChange={setRevisionMenuOpen} modal={false}>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  disabled={isStreaming}
-                  aria-label={t("guide.revisionSwitchAria")}
-                  data-testid="guide-step-revision-switcher"
-                  className="inline-flex h-5 max-w-44 items-center gap-1 rounded-full bg-primary/10 px-2 text-2xs font-medium text-primary transition-colors hover:bg-primary/15 disabled:pointer-events-none disabled:opacity-50"
+            mobile ? (
+              <>
+                {revisionTrigger}
+                <MobileSheet
+                  open={revisionMenuOpen}
+                  onOpenChange={setRevisionMenuOpen}
+                  title={t("guide.revisionSwitchAria")}
                 >
-                  <span className="truncate">{activeRevisionLabel}</span>
-                  <ChevronDown className="h-3 w-3 shrink-0 opacity-80" aria-hidden />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent align="end" sideOffset={6} className="w-60 p-1">
-                <div role="listbox" aria-label={t("guide.revisionSwitchAria")} className="space-y-0.5">
-                  {node.revisions.map((rev, idx) => {
-                    const selected = rev.id === node.activeRevisionId;
-                    return (
-                      <button
-                        key={rev.id}
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        data-testid="guide-step-revision-option"
-                        onClick={() => {
-                          setRevisionMenuOpen(false);
-                          if (!selected && node.revisionAnchorId && onSelectRevision) {
-                            onSelectRevision(node.revisionAnchorId, rev.id);
-                          }
-                        }}
-                        className={cn(
-                          "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
-                          selected
-                            ? "bg-primary/10 font-medium text-primary"
-                            : "text-foreground/90 hover:bg-foreground/5",
-                        )}
-                      >
-                        <Check
-                          className={cn("h-3.5 w-3.5 shrink-0", selected ? "opacity-100" : "opacity-0")}
-                          aria-hidden
-                        />
-                        <span className="min-w-0 flex-1 truncate">
-                          {formatRevisionLabel(rev, idx, t)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </PopoverContent>
-            </Popover>
+                  {revisionList}
+                </MobileSheet>
+              </>
+            ) : (
+              <Popover open={revisionMenuOpen} onOpenChange={setRevisionMenuOpen} modal={false}>
+                <PopoverTrigger asChild>{revisionTrigger}</PopoverTrigger>
+                <PopoverContent align="end" sideOffset={6} className="w-60 p-1">
+                  {revisionList}
+                </PopoverContent>
+              </Popover>
+            )
           )}
           {branchSwitcher}
           {canOpenStep && (
@@ -192,7 +223,10 @@ export function GuideStepSection({
                   () => setLocateFailed(true),
                 );
               }}
-              className="shrink-0 underline-offset-2 transition-colors hover:text-foreground hover:underline disabled:no-underline disabled:opacity-60"
+              className={cn(
+                "shrink-0 underline-offset-2 transition-colors hover:text-foreground hover:underline disabled:no-underline disabled:opacity-60",
+                mobile && "inline-flex min-h-8 items-center rounded-md px-1.5 active:bg-foreground/5",
+              )}
             >
               {locateFailed ? t("chat.process.locateFailed") : t("chat.citation.openInBook")}
             </button>
@@ -204,7 +238,10 @@ export function GuideStepSection({
                 disabled={action.disabled}
                 aria-label={action.label}
                 onClick={() => action.onClick(node)}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground disabled:opacity-40"
+                className={cn(
+                  "inline-flex items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground disabled:opacity-40",
+                  mobile ? "h-8 w-8 active:bg-foreground/5" : "h-6 w-6",
+                )}
               >
                 {action.icon}
               </button>
@@ -214,6 +251,7 @@ export function GuideStepSection({
             <GuideStepReexplainPopover
               step={node}
               disabled={!canRegenerate}
+              mobile={mobile}
               availableModels={availableModels}
               currentModel={currentModel}
               onRevise={(options) => onReviseStep!(node.revisionAnchorId!, options)}
@@ -225,9 +263,12 @@ export function GuideStepSection({
                 type="button"
                 aria-label={t("guide.stepRegenerate")}
                 onClick={() => onRegenerateMessage(node.requestMessageIndex ?? node.messageIndex)}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+                className={cn(
+                  "inline-flex items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground",
+                  mobile ? "h-8 w-8 active:bg-foreground/5" : "h-6 w-6",
+                )}
               >
-                <RefreshCw className="h-3 w-3" />
+                <RefreshCw className={mobile ? "h-3.5 w-3.5" : "h-3 w-3"} />
               </button>
             </Tip>
           ) : null}

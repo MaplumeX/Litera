@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Tip } from "@/components/ui/tooltip";
+import { MobileSheet } from "@/mobile/MobileSheet";
 import { normalizeFocusKey } from "@/agent/runtime/guide-memory-format";
 import { positionTitle } from "@/components/chat/GuideBar";
 import type {
@@ -31,6 +32,7 @@ import type {
   GuideReaderFocusItem,
 } from "@/types/agent";
 import { useT } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
 interface GuideMemoryPanelProps {
   open: boolean;
@@ -40,6 +42,7 @@ interface GuideMemoryPanelProps {
   bookReady: boolean;
   isStreaming: boolean;
   readOnly?: boolean;
+  mobile?: boolean;
   onJumpToChapter?: (chapterIndex: number) => void;
   onRefreshLedger?: () => void;
   onUpdateReaderFocus?: (update: {
@@ -69,6 +72,7 @@ export function GuideMemoryPanel({
   bookReady,
   isStreaming,
   readOnly = false,
+  mobile = false,
   onJumpToChapter,
   onRefreshLedger,
   onUpdateReaderFocus,
@@ -128,6 +132,339 @@ export function GuideMemoryPanel({
     onUpdateReaderFocus({ dismissedInferred: [...dismissedInferred, text.trim()] });
   };
 
+  const refreshButton =
+    onRefreshLedger && !readOnly ? (
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        data-testid="guide-memory-refresh"
+        disabled={!canRefresh}
+        onClick={() => onRefreshLedger()}
+        className={cn("shrink-0", mobile && "h-8 px-2.5 text-xs")}
+      >
+        {isGenerating ? (
+          <Loader2 className="mr-1 h-3 w-3 animate-spin" aria-hidden />
+        ) : (
+          <RefreshCw className="mr-1 h-3 w-3" aria-hidden />
+        )}
+        {isGenerating ? t("guide.memory.refreshing") : t("guide.memory.refresh")}
+      </Button>
+    ) : null;
+
+  const syncedBadge = ledgerRecord ? (
+    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">
+      {t("guide.memory.syncedThrough", {
+        chapter: (ledgerRecord.throughChapterIndex ?? ledgerRecord.chapterIndex) + 1,
+      })}
+    </span>
+  ) : null;
+
+  const bodyContent = (
+    <div className={cn("flex-1 space-y-5 overflow-y-auto text-xs", mobile ? "px-4 py-3" : "px-5 py-4")}>
+      {/* Reader Focus (always available, even before Chapter 1 finishes) */}
+      <section className="space-y-2.5">
+        <div className="flex items-center gap-1.5 text-foreground">
+          <Pin className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden />
+          <h3 className="font-semibold">{t("guide.memory.readerFocus")}</h3>
+        </div>
+
+        <div className="space-y-2 rounded-xl border border-border/70 bg-muted/20 p-3">
+          <p className="text-2xs font-medium text-muted-foreground">
+            {t("guide.memory.pinnedFocus")}
+          </p>
+          {pinnedFocus.length === 0 ? (
+            <p className="text-2xs text-muted-foreground/80">
+              {t("guide.memory.pinnedEmpty")}
+            </p>
+          ) : (
+            <ul className="space-y-1.5" data-testid="guide-memory-pinned-list">
+              {pinnedFocus.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex items-start justify-between gap-2 rounded-lg border border-border/60 bg-background/80 px-2.5 py-1.5"
+                >
+                  <span className="min-w-0 flex-1 leading-relaxed text-foreground/90">
+                    {item.text}
+                  </span>
+                  {canEditFocus && (
+                    <Tip label={t("guide.memory.focusDelete")}>
+                      <button
+                        type="button"
+                        aria-label={t("guide.memory.focusDelete")}
+                        onClick={() => handleDeleteFocus(item.id)}
+                        className={cn(
+                          "mt-0.5 inline-flex shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive",
+                          mobile ? "h-8 w-8" : "h-5 w-5",
+                        )}
+                      >
+                        <Trash2 className={mobile ? "h-3.5 w-3.5" : "h-3 w-3"} aria-hidden />
+                      </button>
+                    </Tip>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {canEditFocus && (
+            <form onSubmit={handleAddFocus} className="flex items-center gap-1.5 pt-1">
+              <Input
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder={t("guide.memory.focusPlaceholder")}
+                data-testid="guide-memory-focus-input"
+                className={cn("flex-1 bg-background", mobile ? "h-9 text-sm" : "h-7 text-xs")}
+                maxLength={240}
+              />
+              <Button
+                type="submit"
+                size="xs"
+                variant="secondary"
+                data-testid="guide-memory-focus-add"
+                disabled={!draft.trim()}
+                className={cn("shrink-0", mobile ? "h-9 px-3 text-xs" : "h-7 px-2.5")}
+              >
+                <Plus className="mr-1 h-3 w-3" aria-hidden />
+                {t("guide.memory.focusAdd")}
+              </Button>
+            </form>
+          )}
+
+          {activeInferred.length > 0 && (
+            <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+              <p className="flex items-center gap-1 text-2xs font-medium text-muted-foreground">
+                <Sparkles className="h-3 w-3 text-primary/70" aria-hidden />
+                <span>{t("guide.memory.inferredFocus")}</span>
+              </p>
+              <ul className="space-y-1">
+                {activeInferred.map((text) => (
+                  <li
+                    key={text}
+                    className="flex items-start justify-between gap-2 rounded-lg bg-background/50 px-2.5 py-1.5 text-foreground/85"
+                  >
+                    <span className="min-w-0 flex-1 leading-relaxed">{text}</span>
+                    {canEditFocus && (
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <Tip label={t("guide.memory.pinInferred")}>
+                          <button
+                            type="button"
+                            aria-label={t("guide.memory.pinInferred")}
+                            onClick={() => handlePinInferred(text)}
+                            className={cn(
+                              "inline-flex items-center justify-center rounded text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary",
+                              mobile ? "h-8 w-8" : "h-5 w-5",
+                            )}
+                          >
+                            <Pin className={mobile ? "h-3.5 w-3.5" : "h-3 w-3"} aria-hidden />
+                          </button>
+                        </Tip>
+                        <Tip label={t("guide.memory.dismissInferred")}>
+                          <button
+                            type="button"
+                            aria-label={t("guide.memory.dismissInferred")}
+                            onClick={() => handleDismissInferred(text)}
+                            className={cn(
+                              "inline-flex items-center justify-center rounded text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground",
+                              mobile ? "h-8 w-8" : "h-5 w-5",
+                            )}
+                          >
+                            <X className={mobile ? "h-3.5 w-3.5" : "h-3 w-3"} aria-hidden />
+                          </button>
+                        </Tip>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {!ledger ? (
+        <div className="rounded-xl border border-dashed border-border/80 bg-muted/15 px-4 py-6 text-center text-muted-foreground">
+          <BookOpen className="mx-auto mb-2 h-5 w-5 opacity-60" aria-hidden />
+          <p className="leading-relaxed">{t("guide.memory.empty")}</p>
+        </div>
+      ) : (
+        <>
+          {/* Book Arc & Clickable Chapter Milestones */}
+          <section className="space-y-2.5">
+            <div className="flex items-center gap-1.5 text-foreground">
+              <Compass className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden />
+              <h3 className="font-semibold">{t("guide.memory.arc")}</h3>
+            </div>
+            {ledger.arcSummary && (
+              <p className="rounded-xl border border-border/60 bg-muted/20 p-3 leading-relaxed text-foreground/90">
+                {ledger.arcSummary}
+              </p>
+            )}
+            {ledger.milestones.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-2xs font-medium text-muted-foreground">
+                  {t("guide.memory.milestones")}
+                </p>
+                <ul className="space-y-1" data-testid="guide-memory-milestones">
+                  {ledger.milestones.map((item) => {
+                    const title = positionTitle({
+                      chapterIndex: item.chapterIndex,
+                      chapterTitle: item.chapterTitle,
+                    });
+                    return (
+                      <li key={`${item.chapterIndex}-${item.runAnchorId ?? ""}`}>
+                        <button
+                          type="button"
+                          aria-label={t("guide.memory.jumpToChapter", { title })}
+                          onClick={() => {
+                            onOpenChange(false);
+                            onJumpToChapter?.(item.chapterIndex);
+                          }}
+                          className={cn(
+                            "flex w-full items-baseline gap-2 rounded-lg px-2 text-left transition-colors hover:bg-muted/60",
+                            mobile ? "min-h-10 py-2" : "py-1.5",
+                          )}
+                        >
+                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-2xs font-medium text-muted-foreground">
+                            Ch.{item.chapterIndex + 1}
+                          </span>
+                          <span className="min-w-0 flex-1 leading-relaxed text-foreground/85">
+                            <span className="mr-1.5 font-medium text-foreground">{title}</span>
+                            <span className="text-muted-foreground">{item.summary}</span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+          </section>
+
+          {/* Concepts & Characters Ledger */}
+          {ledger.entities.length > 0 && (
+            <section className="space-y-2">
+              <div className="flex items-center gap-1.5 text-foreground">
+                <Tag className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden />
+                <h3 className="font-semibold">{t("guide.memory.entities")}</h3>
+              </div>
+              <div className="grid gap-1.5 sm:grid-cols-2" data-testid="guide-memory-entities">
+                {ledger.entities.map((entity, index) => (
+                  <div
+                    key={`${entity.name}-${index}`}
+                    className="rounded-lg border border-border/60 bg-muted/15 px-2.5 py-2"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="truncate font-medium text-foreground">{entity.name}</span>
+                      {entity.chapters && (
+                        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">
+                          {entity.chapters}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 leading-relaxed text-muted-foreground">{entity.note}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Open Threads & Foreshadowing */}
+          {ledger.openThreads.length > 0 && (
+            <section className="space-y-2">
+              <div className="flex items-center gap-1.5 text-foreground">
+                <HelpCircle className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden />
+                <h3 className="font-semibold">{t("guide.memory.openThreads")}</h3>
+              </div>
+              <ul className="space-y-1.5" data-testid="guide-memory-threads">
+                {ledger.openThreads.map((thread, index) => (
+                  <li
+                    key={index}
+                    className="flex items-baseline gap-2 rounded-lg border border-border/60 bg-muted/15 px-2.5 py-1.5"
+                  >
+                    {thread.chapter && (
+                      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
+                        {thread.chapter}
+                      </span>
+                    )}
+                    <span className="leading-relaxed text-foreground/85">{thread.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+
+  const footerContent =
+    contextStats && onResetContext && !readOnly ? (
+      <div
+        className={cn(
+          "flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-muted/20 py-3 text-xs",
+          mobile ? "px-4" : "px-5",
+        )}
+      >
+        <div className="space-y-0.5 text-muted-foreground">
+          <p className="font-medium text-foreground">{t("guide.memory.contextSection")}</p>
+          <p className="text-2xs tabular-nums">
+            {t("chat.guide.contextWindow", {
+              tokens: formatCompactTokens(contextStats.activeTokens),
+              target: formatCompactTokens(contextStats.windowTarget),
+            })}
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          className={mobile ? "h-8 px-3 text-xs" : undefined}
+          disabled={isStreaming || contextStats.activeTokens === 0}
+          onClick={() => {
+            onOpenChange(false);
+            onResetContext();
+          }}
+        >
+          {t("chat.guide.contextReset")}
+        </Button>
+      </div>
+    ) : null;
+
+  if (mobile) {
+    return (
+      <MobileSheet
+        open={open}
+        onOpenChange={onOpenChange}
+        title={t("guide.memory.title")}
+        hideTitle
+        className="h-[84vh]"
+      >
+        <div data-testid="guide-memory-panel" className="flex h-full min-h-0 flex-col">
+          <div className="shrink-0 space-y-2 border-b border-border/70 px-4 pt-2 pb-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+                <span className="truncate text-base font-semibold">{t("guide.memory.title")}</span>
+              </div>
+              {refreshButton}
+            </div>
+            {(syncedBadge || t("guide.memory.subtitle")) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {syncedBadge}
+                <p className="text-2xs leading-relaxed text-muted-foreground">
+                  {t("guide.memory.subtitle")}
+                </p>
+              </div>
+            )}
+          </div>
+          {bodyContent}
+          {footerContent}
+        </div>
+      </MobileSheet>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -141,288 +478,17 @@ export function GuideMemoryPanel({
               <DialogTitle className="truncate text-sm font-semibold">
                 {t("guide.memory.title")}
               </DialogTitle>
-              {ledgerRecord && (
-                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">
-                  {t("guide.memory.syncedThrough", {
-                    chapter: (ledgerRecord.throughChapterIndex ?? ledgerRecord.chapterIndex) + 1,
-                  })}
-                </span>
-              )}
+              {syncedBadge}
             </div>
-            {onRefreshLedger && !readOnly && (
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                data-testid="guide-memory-refresh"
-                disabled={!canRefresh}
-                onClick={() => onRefreshLedger()}
-                className="shrink-0"
-              >
-                {isGenerating ? (
-                  <Loader2 className="mr-1 h-3 w-3 animate-spin" aria-hidden />
-                ) : (
-                  <RefreshCw className="mr-1 h-3 w-3" aria-hidden />
-                )}
-                {isGenerating ? t("guide.memory.refreshing") : t("guide.memory.refresh")}
-              </Button>
-            )}
+            {refreshButton}
           </div>
           <DialogDescription className="text-2xs leading-relaxed text-muted-foreground">
             {t("guide.memory.subtitle")}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4 text-xs">
-          {/* Reader Focus (always available, even before Chapter 1 finishes) */}
-          <section className="space-y-2.5">
-            <div className="flex items-center gap-1.5 text-foreground">
-              <Pin className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden />
-              <h3 className="font-semibold">{t("guide.memory.readerFocus")}</h3>
-            </div>
-
-            <div className="space-y-2 rounded-xl border border-border/70 bg-muted/20 p-3">
-              <p className="text-2xs font-medium text-muted-foreground">
-                {t("guide.memory.pinnedFocus")}
-              </p>
-              {pinnedFocus.length === 0 ? (
-                <p className="text-2xs text-muted-foreground/80">
-                  {t("guide.memory.pinnedEmpty")}
-                </p>
-              ) : (
-                <ul className="space-y-1.5" data-testid="guide-memory-pinned-list">
-                  {pinnedFocus.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex items-start justify-between gap-2 rounded-lg border border-border/60 bg-background/80 px-2.5 py-1.5"
-                    >
-                      <span className="min-w-0 flex-1 leading-relaxed text-foreground/90">
-                        {item.text}
-                      </span>
-                      {canEditFocus && (
-                        <Tip label={t("guide.memory.focusDelete")}>
-                          <button
-                            type="button"
-                            aria-label={t("guide.memory.focusDelete")}
-                            onClick={() => handleDeleteFocus(item.id)}
-                            className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            <Trash2 className="h-3 w-3" aria-hidden />
-                          </button>
-                        </Tip>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              {canEditFocus && (
-                <form onSubmit={handleAddFocus} className="flex items-center gap-1.5 pt-1">
-                  <Input
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    placeholder={t("guide.memory.focusPlaceholder")}
-                    data-testid="guide-memory-focus-input"
-                    className="h-7 flex-1 bg-background text-xs"
-                    maxLength={240}
-                  />
-                  <Button
-                    type="submit"
-                    size="xs"
-                    variant="secondary"
-                    data-testid="guide-memory-focus-add"
-                    disabled={!draft.trim()}
-                    className="h-7 shrink-0 px-2.5"
-                  >
-                    <Plus className="mr-1 h-3 w-3" aria-hidden />
-                    {t("guide.memory.focusAdd")}
-                  </Button>
-                </form>
-              )}
-
-              {activeInferred.length > 0 && (
-                <div className="space-y-1.5 border-t border-border/60 pt-2.5">
-                  <p className="flex items-center gap-1 text-2xs font-medium text-muted-foreground">
-                    <Sparkles className="h-3 w-3 text-primary/70" aria-hidden />
-                    <span>{t("guide.memory.inferredFocus")}</span>
-                  </p>
-                  <ul className="space-y-1">
-                    {activeInferred.map((text) => (
-                      <li
-                        key={text}
-                        className="flex items-start justify-between gap-2 rounded-lg bg-background/50 px-2.5 py-1.5 text-foreground/85"
-                      >
-                        <span className="min-w-0 flex-1 leading-relaxed">{text}</span>
-                        {canEditFocus && (
-                          <div className="flex shrink-0 items-center gap-0.5">
-                            <Tip label={t("guide.memory.pinInferred")}>
-                              <button
-                                type="button"
-                                aria-label={t("guide.memory.pinInferred")}
-                                onClick={() => handlePinInferred(text)}
-                                className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-                              >
-                                <Pin className="h-3 w-3" aria-hidden />
-                              </button>
-                            </Tip>
-                            <Tip label={t("guide.memory.dismissInferred")}>
-                              <button
-                                type="button"
-                                aria-label={t("guide.memory.dismissInferred")}
-                                onClick={() => handleDismissInferred(text)}
-                                className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
-                              >
-                                <X className="h-3 w-3" aria-hidden />
-                              </button>
-                            </Tip>
-                          </div>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          </section>
-
-          {!ledger ? (
-            <div className="rounded-xl border border-dashed border-border/80 bg-muted/15 px-4 py-6 text-center text-muted-foreground">
-              <BookOpen className="mx-auto mb-2 h-5 w-5 opacity-60" aria-hidden />
-              <p className="leading-relaxed">{t("guide.memory.empty")}</p>
-            </div>
-          ) : (
-            <>
-              {/* Book Arc & Clickable Chapter Milestones */}
-              <section className="space-y-2.5">
-                <div className="flex items-center gap-1.5 text-foreground">
-                  <Compass className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden />
-                  <h3 className="font-semibold">{t("guide.memory.arc")}</h3>
-                </div>
-                {ledger.arcSummary && (
-                  <p className="rounded-xl border border-border/60 bg-muted/20 p-3 leading-relaxed text-foreground/90">
-                    {ledger.arcSummary}
-                  </p>
-                )}
-                {ledger.milestones.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-2xs font-medium text-muted-foreground">
-                      {t("guide.memory.milestones")}
-                    </p>
-                    <ul className="space-y-1" data-testid="guide-memory-milestones">
-                      {ledger.milestones.map((item) => {
-                        const title = positionTitle({
-                          chapterIndex: item.chapterIndex,
-                          chapterTitle: item.chapterTitle,
-                        });
-                        return (
-                          <li key={`${item.chapterIndex}-${item.runAnchorId ?? ""}`}>
-                            <button
-                              type="button"
-                              aria-label={t("guide.memory.jumpToChapter", { title })}
-                              onClick={() => {
-                                onOpenChange(false);
-                                onJumpToChapter?.(item.chapterIndex);
-                              }}
-                              className="flex w-full items-baseline gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/60"
-                            >
-                              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-2xs font-medium text-muted-foreground">
-                                Ch.{item.chapterIndex + 1}
-                              </span>
-                              <span className="min-w-0 flex-1 leading-relaxed text-foreground/85">
-                                <span className="mr-1.5 font-medium text-foreground">{title}</span>
-                                <span className="text-muted-foreground">{item.summary}</span>
-                              </span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                )}
-              </section>
-
-              {/* Concepts & Characters Ledger */}
-              {ledger.entities.length > 0 && (
-                <section className="space-y-2">
-                  <div className="flex items-center gap-1.5 text-foreground">
-                    <Tag className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden />
-                    <h3 className="font-semibold">{t("guide.memory.entities")}</h3>
-                  </div>
-                  <div className="grid gap-1.5 sm:grid-cols-2" data-testid="guide-memory-entities">
-                    {ledger.entities.map((entity, index) => (
-                      <div
-                        key={`${entity.name}-${index}`}
-                        className="rounded-lg border border-border/60 bg-muted/15 px-2.5 py-2"
-                      >
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="truncate font-medium text-foreground">{entity.name}</span>
-                          {entity.chapters && (
-                            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">
-                              {entity.chapters}
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-1 leading-relaxed text-muted-foreground">{entity.note}</p>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* Open Threads & Foreshadowing */}
-              {ledger.openThreads.length > 0 && (
-                <section className="space-y-2">
-                  <div className="flex items-center gap-1.5 text-foreground">
-                    <HelpCircle className="h-3.5 w-3.5 shrink-0 text-primary/80" aria-hidden />
-                    <h3 className="font-semibold">{t("guide.memory.openThreads")}</h3>
-                  </div>
-                  <ul className="space-y-1.5" data-testid="guide-memory-threads">
-                    {ledger.openThreads.map((thread, index) => (
-                      <li
-                        key={index}
-                        className="flex items-baseline gap-2 rounded-lg border border-border/60 bg-muted/15 px-2.5 py-1.5"
-                      >
-                        {thread.chapter && (
-                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
-                            {thread.chapter}
-                          </span>
-                        )}
-                        <span className="leading-relaxed text-foreground/85">{thread.text}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-            </>
-          )}
-        </div>
-
-        {/* Footer: Active Working-Window Stats + Manual Collapse */}
-        {contextStats && onResetContext && !readOnly && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 bg-muted/20 px-5 py-3 text-xs">
-            <div className="space-y-0.5 text-muted-foreground">
-              <p className="font-medium text-foreground">{t("guide.memory.contextSection")}</p>
-              <p className="text-2xs tabular-nums">
-                {t("chat.guide.contextWindow", {
-                  tokens: formatCompactTokens(contextStats.activeTokens),
-                  target: formatCompactTokens(contextStats.windowTarget),
-                })}
-              </p>
-            </div>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              disabled={isStreaming || contextStats.activeTokens === 0}
-              onClick={() => {
-                onOpenChange(false);
-                onResetContext();
-              }}
-            >
-              {t("chat.guide.contextReset")}
-            </Button>
-          </div>
-        )}
+        {bodyContent}
+        {footerContent}
       </DialogContent>
     </Dialog>
   );

@@ -24,18 +24,30 @@ import { BookSearchPanel } from "@/components/BookSearchPanel";
 import { FinishBookPrompt } from "@/components/FinishBookPrompt";
 import { KosyncPrompt } from "@/components/KosyncPrompt";
 import type { QuoteLocation } from "@/agent/book/book-content";
+import { guideController } from "@/agent/runtime/guide-controller";
 import type { GuideBlockTarget } from "@/lib/guide-marks";
 import type { AssistantSheetTab, SheetSnap } from "@/lib/assistant-sheet";
+import {
+  buildGuideStepNote,
+  copyTextToClipboard,
+  formatGuideExportMarkdown,
+} from "@/lib/guide-export";
+import {
+  projectGuideDocument,
+  type GuideDocument,
+  type GuideStepNode,
+} from "@/lib/guide-document";
 import type { ReaderSession } from "@/lib/use-reader-session";
 import { quoteTargetHref } from "@/lib/toc-items";
 import { useGuideDocument } from "@/lib/use-guide-document";
 import { shortBookTitle } from "@/lib/book-title";
+import { invokeErrorMessage } from "@/lib/app-error";
 import { READER_FOOTER_POSITIONS, useReaderFooter } from "@/lib/reader-footer";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { APP_BAR_HEIGHT, AppBarIconButton, MobileAppBar } from "@/mobile/MobileAppBar";
 import { AssistantSheet, type AssistantSheetHandle } from "@/mobile/AssistantSheet";
-import type { GuideSelection } from "@/types/agent";
+import type { AgentSessionSummary, GuideSelection } from "@/types/agent";
 import { MobileDrawer } from "@/mobile/MobileDrawer";
 import { ReaderQuickSettings } from "@/mobile/ReaderQuickSettings";
 
@@ -167,6 +179,7 @@ interface MobileReaderPageProps {
   onPanelChange: (panel: ReaderPanel | null) => void;
   onBack: () => void;
   onOpenTypography: () => void;
+  onNotice?: (notice: { message: string; tone?: "info" | "error" }) => void;
 }
 
 /**
@@ -190,6 +203,7 @@ export function MobileReaderPage({
   onPanelChange,
   onBack,
   onOpenTypography,
+  onNotice,
 }: MobileReaderPageProps) {
   const { t } = useT();
   const { readerRef, fileData, currentBook, progress, toc, annotations, bookSearch } = session;
@@ -258,6 +272,80 @@ export function MobileReaderPage({
       chatRef.current?.guideChapter(href);
     },
     [onPanelChange, onSheetTabChange, onSnapChange, snap],
+  );
+
+  const handleSaveGuideStepNote = useCallback(
+    (step: GuideStepNode) => {
+      const cfi = readerRef.current?.getLocation()?.cfi ?? currentBook?.lastCfi;
+      if (!cfi) {
+        onNotice?.({
+          tone: "error",
+          message: t("guide.stepSaveNoteFailed", { message: "No reading location available" }),
+        });
+        return;
+      }
+      session.handleAddHighlight({
+        cfi,
+        ...buildGuideStepNote(step),
+      });
+      onNotice?.({ message: t("guide.stepSavedNote") });
+    },
+    [currentBook?.lastCfi, onNotice, readerRef, session, t],
+  );
+
+  const handleCopyGuideMarkdown = useCallback(
+    async (doc: GuideDocument) => {
+      try {
+        const contents = formatGuideExportMarkdown(doc, {
+          bookTitle: session.bookTitle || currentBook?.title || "Litera",
+          includeSideQuestions: true,
+        });
+        await copyTextToClipboard(contents);
+        onNotice?.({ message: t("guide.navCopySuccess") });
+      } catch (error) {
+        onNotice?.({
+          tone: "error",
+          message: t("guide.navCopyFailed", { message: invokeErrorMessage(error) }),
+        });
+      }
+    },
+    [currentBook?.title, onNotice, session.bookTitle, t],
+  );
+
+  const handleCopyArchivedGuide = useCallback(
+    async (archived: AgentSessionSummary) => {
+      const currentBookId = fileData?.bookId;
+      if (!currentBookId) return;
+      try {
+        const snapshot = await guideController.loadGuideSession(currentBookId, archived.id);
+        if (!snapshot) return;
+        const doc = projectGuideDocument({
+          bookId: snapshot.bookId,
+          sessionId: snapshot.sessionId,
+          messages: snapshot.messages,
+          branchAnchors: snapshot.anchors,
+          branchNavigation: snapshot.navigation,
+          sideThreads: snapshot.sideThreads,
+          stepRevisions: snapshot.stepRevisions,
+        });
+        const baseTitle = session.bookTitle || currentBook?.title || "Litera";
+        const exportTitle = archived.title.trim()
+          ? `${baseTitle} - ${archived.title.trim()}`
+          : baseTitle;
+        const contents = formatGuideExportMarkdown(doc, {
+          bookTitle: exportTitle,
+          includeSideQuestions: true,
+        });
+        await copyTextToClipboard(contents);
+        onNotice?.({ message: t("guide.navCopySuccess") });
+      } catch (error) {
+        onNotice?.({
+          tone: "error",
+          message: t("guide.navCopyFailed", { message: invokeErrorMessage(error) }),
+        });
+      }
+    },
+    [currentBook?.title, fileData?.bookId, onNotice, session.bookTitle, t],
   );
 
   useLayoutEffect(() => {
@@ -496,7 +584,12 @@ export function MobileReaderPage({
           onTabChange={onSheetTabChange}
           bookId={fileData.bookId}
           currentChapterHref={progress.chapterHref}
+          toc={toc}
+          guideProgress={guideProgress}
           onOpenQuote={handleOpenQuote}
+          onSaveGuideStepNote={handleSaveGuideStepNote}
+          onCopyGuideMarkdown={(doc) => void handleCopyGuideMarkdown(doc)}
+          onCopyArchivedGuide={(archived) => void handleCopyArchivedGuide(archived)}
           peekOffset={chromeVisible ? `calc(${bottomBarHeight}px + var(--safe-bottom) + 0.75rem)` : undefined}
         />
       )}

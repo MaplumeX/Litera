@@ -727,4 +727,79 @@ describe("GuideWorkspace", () => {
     expect(screen.getByTestId("custom-nav-rail").closest(".font-chat")).toBeNull();
     expect(screen.getByTestId("guide-document-scroll").closest(".font-chat")).not.toBeNull();
   });
+
+  it("supports mobile drawer navigation, compact dock focus toggle, and mobile bottom sheets", async () => {
+    const onNavRailOpenChange = vi.fn();
+    mockState = makeGuidedState({
+      messages: [
+        { role: "user", content: "开始带读：第一章", guideRequest: { step: step0 } },
+        {
+          role: "assistant",
+          content: "第一章讲解正文。",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t1", tool: "guide_step", params: {}, done: true, guide: step0 } },
+            { type: "text", text: "第一章讲解正文。" },
+          ],
+        },
+      ],
+      branchAnchors: ["u-1", "a-1"],
+    });
+
+    const renderMobile = (navOpen: boolean) => (
+      <GuideWorkspace
+        bookId="book-1"
+        variant="docked"
+        mobile
+        navRailMode="drawer"
+        navRailOpen={navOpen}
+        onNavRailOpenChange={onNavRailOpenChange}
+        renderNavRail={(ctx) => (
+          <div data-testid="mobile-nav-content">
+            <button type="button" onClick={ctx.onOpenSettings}>
+              打开带读设置
+            </button>
+          </div>
+        )}
+      />
+    );
+
+    const { rerender } = render(renderMobile(true));
+
+    // Drawer renders nav rail content and auto-closes when triggering settings.
+    expect(screen.getByTestId("mobile-nav-content")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "打开带读设置" }));
+    expect(onNavRailOpenChange).toHaveBeenCalledWith(false);
+    rerender(renderMobile(false));
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+
+    // Single-chapter mobile view hides the redundant chapter bar.
+    expect(screen.queryByTestId("guide-chapter-bar")).toBeNull();
+
+    // Resting dock keeps progression in a single row with overflow sheet, and folds secondary composer bar.
+    const moreBtn = await screen.findByTestId("guide-dock-more");
+    expect(screen.queryByLabelText("思考强度")).toBeNull();
+    fireEvent.click(moreBtn);
+    expect(screen.getByTestId("guide-mobile-pace-deep")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("guide-mobile-pace-deep"));
+    fireEvent.click(screen.getByTestId("guide-mobile-skip"));
+    await waitFor(() => expect(guideStepAfterChapter).toHaveBeenCalled());
+
+    // Focusing the question textarea hides the progression bar and reveals model/thinking controls.
+    const textarea = screen.getByPlaceholderText("针对这一节追问…");
+    fireEvent.focus(textarea);
+    expect(screen.queryByTestId("guide-dock-more")).toBeNull();
+    expect(screen.getByLabelText("思考强度")).toBeTruthy();
+
+    // Blurring back outside restores the progression bar and folds the secondary bar.
+    fireEvent.blur(textarea, { relatedTarget: document.body });
+    expect(screen.getByTestId("guide-dock-more")).toBeTruthy();
+    expect(screen.queryByLabelText("思考强度")).toBeNull();
+
+    // Re-explain trigger opens a MobileSheet (.m-sheet) and dispatches reviseStep.
+    fireEvent.click(screen.getByTestId("guide-step-reexplain-trigger"));
+    const sameButton = await screen.findByTestId("guide-reexplain-same");
+    expect(sameButton.closest(".m-sheet")).not.toBeNull();
+    fireEvent.click(sameButton);
+    await waitFor(() => expect(reviseStep).toHaveBeenCalledWith("a-1", {}));
+  });
 });

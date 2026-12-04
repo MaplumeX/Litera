@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CornerDownLeft, RefreshCw, Undo2 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tip } from "@/components/ui/tooltip";
+import { MobileSheet } from "@/mobile/MobileSheet";
 import type { GuideStepNode, GuideStepRevisionOption } from "@/lib/guide-document";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,7 @@ export function formatRevisionLabel(
 interface GuideStepReexplainPopoverProps {
   step: GuideStepNode;
   disabled: boolean;
+  mobile?: boolean;
   availableModels?: readonly string[];
   currentModel?: string | null;
   onRevise: (options: StepRevisionOptions) => void;
@@ -57,14 +59,15 @@ interface GuideStepReexplainPopoverProps {
 }
 
 /**
- * Intent-driven re-explain popover for a single Guided step:
+ * Intent-driven re-explain menu for a single Guided step:
  * 1-click same-settings retry, depth quick-pills (`pace`), optional model
  * override, one-line steering instruction (`styleOverride`), and tip-only
- * "Undo step & re-pick range".
+ * "Undo step & re-pick range". Uses a bottom sheet on mobile.
  */
 export function GuideStepReexplainPopover({
   step,
   disabled,
+  mobile = false,
   availableModels = [],
   currentModel = null,
   onRevise,
@@ -78,6 +81,14 @@ export function GuideStepReexplainPopover({
   const activeRev = step.revisions.find((r) => r.id === step.activeRevisionId) ?? step.revisions[0];
   const activePace: GuideStepPace = activeRev?.pace ?? "standard";
   const otherModels = availableModels.filter((m) => m && m !== currentModel);
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) {
+      setInstruction("");
+      setSelectedModel("");
+    }
+  };
 
   const triggerRevise = (options: StepRevisionOptions) => {
     setOpen(false);
@@ -95,153 +106,182 @@ export function GuideStepReexplainPopover({
     });
   };
 
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) {
-          setInstruction("");
-          setSelectedModel("");
-        }
-      }}
-      modal={false}
-    >
-      <Tip label={t("guide.stepRegenerate")}>
-        <PopoverTrigger asChild>
+  const content = (
+    <div className={cn("space-y-2.5", mobile && "space-y-3.5 px-5 pt-1 pb-5")}>
+      <button
+        type="button"
+        data-testid="guide-reexplain-same"
+        onClick={() => triggerRevise({})}
+        className={cn(
+          "flex w-full items-center gap-2 rounded-lg px-2 text-left font-medium text-foreground transition-colors hover:bg-foreground/5",
+          mobile ? "min-h-11 rounded-xl px-3 text-sm active:bg-foreground/5" : "py-1.5 text-xs",
+        )}
+      >
+        <RefreshCw className={cn("shrink-0 text-muted-foreground", mobile ? "h-4 w-4" : "h-3.5 w-3.5")} aria-hidden />
+        <span>{t("guide.reexplainSame")}</span>
+      </button>
+
+      <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+        <div className="px-1 text-2xs font-medium text-muted-foreground">
+          {t("guide.reexplainDepth")}
+        </div>
+        <div className={cn("grid grid-cols-3", mobile ? "gap-2" : "gap-1")}>
+          {PACES.map((pace) => {
+            const isCurrent = pace === activePace;
+            return (
+              <button
+                key={pace}
+                type="button"
+                data-testid={`guide-reexplain-pace-${pace}`}
+                onClick={() => triggerRevise({ pace })}
+                className={cn(
+                  "border px-2 transition-colors",
+                  mobile ? "min-h-11 rounded-xl text-sm" : "rounded-md py-1 text-xs",
+                  isCurrent
+                    ? "border-primary/40 bg-primary/10 font-medium text-primary"
+                    : "border-border/70 bg-background text-foreground/85 hover:bg-foreground/5",
+                )}
+              >
+                {paceLabel(pace, t)}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {otherModels.length > 0 && (
+        <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+          <label
+            htmlFor={`reexplain-model-${step.id}`}
+            className="block px-1 text-2xs font-medium text-muted-foreground"
+          >
+            {t("guide.reexplainModel")}
+          </label>
+          <select
+            id={`reexplain-model-${step.id}`}
+            data-testid="guide-reexplain-model-select"
+            value={selectedModel}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (!value) {
+                setSelectedModel("");
+                return;
+              }
+              if (instruction.trim()) {
+                setSelectedModel(value);
+              } else {
+                triggerRevise({ modelOverride: value });
+              }
+            }}
+            className={cn(
+              "w-full rounded-md border border-border/70 bg-background px-2 font-mono text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              mobile ? "h-10 rounded-xl px-3 text-xs" : "h-7 text-2xs",
+            )}
+          >
+            <option value="">{currentModel ? shortModelName(currentModel) : "—"}</option>
+            {otherModels.map((modelId) => (
+              <option key={modelId} value={modelId}>
+                {modelId}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          handleSubmitInstruction();
+        }}
+        className="flex items-center gap-1.5 border-t border-border/60 pt-2.5"
+      >
+        <input
+          type="text"
+          value={instruction}
+          onChange={(event) => setInstruction(event.target.value)}
+          placeholder={t("guide.reexplainInstructionPlaceholder")}
+          aria-label={t("guide.reexplainInstructionPlaceholder")}
+          data-testid="guide-reexplain-instruction"
+          className={cn(
+            "min-w-0 flex-1 rounded-md border border-border/70 bg-background px-2 text-foreground placeholder:text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            mobile ? "h-10 rounded-xl px-3 text-sm" : "h-7 text-xs",
+          )}
+        />
+        <button
+          type="submit"
+          disabled={!instruction.trim()}
+          aria-label={t("guide.reexplainSubmit")}
+          data-testid="guide-reexplain-submit"
+          className={cn(
+            "inline-flex shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-40",
+            mobile ? "h-10 w-10 rounded-xl" : "h-7 w-7",
+          )}
+        >
+          <CornerDownLeft className={mobile ? "h-4 w-4" : "h-3.5 w-3.5"} />
+        </button>
+      </form>
+
+      {step.isLatestStep && onUndoLatestStep && (
+        <div className="border-t border-border/60 pt-2">
           <button
             type="button"
-            disabled={disabled}
-            aria-label={t("guide.stepRegenerate")}
-            data-testid="guide-step-reexplain-trigger"
-            className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+            data-testid="guide-step-undo-latest"
+            onClick={() => {
+              setOpen(false);
+              onUndoLatestStep();
+            }}
+            className={cn(
+              "flex w-full items-center gap-2 rounded-lg px-2 text-left text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground",
+              mobile ? "min-h-11 rounded-xl px-3 text-sm active:bg-foreground/5" : "py-1.5 text-xs",
+            )}
           >
-            <RefreshCw className="h-3 w-3" />
+            <Undo2 className={cn("shrink-0", mobile ? "h-4 w-4" : "h-3.5 w-3.5")} aria-hidden />
+            <span>{t("guide.stepUndoLatest")}</span>
           </button>
-        </PopoverTrigger>
+        </div>
+      )}
+    </div>
+  );
+
+  const triggerButton = (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-label={t("guide.stepRegenerate")}
+      data-testid="guide-step-reexplain-trigger"
+      onClick={mobile ? () => setOpen(true) : undefined}
+      className={cn(
+        "inline-flex items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
+        mobile ? "h-8 w-8 active:bg-foreground/5" : "h-6 w-6",
+      )}
+    >
+      <RefreshCw className={mobile ? "h-3.5 w-3.5" : "h-3 w-3"} />
+    </button>
+  );
+
+  if (mobile) {
+    return (
+      <>
+        {triggerButton}
+        <MobileSheet open={open} onOpenChange={handleOpenChange} title={t("guide.stepRegenerate")}>
+          {content}
+        </MobileSheet>
+      </>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange} modal={false}>
+      <Tip label={t("guide.stepRegenerate")}>
+        <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
       </Tip>
       <PopoverContent
         align="end"
         sideOffset={6}
-        className="w-72 max-w-[calc(100vw-2rem)] space-y-2.5 p-2.5"
+        className="w-72 max-w-[calc(100vw-2rem)] p-2.5"
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
-        <button
-          type="button"
-          data-testid="guide-reexplain-same"
-          onClick={() => triggerRevise({})}
-          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-foreground/5"
-        >
-          <RefreshCw className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          <span>{t("guide.reexplainSame")}</span>
-        </button>
-
-        <div className="space-y-1 border-t border-border/60 pt-2">
-          <div className="px-1 text-2xs font-medium text-muted-foreground">
-            {t("guide.reexplainDepth")}
-          </div>
-          <div className="grid grid-cols-3 gap-1">
-            {PACES.map((pace) => {
-              const isCurrent = pace === activePace;
-              return (
-                <button
-                  key={pace}
-                  type="button"
-                  data-testid={`guide-reexplain-pace-${pace}`}
-                  onClick={() => triggerRevise({ pace })}
-                  className={cn(
-                    "rounded-md border px-2 py-1 text-xs transition-colors",
-                    isCurrent
-                      ? "border-primary/40 bg-primary/10 font-medium text-primary"
-                      : "border-border/70 bg-background text-foreground/85 hover:bg-foreground/5",
-                  )}
-                >
-                  {paceLabel(pace, t)}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {otherModels.length > 0 && (
-          <div className="space-y-1 border-t border-border/60 pt-2">
-            <label
-              htmlFor={`reexplain-model-${step.id}`}
-              className="block px-1 text-2xs font-medium text-muted-foreground"
-            >
-              {t("guide.reexplainModel")}
-            </label>
-            <select
-              id={`reexplain-model-${step.id}`}
-              data-testid="guide-reexplain-model-select"
-              value={selectedModel}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (!value) {
-                  setSelectedModel("");
-                  return;
-                }
-                if (instruction.trim()) {
-                  setSelectedModel(value);
-                } else {
-                  triggerRevise({ modelOverride: value });
-                }
-              }}
-              className="h-7 w-full rounded-md border border-border/70 bg-background px-2 font-mono text-2xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
-            >
-              <option value="">{currentModel ? shortModelName(currentModel) : "—"}</option>
-              {otherModels.map((modelId) => (
-                <option key={modelId} value={modelId}>
-                  {modelId}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            handleSubmitInstruction();
-          }}
-          className="flex items-center gap-1 border-t border-border/60 pt-2"
-        >
-          <input
-            type="text"
-            value={instruction}
-            onChange={(event) => setInstruction(event.target.value)}
-            placeholder={t("guide.reexplainInstructionPlaceholder")}
-            aria-label={t("guide.reexplainInstructionPlaceholder")}
-            data-testid="guide-reexplain-instruction"
-            className="h-7 min-w-0 flex-1 rounded-md border border-border/70 bg-background px-2 text-xs text-foreground placeholder:text-muted-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          />
-          <button
-            type="submit"
-            disabled={!instruction.trim()}
-            aria-label={t("guide.reexplainSubmit")}
-            data-testid="guide-reexplain-submit"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:pointer-events-none disabled:opacity-40"
-          >
-            <CornerDownLeft className="h-3.5 w-3.5" />
-          </button>
-        </form>
-
-        {step.isLatestStep && onUndoLatestStep && (
-          <div className="border-t border-border/60 pt-2">
-            <button
-              type="button"
-              data-testid="guide-step-undo-latest"
-              onClick={() => {
-                setOpen(false);
-                onUndoLatestStep();
-              }}
-              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
-            >
-              <Undo2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span>{t("guide.stepUndoLatest")}</span>
-            </button>
-          </div>
-        )}
+        {content}
       </PopoverContent>
     </Popover>
   );

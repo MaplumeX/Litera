@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tip } from "@/components/ui/tooltip";
+import { MobileSheet } from "@/mobile/MobileSheet";
+import { cn } from "@/lib/utils";
 import { GuideChapterDigestCard } from "./GuideChapterDigestCard";
 import { GuideIncompleteStepCard } from "./GuideIncompleteStepCard";
 import { GuideSideThread } from "./GuideSideThread";
@@ -40,6 +42,7 @@ interface GuideChapterGroupProps {
   bookReady: boolean;
   isStreaming: boolean;
   readOnly?: boolean;
+  mobile?: boolean;
   canOpenStep: boolean;
   availableModels?: readonly string[];
   currentModel?: string | null;
@@ -104,6 +107,7 @@ export function GuideChapterGroup({
   bookReady,
   isStreaming,
   readOnly = false,
+  mobile = false,
   canOpenStep,
   availableModels,
   currentModel,
@@ -140,6 +144,71 @@ export function GuideChapterGroup({
     bookReady &&
     (Boolean(onRereadChapter) || (Boolean(onRollbackChapter) && Boolean(run.anchorEntryId)));
 
+  const chapterActionsTrigger = (
+    <button
+      type="button"
+      disabled={isStreaming}
+      aria-label={t("guide.chapterActionsLabel")}
+      data-testid="guide-chapter-actions-trigger"
+      onClick={mobile ? () => setMenuOpen(true) : undefined}
+      className={cn(
+        "inline-flex items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
+        mobile ? "h-8 w-8 active:bg-foreground/5" : "h-6 w-6",
+      )}
+    >
+      <MoreHorizontal className="h-4 w-4" />
+    </button>
+  );
+
+  const chapterActionsContent = (
+    <div className={cn(mobile && "space-y-1 px-4 pt-1 pb-5")}>
+      {onRereadChapter && (
+        <button
+          type="button"
+          data-testid="guide-chapter-action-reread"
+          onClick={() => {
+            setMenuOpen(false);
+            onRereadChapter(run);
+          }}
+          className={cn(
+            "flex w-full items-start gap-2.5 text-left transition-colors hover:bg-foreground/5",
+            mobile ? "min-h-12 rounded-xl px-3 py-2.5 active:bg-foreground/5" : "rounded-lg px-2 py-1.5",
+          )}
+        >
+          <RotateCcw className={cn("mt-0.5 shrink-0 text-muted-foreground", mobile ? "h-4 w-4" : "h-3.5 w-3.5")} aria-hidden />
+          <span className="min-w-0">
+            <span className={cn("block font-medium text-foreground", mobile ? "text-sm" : "text-xs")}>
+              {t("guide.chapterRereadAction")}
+            </span>
+            <span className={cn("block text-muted-foreground", mobile ? "mt-0.5 text-xs" : "text-2xs")}>
+              {t("guide.chapterRereadHint")}
+            </span>
+          </span>
+        </button>
+      )}
+      {onRollbackChapter && run.anchorEntryId && (
+        <>
+          {onRereadChapter && <div className="my-1 h-px bg-border/60" />}
+          <button
+            type="button"
+            data-testid="guide-chapter-action-rollback"
+            onClick={() => {
+              setMenuOpen(false);
+              setRollbackConfirmOpen(true);
+            }}
+            className={cn(
+              "flex w-full items-center gap-2.5 text-left text-destructive transition-colors hover:bg-destructive/10",
+              mobile ? "min-h-12 rounded-xl px-3 py-2.5 text-sm font-medium active:bg-destructive/10" : "rounded-lg px-2 py-1.5 text-xs",
+            )}
+          >
+            <Undo2 className={cn("shrink-0", mobile ? "h-4 w-4" : "h-3.5 w-3.5")} aria-hidden />
+            <span>{t("guide.chapterRollbackAction")}</span>
+          </button>
+        </>
+      )}
+    </div>
+  );
+
   return (
     <section
       data-testid="guide-chapter-group"
@@ -160,61 +229,23 @@ export function GuideChapterGroup({
         )}
         {showChapterActions && (
           <div className="ml-auto shrink-0">
-            <Popover open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
-              <Tip label={t("guide.chapterActionsLabel")}>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    disabled={isStreaming}
-                    aria-label={t("guide.chapterActionsLabel")}
-                    data-testid="guide-chapter-actions-trigger"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-                  >
-                    <MoreHorizontal className="h-4 w-4" />
-                  </button>
-                </PopoverTrigger>
-              </Tip>
-              <PopoverContent align="end" sideOffset={6} className="w-60 p-1">
-                {onRereadChapter && (
-                  <button
-                    type="button"
-                    data-testid="guide-chapter-action-reread"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onRereadChapter(run);
-                    }}
-                    className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-foreground/5"
-                  >
-                    <RotateCcw className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                    <span className="min-w-0">
-                      <span className="block text-xs font-medium text-foreground">
-                        {t("guide.chapterRereadAction")}
-                      </span>
-                      <span className="block text-2xs text-muted-foreground">
-                        {t("guide.chapterRereadHint")}
-                      </span>
-                    </span>
-                  </button>
-                )}
-                {onRollbackChapter && run.anchorEntryId && (
-                  <>
-                    {onRereadChapter && <div className="my-1 h-px bg-border/60" />}
-                    <button
-                      type="button"
-                      data-testid="guide-chapter-action-rollback"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setRollbackConfirmOpen(true);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-destructive transition-colors hover:bg-destructive/10"
-                    >
-                      <Undo2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                      <span>{t("guide.chapterRollbackAction")}</span>
-                    </button>
-                  </>
-                )}
-              </PopoverContent>
-            </Popover>
+            {mobile ? (
+              <>
+                {chapterActionsTrigger}
+                <MobileSheet open={menuOpen} onOpenChange={setMenuOpen} title={run.chapterTitle}>
+                  {chapterActionsContent}
+                </MobileSheet>
+              </>
+            ) : (
+              <Popover open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
+                <Tip label={t("guide.chapterActionsLabel")}>
+                  <PopoverTrigger asChild>{chapterActionsTrigger}</PopoverTrigger>
+                </Tip>
+                <PopoverContent align="end" sideOffset={6} className="w-60 p-1">
+                  {chapterActionsContent}
+                </PopoverContent>
+              </Popover>
+            )}
 
             <AlertDialog open={rollbackConfirmOpen} onOpenChange={setRollbackConfirmOpen}>
               <AlertDialogContent>
@@ -270,6 +301,7 @@ export function GuideChapterGroup({
                 bookReady={bookReady}
                 isStreaming={isStreaming}
                 readOnly={readOnly}
+                mobile={mobile}
                 canOpenStep={canOpenStep}
                 availableModels={availableModels}
                 currentModel={currentModel}
@@ -296,6 +328,7 @@ export function GuideChapterGroup({
                     bookReady={bookReady}
                     isStreaming={isStreaming}
                     readOnly={readOnly}
+                    mobile={mobile}
                     availableModels={availableModels}
                     currentModel={currentModel}
                     onRegenerate={onRegenerateMessage}
@@ -318,6 +351,7 @@ export function GuideChapterGroup({
           bookReady={bookReady}
           isStreaming={isStreaming}
           readOnly={readOnly}
+          mobile={mobile}
           onRegenerate={onRegenerateChapterMemory}
         />
 
@@ -328,6 +362,7 @@ export function GuideChapterGroup({
           isStreaming={isStreaming}
           bookReady={bookReady}
           readOnly={readOnly}
+          mobile={mobile}
           editingQaId={editingQaId}
           editDraft={editDraft}
           onDraftChange={onDraftChange}

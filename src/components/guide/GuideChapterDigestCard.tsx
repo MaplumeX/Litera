@@ -16,6 +16,7 @@ interface GuideChapterDigestCardProps {
   bookReady: boolean;
   isStreaming: boolean;
   readOnly?: boolean;
+  mobile?: boolean;
   onRegenerate?: (chapterIndex: number, runAnchorId?: string | null) => void;
 }
 
@@ -33,6 +34,7 @@ export function GuideChapterDigestCard({
   bookReady,
   isStreaming,
   readOnly = false,
+  mobile = false,
   onRegenerate,
 }: GuideChapterDigestCardProps) {
   const { t } = useT();
@@ -72,7 +74,10 @@ export function GuideChapterDigestCard({
           aria-label={expanded ? t("guide.digest.collapse") : t("guide.digest.expand")}
           onClick={() => setExpanded((value) => !value)}
           disabled={!digest && !error}
-          className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs text-muted-foreground transition-colors hover:text-foreground disabled:cursor-default disabled:hover:text-muted-foreground"
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs text-muted-foreground transition-colors hover:text-foreground disabled:cursor-default disabled:hover:text-muted-foreground",
+            mobile && "min-h-10 py-1",
+          )}
         >
           <ChevronRight
             className={cn(

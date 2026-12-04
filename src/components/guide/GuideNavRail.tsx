@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Copy,
   Download,
   History,
   MessageSquare,
@@ -107,6 +108,7 @@ interface GuideTocNodeProps {
   activeChapterIndex: number | null;
   isStreaming: boolean;
   readOnly: boolean;
+  mobile?: boolean;
   scrollActiveIntoView: boolean;
   listRef: RefObject<HTMLDivElement | null>;
   onToggle: (key: string) => void;
@@ -125,6 +127,7 @@ function GuideTocNode({
   activeChapterIndex,
   isStreaming,
   readOnly,
+  mobile = false,
   scrollActiveIntoView,
   listRef,
   onToggle,
@@ -174,7 +177,8 @@ function GuideTocNode({
         ref={rowRef}
         data-active={isActive ? "true" : undefined}
         className={cn(
-          "group flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs transition-colors",
+          "group flex items-center gap-1 rounded-lg px-2 transition-colors",
+          mobile ? "min-h-10 py-1.5 text-sm" : "py-1.5 text-xs",
           isActive
             ? "bg-primary/10 font-medium text-primary"
             : covered
@@ -188,15 +192,18 @@ function GuideTocNode({
             type="button"
             size="icon-xs"
             variant="ghost"
-            className="h-5 w-5 shrink-0 text-muted-foreground hover:text-foreground"
+            className={cn(
+              "shrink-0 text-muted-foreground hover:text-foreground",
+              mobile ? "h-7 w-7" : "h-5 w-5",
+            )}
             aria-expanded={isExpanded}
             aria-label={isExpanded ? t("toc.collapse") : t("toc.expand")}
             onClick={() => onToggle(key)}
           >
-            {isExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+            {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
           </Button>
         ) : hasNestedToc ? (
-          <span className="w-5 shrink-0" aria-hidden />
+          <span className={cn("shrink-0", mobile ? "w-7" : "w-5")} aria-hidden />
         ) : null}
 
         {item.href || matchedChapterIndex !== undefined ? (
@@ -258,9 +265,14 @@ function GuideTocNode({
                 e.stopPropagation();
                 onGuideChapter(item.href);
               }}
-              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 disabled:pointer-events-none [@media(hover:none)]:opacity-100"
+              className={cn(
+                "inline-flex shrink-0 items-center justify-center rounded text-muted-foreground transition-opacity hover:text-primary focus-visible:opacity-100 disabled:pointer-events-none",
+                mobile
+                  ? "h-8 w-8 opacity-100 active:bg-foreground/5"
+                  : "h-5 w-5 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100",
+              )}
             >
-              <Play className="h-3 w-3" />
+              <Play className={mobile ? "h-3.5 w-3.5" : "h-3 w-3"} />
             </button>
           </Tip>
         )}
@@ -280,6 +292,7 @@ function GuideTocNode({
               activeChapterIndex={activeChapterIndex}
               isStreaming={isStreaming}
               readOnly={readOnly}
+              mobile={mobile}
               scrollActiveIntoView={scrollActiveIntoView}
               listRef={listRef}
               onToggle={onToggle}
@@ -312,12 +325,17 @@ interface GuideNavRailProps {
   onRestoreArchived?: (sessionId: string) => void;
   onExportArchived?: (session: AgentSessionSummary) => void;
   onExportMarkdown?: () => void;
+  /** Desktop saves to a file; mobile copies Markdown to clipboard. */
+  exportMode?: "file" | "copy";
+  /** Touch-sized rows and controls when hosted inside a mobile drawer. */
+  mobile?: boolean;
 }
 
 /**
- * Book-native left navigation rail for desktop Guide mode: replaces
- * `SessionList` with a collapsible chapter progress tree, chapter-grouped
- * side-question index, companion export, and guide settings / archive management.
+ * Book-native left navigation rail for Guide mode (desktop rail or mobile
+ * drawer): replaces `SessionList` with a collapsible chapter progress tree,
+ * chapter-grouped side-question index, companion export, and guide settings /
+ * archive management.
  */
 export function GuideNavRail({
   toc,
@@ -339,6 +357,8 @@ export function GuideNavRail({
   onRestoreArchived,
   onExportArchived,
   onExportMarkdown,
+  exportMode = "file",
+  mobile = false,
 }: GuideNavRailProps) {
   const { t, locale } = useT();
   const [tab, setTab] = useState<NavTab>("chapters");
@@ -619,7 +639,8 @@ export function GuideNavRail({
             aria-selected={tab === "chapters"}
             onClick={() => setTab("chapters")}
             className={cn(
-              "rounded-md px-2 py-1 text-xs font-medium transition-colors",
+              "rounded-md px-2 font-medium transition-colors",
+              mobile ? "py-1.5 text-sm" : "py-1 text-xs",
               tab === "chapters"
                 ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground",
@@ -633,7 +654,8 @@ export function GuideNavRail({
             aria-selected={tab === "questions"}
             onClick={() => setTab("questions")}
             className={cn(
-              "flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors",
+              "flex items-center justify-center gap-1 rounded-md px-2 font-medium transition-colors",
+              mobile ? "py-1.5 text-sm" : "py-1 text-xs",
               tab === "questions"
                 ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground",
@@ -702,6 +724,7 @@ export function GuideNavRail({
                   activeChapterIndex={activeChapterIndex}
                   isStreaming={isStreaming}
                   readOnly={isViewingArchived}
+                  mobile={mobile}
                   scrollActiveIntoView={tab === "chapters"}
                   listRef={listRef}
                   onToggle={toggleTocKey}
@@ -721,7 +744,8 @@ export function GuideNavRail({
                       type="button"
                       onClick={() => onScrollToChapter(run.chapterIndex)}
                       className={cn(
-                        "flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs transition-colors",
+                        "flex w-full items-center gap-1.5 rounded-lg px-2 text-left transition-colors",
+                        mobile ? "min-h-10 py-2 text-sm" : "py-1.5 text-xs",
                         isActive
                           ? "bg-primary/10 font-medium text-primary"
                           : "text-foreground/85 hover:bg-foreground/5",
@@ -785,7 +809,10 @@ export function GuideNavRail({
                           key={qa.id}
                           type="button"
                           onClick={() => onScrollToQuestion(qa.userMessageIndex)}
-                          className="flex w-full flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-foreground/5"
+                          className={cn(
+                            "flex w-full flex-col gap-0.5 rounded-lg px-2 text-left transition-colors hover:bg-foreground/5",
+                            mobile ? "min-h-10 py-2" : "py-1.5",
+                          )}
                         >
                           <span className="flex items-start gap-1.5 text-xs text-foreground">
                             <MessageSquare
@@ -891,14 +918,20 @@ export function GuideNavRail({
                               disabled={isStreaming}
                               onClick={() => onViewArchived(session.id)}
                               className={cn(
-                                "flex min-w-0 flex-1 items-center gap-1.5 rounded-md py-1 pr-2 pl-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50",
+                                "flex min-w-0 flex-1 items-center gap-1.5 rounded-md pl-2 text-left outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50",
+                                mobile ? "min-h-10 py-1.5" : "py-1",
+                                hasArchiveMenuActions
+                                  ? mobile
+                                    ? "pr-9"
+                                    : "pr-2 [@media(hover:none)]:pr-7"
+                                  : "pr-2",
                                 active
                                   ? "font-medium text-primary"
                                   : "text-muted-foreground hover:text-foreground",
                               )}
                             >
                               <span className="flex min-w-0 flex-1 flex-col">
-                                <span className="truncate">{session.title}</span>
+                                <span className={cn("truncate", mobile && "text-xs")}>{session.title}</span>
                                 {progressSubtitle && (
                                   <span className="truncate text-[10px] opacity-75">
                                     {progressSubtitle}
@@ -910,7 +943,9 @@ export function GuideNavRail({
                                   className={cn(
                                     "shrink-0 text-right text-[10px] tabular-nums opacity-75",
                                     hasArchiveMenuActions &&
-                                      "group-hover:invisible group-has-[:focus-visible]:invisible group-has-[[data-state=open]]:invisible",
+                                      (mobile
+                                        ? "hidden"
+                                        : "group-hover:invisible group-has-[:focus-visible]:invisible group-has-[[data-state=open]]:invisible [@media(hover:none)]:hidden"),
                                   )}
                                 >
                                   {timeLabel}
@@ -926,7 +961,12 @@ export function GuideNavRail({
                                   type="button"
                                   disabled={isStreaming}
                                   aria-label={t("guide.navArchivedActions")}
-                                  className="absolute right-0.5 flex h-5 w-5 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 disabled:pointer-events-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+                                  className={cn(
+                                    "absolute right-0.5 flex items-center justify-center rounded text-muted-foreground transition-opacity outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none data-[state=open]:opacity-100",
+                                    mobile
+                                      ? "h-8 w-8 opacity-100 active:bg-foreground/10"
+                                      : "h-5 w-5 opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 [@media(hover:none)]:opacity-100",
+                                  )}
                                 >
                                   <MoreHorizontal className="h-3.5 w-3.5" />
                                 </button>
@@ -949,8 +989,8 @@ export function GuideNavRail({
                                 )}
                                 {onExportArchived && (
                                   <DropdownMenuItem onSelect={() => onExportArchived(session)}>
-                                    <Download />
-                                    {t("guide.navArchivedExport")}
+                                    {exportMode === "copy" ? <Copy /> : <Download />}
+                                    {t(exportMode === "copy" ? "guide.navArchivedCopy" : "guide.navArchivedExport")}
                                   </DropdownMenuItem>
                                 )}
                                 {onRestoreArchived && (
@@ -991,11 +1031,18 @@ export function GuideNavRail({
             type="button"
             size="sm"
             variant="ghost"
-            className="w-full justify-start rounded-lg text-xs font-normal text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
+            className={cn(
+              "w-full justify-start rounded-lg font-normal text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
+              mobile ? "h-10 text-sm" : "text-xs",
+            )}
             onClick={onExportMarkdown}
           >
-            <Download className="h-3.5 w-3.5" />
-            {t("guide.navExport")}
+            {exportMode === "copy" ? (
+              <Copy className="h-3.5 w-3.5" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            {t(exportMode === "copy" ? "guide.navCopy" : "guide.navExport")}
           </Button>
         )}
 
@@ -1003,7 +1050,10 @@ export function GuideNavRail({
           type="button"
           size="sm"
           variant="ghost"
-          className="w-full justify-start rounded-lg text-xs font-normal text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
+          className={cn(
+            "w-full justify-start rounded-lg font-normal text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
+            mobile ? "h-10 text-sm" : "text-xs",
+          )}
           onClick={onOpenSettings}
           disabled={isStreaming}
         >
