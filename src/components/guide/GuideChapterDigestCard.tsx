@@ -11,13 +11,14 @@ interface GuideChapterDigestCardProps {
   chapterIndex: number;
   runAnchorId: string | null;
   record?: GuideChapterDigestRecord | null;
+  chapterCompleted?: boolean;
   generating?: boolean;
   error?: string;
   bookReady: boolean;
   isStreaming: boolean;
   readOnly?: boolean;
   mobile?: boolean;
-  onRegenerate?: (chapterIndex: number, runAnchorId?: string | null) => void;
+  onRegenerate?: (chapterIndex: number, runAnchorId?: string | null, throughChapterIndex?: number) => void;
 }
 
 /**
@@ -29,6 +30,7 @@ export function GuideChapterDigestCard({
   chapterIndex,
   runAnchorId,
   record,
+  chapterCompleted = false,
   generating = false,
   error,
   bookReady,
@@ -40,10 +42,44 @@ export function GuideChapterDigestCard({
   const { t } = useT();
   const [expanded, setExpanded] = useState(false);
 
-  if (!record && !generating && !error) return null;
-
   const digest = record?.digest;
   const canRegenerate = Boolean(onRegenerate) && !readOnly && bookReady && !isStreaming && !generating;
+  const triggerRegenerate = () => {
+    if (record?.throughChapterIndex !== undefined) {
+      onRegenerate?.(record.chapterIndex, runAnchorId, record.throughChapterIndex);
+    } else {
+      onRegenerate?.(record?.chapterIndex ?? chapterIndex, runAnchorId);
+    }
+  };
+
+  if (!record && !generating && !error) {
+    if (!chapterCompleted || !canRegenerate) return null;
+    return (
+      <div
+        data-testid="guide-chapter-digest"
+        className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-dashed border-border/70 bg-muted/15 px-3 py-2"
+      >
+        <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <BookmarkCheck className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
+          <span className="truncate">{t("guide.digest.title")}</span>
+        </div>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          data-testid="guide-digest-generate"
+          className={cn(
+            "shrink-0 px-2 text-2xs text-muted-foreground hover:text-foreground",
+            mobile ? "h-8 text-xs" : "h-6",
+          )}
+          onClick={triggerRegenerate}
+        >
+          <RefreshCw className="mr-1 h-3 w-3" aria-hidden />
+          {t("guide.digest.generate")}
+        </Button>
+      </div>
+    );
+  }
   const isRange =
     record?.throughChapterIndex !== undefined && record.throughChapterIndex > record.chapterIndex;
   const rangeNote =
@@ -114,7 +150,7 @@ export function GuideChapterDigestCard({
             size="xs"
             variant="ghost"
             className="h-6 shrink-0 px-2 text-2xs"
-            onClick={() => onRegenerate?.(chapterIndex, runAnchorId)}
+            onClick={triggerRegenerate}
           >
             <RefreshCw className="mr-1 h-3 w-3" aria-hidden />
             {t("guide.digest.retry")}
@@ -213,7 +249,7 @@ export function GuideChapterDigestCard({
                   variant="ghost"
                   data-testid="guide-digest-regenerate"
                   className="h-6 shrink-0 px-2 text-2xs text-muted-foreground hover:text-foreground"
-                  onClick={() => onRegenerate?.(chapterIndex, runAnchorId)}
+                  onClick={triggerRegenerate}
                 >
                   <RefreshCw className="mr-1 h-3 w-3" aria-hidden />
                   {digest?.legacy ? t("guide.digest.upgrade") : t("guide.digest.regenerate")}

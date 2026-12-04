@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeBranch, applyActiveStepRevisions, branchLeafId, branchNavigation, contextBranch, convertPiContextToLlm, decodeGuide, decodePiSession, decodeStepRevision, GUIDE_BOOK_MEMORY, GUIDE_MEMORY, guidedTurns, guideMemorySnapshot, guideRecapChapters, guideSpineRuns, isGuideMemoryEntry, isOffSpineEntry, isSideThreadEntry, isStepRevisionEntry, ORIGINAL_STEP_REVISION_ID, pendingReaderFocusDelta, piContextMessages, piSideThreadContextMessages, resolveGuideRunForAnchor, ROOT_SIDE_THREAD_KEY, sessionConfig, sessionSummary, sideThreadBranchLeafId, sideThreadContextEntries, sideThreadSnapshots, stepRevisionContextEntries, stepRevisionSnapshots, visibleMessageEntries, visibleMessages } from "./pi-session";
+import { activeBranch, applyActiveStepRevisions, branchLeafId, branchNavigation, contextBranch, convertPiContextToLlm, decodeGuide, decodePiSession, decodeStepRevision, GUIDE_BOOK_MEMORY, GUIDE_MEMORY, guidedTurnRecords, guidedTurns, guideMemorySnapshot, guideRecapChapters, guideSpineRuns, isGuideMemoryEntry, isOffSpineEntry, isSideThreadEntry, isStepRevisionEntry, ORIGINAL_STEP_REVISION_ID, pendingReaderFocusDelta, piContextMessages, piSideThreadContextMessages, resolveGuideRunForAnchor, ROOT_SIDE_THREAD_KEY, sessionConfig, sessionSummary, sideThreadBranchLeafId, sideThreadContextEntries, sideThreadSnapshots, stepRevisionContextEntries, stepRevisionSnapshots, visibleMessageEntries, visibleMessages } from "./pi-session";
 import type { PiSessionEntry } from "./pi-session";
 
 const timestamp = "2026-08-14T00:00:00Z";
@@ -1258,6 +1258,109 @@ describe("chapter side-threads in Pi sessions", () => {
     // Chapter 2 side-thread inherits the exact same frozen prefix (mem1 + focus1) for Prompt Cache sharing.
     const sideCtx = sideThreadContextEntries(session, "u2", "a2_2");
     expect(sideCtx.find((e) => e.customType === GUIDE_BOOK_MEMORY)?.id).toBe(frozenEntry?.id);
+  });
+
+  it("keeps guidedTurnRecords anchored on spine after stepRevision, recovers revision-anchored bundles, and suppresses upgraded legacy ranges", () => {
+    const toolTurn = (
+      userId: string,
+      parentId: string | null,
+      callId: string,
+      resultId: string,
+      answerId: string,
+      toolCallId: string,
+      chapterIndex: number,
+      title: string,
+      answerText: string,
+    ): PiSessionEntry[] => [
+      entry(userId, parentId, "user", `Guide ${title}`),
+      {
+        type: "message",
+        id: callId,
+        parentId: userId,
+        timestamp,
+        message: { role: "assistant", content: [{ type: "toolCall", id: toolCallId, name: "guide_step", arguments: {} }], timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: resultId,
+        parentId: callId,
+        timestamp,
+        guide: { from: { chapterIndex, chapterTitle: title, block: 0 }, to: { chapterIndex, chapterTitle: title, block: 4 } },
+        message: { role: "toolResult", toolCallId, toolName: "guide_step", content: [{ type: "text", text: `source ${title}` }], isError: false, timestamp: 1 },
+      },
+      entry(answerId, resultId, "assistant", answerText),
+    ];
+
+    const revEntry: PiSessionEntry = {
+      type: "message",
+      id: "rev_a1",
+      parentId: "a1_1",
+      timestamp,
+      stepRevision: { targetAnchorId: "a1_1", revisionId: "rev-1", pace: "deep" },
+      message: { role: "assistant", content: [{ type: "text", text: "Ch1 revised deep text" }] },
+    };
+    const legacyRangeRecap: PiSessionEntry = {
+      type: "custom_message",
+      id: "legacy_r",
+      parentId: "a2_2",
+      timestamp,
+      customType: "guideRecap",
+      content: "Legacy 0..1",
+      display: true,
+      details: { chapterIndex: 0, chapterTitle: "Chapter 1", throughChapterIndex: 1, throughChapterTitle: "Chapter 2", text: "Legacy combined text" },
+    };
+    const revAnchoredBundle: PiSessionEntry = {
+      type: "guide_memory",
+      id: "mem_rev",
+      parentId: "rev_a1",
+      timestamp,
+      guideMemory: { kind: "chapter_bundle", anchorId: "rev_a1", runAnchorId: "u1", chapterIndex: 0, chapterTitle: "Chapter 1" },
+      digest: { thesis: "Upgraded Ch1", milestone: "Ch1", points: ["P1"], anchors: [], quotes: [] },
+    };
+    const ch2Bundle: PiSessionEntry = {
+      type: "guide_memory",
+      id: "mem_ch2",
+      parentId: "a2_2",
+      timestamp,
+      guideMemory: { kind: "chapter_bundle", anchorId: "a2_2", runAnchorId: "u2", chapterIndex: 1, chapterTitle: "Chapter 2" },
+      digest: { thesis: "Upgraded Ch2", milestone: "Ch2", points: ["P2"], anchors: [], quotes: [] },
+    };
+    const ledgerOnlyBundle: PiSessionEntry = {
+      type: "guide_memory",
+      id: "mem_ledger_only",
+      parentId: "a3_2",
+      timestamp,
+      guideMemory: { kind: "chapter_bundle", anchorId: "a3_2", runAnchorId: "u3", chapterIndex: 2, chapterTitle: "Chapter 3" },
+      ledger: { arcSummary: "Full book arc", milestones: [], entities: [], openThreads: [], inferredFocus: [] },
+    };
+
+    const entries: PiSessionEntry[] = [
+      ...toolTurn("u1", null, "a1_1", "tr1", "a1_2", "c1", 0, "Chapter 1", "Ch1 original"),
+      ...toolTurn("u2", "a1_2", "a2_1", "tr2", "a2_2", "c2", 1, "Chapter 2", "Ch2 original"),
+      legacyRangeRecap,
+      ...toolTurn("u3", "legacy_r", "a3_1", "tr3", "a3_2", "c3", 2, "Chapter 3", "Ch3 original"),
+      revEntry,
+      revAnchoredBundle,
+      ch2Bundle,
+      ledgerOnlyBundle,
+    ];
+    const session = makeSession(entries, "a3_2");
+    session.header.kind = "guided";
+
+    // guidedTurnRecords uses revised text while keeping entryId on the spine (a1_2, NOT rev_a1).
+    const records = guidedTurnRecords(session);
+    expect(records[0].text).toBe("Ch1 revised deep text");
+    expect(records[0].entryId).toBe("a1_2");
+
+    // Revision-anchored bundle is recovered, legacy 0..1 recap is suppressed since 0 & 1 are both upgraded,
+    // and ledger-only entry updates ledger without marking Ch3 as recapped.
+    const snap = guideMemorySnapshot(session);
+    expect(snap.digests["u1"]?.digest.thesis).toBe("Upgraded Ch1");
+    expect(snap.digests["u2"]?.digest.thesis).toBe("Upgraded Ch2");
+    expect(Object.values(snap.digests).some((d) => d.digest.legacy)).toBe(false);
+    expect(snap.ledger?.entryId).toBe("mem_ledger_only");
+    expect(guideRecapChapters(session).map((c) => c.chapterIndex).sort()).toEqual([0, 0, 1]);
+    expect(guideRecapChapters(session).some((c) => c.chapterIndex === 2)).toBe(false);
   });
 
   it("preserves stopReason 'length' in visibleMessages for truncated answers", () => {

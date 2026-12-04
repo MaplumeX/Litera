@@ -173,6 +173,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       updateReaderFocus,
       regenerateChapterMemory,
       refreshBookLedger,
+      finishedChapters: guideFinishedChapters,
       nextStep: nextGuideStep,
       stepAfterChapter: guideStepAfterChapter,
       stepAtHref: guideStepAtHref,
@@ -218,6 +219,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
     const [viewingArchivedId, setViewingArchivedId] = useState<string | null>(null);
     const [computedStep, setComputedStep] = useState<GuideStep | null | undefined>(undefined);
     const [pickedStep, setPickedStep] = useState<GuideStep | null | undefined>(undefined);
+    const [finishedChapterSet, setFinishedChapterSet] = useState<ReadonlySet<number>>(() => new Set());
     const [rangePickerOpen, setRangePickerOpen] = useState(false);
     const [memoryPanelOpen, setMemoryPanelOpen] = useState(false);
     const [railWidth, setRailWidth] = useState(loadSessionRailWidth);
@@ -600,6 +602,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
     useEffect(() => {
       if (!isGuided || !bookReady || isViewingArchived) {
         setComputedStep(undefined);
+        setFinishedChapterSet(new Set());
         return;
       }
       if (isStreaming) return;
@@ -611,12 +614,20 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
         .catch((err) => {
           if (!cancelled) setInvokeError(String(err));
         });
+      if (typeof guideFinishedChapters === "function") {
+        guideFinishedChapters()
+          .then((chapters) => {
+            if (!cancelled) setFinishedChapterSet(new Set(chapters));
+          })
+          .catch(() => {});
+      }
       return () => {
         cancelled = true;
       };
     }, [
       bookReady,
       currentChapterHref,
+      guideFinishedChapters,
       isGuided,
       isStreaming,
       isViewingArchived,
@@ -1525,6 +1536,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                     key={activeRun.id}
                     run={activeRun}
                     isLatestRun={isLatestRun}
+                    chapterCompleted={finishedChapterSet.has(activeRun.chapterIndex)}
                     subsequentRunsCount={Math.max(0, document.runs.length - 1 - activeRunIndex)}
                     markersByAfterStep={markersByAfterStep}
                     incompleteStepsByAfterStep={incompleteStepsByAfterStep}
@@ -1552,11 +1564,13 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                     onRollbackChapter={(run) => void handleRollbackChapter(run)}
                     onRegenerateChapterMemory={
                       regenerateChapterMemory
-                        ? (chapterIndex, runAnchorId) => {
+                        ? (chapterIndex, runAnchorId, throughChapterIndex) => {
                             setInvokeError(null);
-                            void regenerateChapterMemory(chapterIndex, runAnchorId).catch((err) =>
-                              setInvokeError(String(err)),
-                            );
+                            void regenerateChapterMemory(
+                              chapterIndex,
+                              runAnchorId,
+                              throughChapterIndex,
+                            ).catch((err) => setInvokeError(String(err)));
                           }
                         : undefined
                     }
@@ -1709,6 +1723,11 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                 contextStats={guideContextStats ? guideContextStats() : null}
                 bookReady={bookReady}
                 isStreaming={isStreaming}
+                hasCompletedChapters={
+                  finishedChapterSet.size > 0 ||
+                  Boolean(document.memory?.ledger) ||
+                  Object.keys(document.memory?.digests ?? {}).length > 0
+                }
                 readOnly={isViewingArchived}
                 mobile={mobile}
                 onJumpToChapter={(chapterIndex) => {

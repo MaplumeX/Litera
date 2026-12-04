@@ -94,6 +94,77 @@ describe("GuideChapterDigestCard", () => {
     fireEvent.click(screen.getByRole("button", { name: /重试|Retry/i }));
     expect(onRegenerate).toHaveBeenCalledWith(1, "run-2");
   });
+
+  it("renders a manual generate trigger for completed chapters missing a digest", () => {
+    const onRegenerate = vi.fn();
+    const { rerender } = render(
+      <TooltipProvider>
+        <GuideChapterDigestCard
+          chapterIndex={2}
+          runAnchorId="run-3"
+          record={null}
+          chapterCompleted={false}
+          bookReady
+          isStreaming={false}
+          onRegenerate={onRegenerate}
+        />
+      </TooltipProvider>,
+    );
+    expect(screen.queryByTestId("guide-digest-generate")).toBeNull();
+
+    rerender(
+      <TooltipProvider>
+        <GuideChapterDigestCard
+          chapterIndex={2}
+          runAnchorId="run-3"
+          record={null}
+          chapterCompleted
+          bookReady
+          isStreaming={false}
+          onRegenerate={onRegenerate}
+        />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByTestId("guide-digest-generate"));
+    expect(onRegenerate).toHaveBeenCalledWith(2, "run-3");
+  });
+
+  it("preserves multi-chapter range when upgrading a legacy recap", () => {
+    const onRegenerate = vi.fn();
+    render(
+      <TooltipProvider>
+        <GuideChapterDigestCard
+          chapterIndex={0}
+          runAnchorId="run-1"
+          record={{
+            entryId: "legacy-1",
+            timestamp: "2026-08-14T00:00:00Z",
+            anchorId: "legacy-1",
+            runAnchorId: null,
+            chapterIndex: 0,
+            chapterTitle: "Chapter 1",
+            throughChapterIndex: 1,
+            throughChapterTitle: "Chapter 2",
+            digest: {
+              thesis: "Legacy summary",
+              milestone: "Legacy summary",
+              points: [],
+              anchors: [],
+              quotes: [],
+              rawFallback: "Legacy combined recap.",
+              legacy: true,
+            },
+          }}
+          bookReady
+          isStreaming={false}
+          onRegenerate={onRegenerate}
+        />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+    fireEvent.click(screen.getByTestId("guide-digest-regenerate"));
+    expect(onRegenerate).toHaveBeenCalledWith(0, "run-1", 1);
+  });
 });
 
 describe("GuideMemoryPanel", () => {
@@ -146,5 +217,26 @@ describe("GuideMemoryPanel", () => {
     // Refresh ledger action fires cleanly.
     fireEvent.click(screen.getByTestId("guide-memory-refresh"));
     expect(onRefreshLedger).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables refresh when no chapter is completed and surfaces ledger errors", () => {
+    const onRefreshLedger = vi.fn();
+    render(
+      <TooltipProvider>
+        <GuideMemoryPanel
+          open
+          onOpenChange={vi.fn()}
+          memory={{ ...sampleMemory, ledger: null, ledgerError: "账本生成超时，请点击重试" }}
+          bookReady
+          isStreaming={false}
+          hasCompletedChapters={false}
+          onRefreshLedger={onRefreshLedger}
+        />
+      </TooltipProvider>,
+    );
+
+    const refreshBtn = screen.getByTestId("guide-memory-refresh") as HTMLButtonElement;
+    expect(refreshBtn.disabled).toBe(true);
+    expect(screen.getByTestId("guide-memory-ledger-error").textContent).toContain("账本生成超时");
   });
 });

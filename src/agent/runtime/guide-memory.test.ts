@@ -4,6 +4,7 @@ import {
   formatSideQaForMemory,
   isTrivialChapterForMemory,
   mergeLedgerMilestones,
+  parseBookLedgerOnlyOutput,
   parseChapterMemoryOutput,
   prepareRetellingForMemory,
 } from "./guide-memory";
@@ -154,5 +155,92 @@ describe("guide-memory", () => {
     ]);
     expect(text).toContain("Q: Why did the author reject utilitarianism?");
     expect(text).toContain("A (excerpt): Because it ignores individual rights.");
+  });
+
+  it("recovers structured fields even when the closing </chapter_digest> tag is omitted", () => {
+    const unclosed = `<chapter_digest>
+<thesis>Chapter 3 reframes state capacity as a prerequisite for markets.</thesis>
+<milestone>Links state capacity to market stability.</milestone>
+<points>
+- Weak states cannot enforce property rights.
+- Strong inclusive institutions balance accountability and capacity.
+</points>
+<anchors>
+- **State capacity**: Ability to enforce law and deliver public goods.`;
+    const parsed = parseChapterMemoryOutput(unclosed, {
+      chapterIndex: 2,
+      chapterTitle: "State Capacity",
+      digestOnly: true,
+    });
+    expect(parsed.digest.rawFallback).toBeUndefined();
+    expect(parsed.digest.thesis).toContain("state capacity");
+    expect(parsed.digest.points).toHaveLength(2);
+    expect(parsed.digest.anchors).toEqual([
+      { term: "State capacity", note: "Ability to enforce law and deliver public goods." },
+    ]);
+  });
+
+  it("parses ledger-only whole-book synthesis while combining deterministic and filled milestones", () => {
+    const raw = `<book_ledger>
+<arc_summary>Chapters 1 through 3 trace how institutions emerge, consolidate, and diverge.</arc_summary>
+<entities>
+- **Inclusive rules** (Ch.1→Ch.3): Broadly distributed political and economic incentives.
+</entities>
+<open_threads>
+- [Ch.3] Why did Venice reverse course?
+</open_threads>
+<inferred_focus>
+- Institutional persistence
+- Pinned focus topic
+</inferred_focus>
+<missing_milestones>
+- [Ch.2] Legacy chapter two contrasts colonial trajectories.
+</missing_milestones>
+</book_ledger>`;
+
+    const ledger = parseBookLedgerOnlyOutput(raw, {
+      chapters: [
+        {
+          chapterIndex: 0,
+          chapterTitle: "Ch 1",
+          runAnchorId: "r1",
+          digest: {
+            thesis: "Thesis 1",
+            milestone: "Deterministic Ch 1 milestone.",
+            points: ["P1"],
+            anchors: [],
+            quotes: [],
+          },
+        },
+        {
+          chapterIndex: 1,
+          chapterTitle: "Ch 2",
+          runAnchorId: "r2",
+          legacyRecapText: "Legacy recap of Ch 2.",
+        },
+        {
+          chapterIndex: 2,
+          chapterTitle: "Ch 3",
+          runAnchorId: "r3",
+          digest: {
+            thesis: "Thesis 3",
+            milestone: "Deterministic Ch 3 milestone.",
+            points: ["P3"],
+            anchors: [],
+            quotes: [],
+          },
+        },
+      ],
+      pinnedFocus: [{ id: "f1", text: "Pinned focus topic", createdAt: "2026-01-01T00:00:00Z" }],
+      dismissedInferred: [],
+    });
+
+    expect(ledger.arcSummary).toContain("Chapters 1 through 3");
+    expect(ledger.milestones).toEqual([
+      { chapterIndex: 0, chapterTitle: "Ch 1", runAnchorId: "r1", summary: "Deterministic Ch 1 milestone." },
+      { chapterIndex: 1, chapterTitle: "Ch 2", runAnchorId: "r2", summary: "Legacy chapter two contrasts colonial trajectories." },
+      { chapterIndex: 2, chapterTitle: "Ch 3", runAnchorId: "r3", summary: "Deterministic Ch 3 milestone." },
+    ]);
+    expect(ledger.inferredFocus).toEqual(["Institutional persistence"]);
   });
 });

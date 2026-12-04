@@ -7,12 +7,12 @@ import { BookWorkerClient, chapterAside, chapterForHref, formatBookSnapshot, gui
 import { contextBudget, estimateBranchTokens, generateSummary, guideContextTokens, guideWindowTarget, prepareCompaction, prepareGuideWindowAdvance, preparePrune } from "@/agent/compaction/compaction";
 import { acquireScopedGlobalFetch, createGuardedNativeFetch, type NativeFetchOptions } from "@/agent/transport/native-fetch";
 import { validateMindmapParams } from "@/agent/runtime/mindmap";
-import { GUIDE_INLINE_MAX_PARTS, collectStepImages, dueRecap, findableGuideBlock, guideBlockPage, guideCursor, guideReadingState, guideRequestContext, guidedPrompt, guidedRevisionPrompt, guideOutlinePlan, guidePageMarkPlan, guideRevisionUserMessage, guideSpanTo, guideStepContext, guideTocProgress, isNonAdjacentChapterJump, locateGuideStep, nearbySectionBreaks, nextGuideSpan, recappedChapters, recordGuideSpan, requestedGuideSpan, searchGuideHistoryRecords, skipChapterSpan, spanReadRanges, stepChapters, type GuideChapterProgress, type GuideOutline, type GuidePoint, type GuideSpan, type GuideStepRequest, type RecapChapters } from "@/agent/runtime/guide";
-import { generateChapterMemoryBundle, isTrivialChapterForMemory, type ChapterSideQa } from "@/agent/runtime/guide-memory";
+import { GUIDE_INLINE_MAX_PARTS, collectStepImages, dueRecap, findableGuideBlock, guideBlockPage, guideChapterEntry, guideCursor, guideReadingState, guideRequestContext, guidedPrompt, guidedRevisionPrompt, guideOutlinePlan, guidePageMarkPlan, guideRevisionUserMessage, guideSpanTo, guideStepContext, guideTocProgress, isNonAdjacentChapterJump, locateGuideStep, nearbySectionBreaks, nextGuideSpan, recappedChapters, recordGuideSpan, requestedGuideSpan, searchGuideHistoryRecords, skipChapterSpan, spanReadRanges, stepChapters, type GuideChapterProgress, type GuideOutline, type GuidePoint, type GuideSpan, type GuideStepRequest, type RecapChapters } from "@/agent/runtime/guide";
+import { generateBookLedgerOnly, generateChapterMemoryBundle, isTrivialChapterForMemory, type BookLedgerChapterSource, type ChapterSideQa } from "@/agent/runtime/guide-memory";
 import { formatReaderFocusDelta } from "@/agent/runtime/guide-memory-format";
 import { resolveRuntimeModel } from "@/agent/runtime/model-resolution";
 import { classifyPromptError } from "@/agent/runtime/prompt-error";
-import { activeBranch, branchLeafId, canonicalGuidedSession, decodeGuide, entriesToPiContextMessages, GUIDE_MEMORY, GUIDE_WINDOW_CUT, guidedTurnRecords, guidedTurns, guideMemorySnapshot, guideRecapChapters, guideSpineRuns, isGuideRecapEntry, isGuideWindowCutEntry, isSideThreadEntry, latestChapterBundleForEntries, latestReaderFocusEntry, ORIGINAL_STEP_REVISION_ID, pendingReaderFocusDelta, branchNavigation, contextBranch, convertPiContextToLlm, newEntry, piContextMessages, resolveGuideRunForAnchor, sessionConfig, sessionNavigation, sideThreadActiveLeaf, sideThreadAnchorFromKey, sideThreadBranchLeafId, sideThreadContextEntries, sideThreadKeyFor, sideThreadNavigation, sideThreadSnapshots, stepRevisionContextEntries, stepRevisionSnapshots, visibleMessageEntries, visibleMessages, visibleSideThreadEntries, visibleSideThreadMessages, type DecodedPiSession, type PiSessionEntry, type SessionConfig } from "@/agent/sessions/pi-session";
+import { activeBranch, branchLeafId, canonicalGuidedSession, decodeGuide, entriesToPiContextMessages, GUIDE_MEMORY, GUIDE_WINDOW_CUT, guidedTurnRecords, guidedTurns, guideMemorySnapshot, guideRecapChapters, guideRecaps, guideSpineRuns, isGuideRecapEntry, isGuideWindowCutEntry, isSideThreadEntry, latestChapterBundleForEntries, latestReaderFocusEntry, ORIGINAL_STEP_REVISION_ID, pendingReaderFocusDelta, branchNavigation, contextBranch, convertPiContextToLlm, newEntry, piContextMessages, resolveGuideRunForAnchor, sessionConfig, sessionNavigation, sideThreadActiveLeaf, sideThreadAnchorFromKey, sideThreadBranchLeafId, sideThreadContextEntries, sideThreadKeyFor, sideThreadNavigation, sideThreadSnapshots, stepRevisionContextEntries, stepRevisionSnapshots, visibleMessageEntries, visibleMessages, visibleSideThreadEntries, visibleSideThreadMessages, type DecodedPiSession, type PiSessionEntry, type SessionConfig } from "@/agent/sessions/pi-session";
 import { restoreImageRefs, withImageRefs } from "@/agent/sessions/image-refs";
 import { tauriSessionPort, type SessionPort } from "@/agent/sessions/session-port";
 import { invokeErrorMessage } from "@/lib/app-error";
@@ -201,6 +201,9 @@ export class LiteraAgentRuntime {
   private titleAbort:AbortController|null=null;
   private memoryGeneratingChapters=new Set<number>();
   private memoryFailedChapters=new Map<number,string>();
+  private memoryLedgerGenerating=false;
+  private memoryLedgerError:string|null=null;
+  private memoryDuePending=false;
   private sessionSideThreads(session:DecodedPiSession):Record<string,SideThreadSnapshot>{
     return sideThreadSnapshots(session,this.session?.header.id===session.header.id?this.sideThreadLeaves:undefined);
   }
@@ -210,14 +213,14 @@ export class LiteraAgentRuntime {
   private sessionGuideMemory(session:DecodedPiSession):GuideMemorySnapshot|undefined{
     if(session.header.kind!=="guided")return undefined;
     const isCurrent=this.session?.header.id===session.header.id;
-    return guideMemorySnapshot(session,isCurrent?{generatingChapters:[...this.memoryGeneratingChapters],failedChapters:Object.fromEntries(this.memoryFailedChapters)}:undefined);
+    return guideMemorySnapshot(session,isCurrent?{generatingChapters:[...this.memoryGeneratingChapters],failedChapters:Object.fromEntries(this.memoryFailedChapters),ledgerGenerating:this.memoryLedgerGenerating,ledgerError:this.memoryLedgerError??undefined}:undefined);
   }
   private sessionOffSpine(session:DecodedPiSession){
     const guideMemory=this.sessionGuideMemory(session);
     return {sideThreads:this.sessionSideThreads(session),stepRevisions:this.sessionStepRevisions(session),...(guideMemory?{guideMemory}:{})};
   }
-  private clearMemoryStatus(){this.memoryGeneratingChapters.clear();this.memoryFailedChapters.clear();}
-  private cancelMemoryTask(){this.memoryTask?.abort.abort();this.memoryTask=null;this.memoryGeneratingChapters.clear();}
+  private clearMemoryStatus(){this.memoryGeneratingChapters.clear();this.memoryFailedChapters.clear();this.memoryLedgerGenerating=false;this.memoryLedgerError=null;this.memoryDuePending=false;}
+  private cancelMemoryTask(){this.memoryTask?.abort.abort();this.memoryTask=null;this.memoryGeneratingChapters.clear();this.memoryLedgerGenerating=false;this.memoryDuePending=false;}
   private cancelTitleTask(){this.titleAbort?.abort();this.titleAbort=null;}
   private pinnedCutMemoryFields(session:DecodedPiSession,firstKeptEntryId:string|null):{memoryEntryId?:string;focusEntryId?:string}{
     const path=activeBranch(session);
@@ -607,8 +610,8 @@ export class LiteraAgentRuntime {
     const guideMemory=this.sessionGuideMemory(session);
     if(guideMemory)this.emit({type:"guide_memory_updated",bookId,sessionId:session.header.id,guideMemory});
   }
-  /** Regenerate a single chapter's digest (and update the rolling Book memory ledger when it is the latest chapter). */
-  async regenerateChapterMemory(chapterIndex:number,runAnchorId?:string|null):Promise<void>{
+  /** Regenerate (or generate/upgrade) a single chapter's digest, updating the rolling ledger when it is the latest chapter. */
+  async regenerateChapterMemory(chapterIndex:number,runAnchorId?:string|null,throughChapterIndex?:number):Promise<void>{
     if(!this.bookId)throw new Error("No book is open");
     const bookId=this.bookId;const session=this.session;
     if(session?.header.kind!=="guided")throw new Error("Not a Guided session");
@@ -616,9 +619,9 @@ export class LiteraAgentRuntime {
     if(this.bookId!==bookId||this.session!==session)return;
     const agent=await this.ensureAgent(config,session,bookId,sessionConfig(session));
     if(this.bookId!==bookId||this.session!==session)return;
-    await this.runMemoryTaskForTarget(agent,session,bookId,{mode:"chapter",chapterIndex,runAnchorId});
+    await this.runMemoryTaskForTarget(agent,session,bookId,{mode:"chapter",chapterIndex,runAnchorId,throughChapterIndex});
   }
-  /** Rebuild / refresh the rolling Book memory ledger from the latest finished chapter. */
+  /** Rebuild the whole-book rolling memory ledger across all finished chapters without overwriting chapter digests. */
   async refreshBookLedger():Promise<void>{
     if(!this.bookId)throw new Error("No book is open");
     const bookId=this.bookId;const session=this.session;
@@ -629,11 +632,35 @@ export class LiteraAgentRuntime {
     if(this.bookId!==bookId||this.session!==session)return;
     await this.runMemoryTaskForTarget(agent,session,bookId,{mode:"latest_ledger"});
   }
+  /** Chapter indices on the active Guided spine whose blocks are 100% covered. */
+  async guideFinishedChapters():Promise<number[]>{
+    if(!this.bookId)return[];
+    const bookId=this.bookId;const session=this.session;
+    if(session?.header.kind!=="guided")return[];
+    const turns=guidedTurnRecords(session,this.activePreferredRevisions(session));
+    if(!turns.length)return[];
+    const toc=await this.bookCall(bookId,()=>this.book.toc());
+    if(this.bookId!==bookId||this.session!==session)return[];
+    const spans=await this.locateSteps(bookId,toc,turns.map((turn)=>turn.step));
+    if(this.bookId!==bookId||this.session!==session)return[];
+    const finished:number[]=[];
+    const seen=new Set<number>();
+    let next=dueRecap(toc,spans,seen);
+    while(next){
+      for(const ch of next){seen.add(ch);finished.push(ch);}
+      next=dueRecap(toc,spans,seen);
+    }
+    return finished;
+  }
   async renameSession(sessionId:string,title:string,requestId?:string){if(!this.bookId)return;const bookId=this.bookId;const clean=title.trim();if(!clean||clean.length>128)throw new Error("Invalid session title");const session=this.session?.header.id===sessionId?this.session:await this.sessions.load(bookId,sessionId);if(this.bookId!==bookId)return;const entry=newEntry("session_info",session.leafId,{name:clean});const leaf=await this.sessions.append(bookId,sessionId,session.leafId,[entry]);if(this.bookId!==bookId)return;session.entries.push(entry);session.leafId=leaf;this.emit({type:"session_renamed",bookId,sessionId,title:clean,requestId});}
   async updateSessionConfig(sessionId:string,systemPrompt:string,requestId?:string){if(!this.bookId)throw new Error("No book is open");this.cancelMaintenance();const bookId=this.bookId;if(systemPrompt.length>16*1024)throw new Error("Invalid system prompt");const session=this.session?.header.id===sessionId?this.session:await this.sessions.load(bookId,sessionId);if(this.bookId!==bookId)return;const entry=newEntry("session_config",session.leafId,{systemPrompt});const leaf=await this.sessions.append(bookId,sessionId,session.leafId,[entry]);if(this.bookId!==bookId)return;session.entries.push(entry);session.leafId=leaf;this.agent=null;this.emit({type:"session_config_updated",bookId,sessionId,systemPrompt,requestId});}
   abort(_requestId?:string){this.cancelMaintenance();this.cancelMemoryTask();this.cancelTitleTask();this.promptAbort?.abort();this.promptAgent?.abort();this.agent?.abort();}
   /** Resolves once background context maintenance and off-spine Guide memory generation have finished. */
-  async settled(){await Promise.all([this.maintenance?.done,this.memoryTask?.done]);}
+  async settled(){
+    while(this.maintenance||this.memoryTask){
+      await Promise.all([this.maintenance?.done,this.memoryTask?.done]);
+    }
+  }
   private cancelMaintenance(){this.maintenance?.abort.abort();}
   /**
    * Wait briefly for post-turn background maintenance to land so the next prompt
@@ -1507,167 +1534,386 @@ export class LiteraAgentRuntime {
     agent:Agent,
     session:DecodedPiSession,
     bookId:string,
-    target:{mode:"due"}|{mode:"chapter";chapterIndex:number;runAnchorId?:string|null}|{mode:"latest_ledger"},
+    target:{mode:"due"}|{mode:"chapter";chapterIndex:number;runAnchorId?:string|null;throughChapterIndex?:number}|{mode:"latest_ledger"},
   ):Promise<void>{
-    // For automatic "due" catch-up, skip starting a duplicate task while one is already running.
-    if(target.mode==="due"&&this.memoryTask)return this.memoryTask.done;
+    // For automatic "due" catch-up while a task is already running, queue a follow-up check so finished chapters are never dropped.
+    if(target.mode==="due"&&this.memoryTask){
+      this.memoryDuePending=true;
+      return this.memoryTask.done;
+    }
     if(target.mode!=="due")this.cancelMemoryTask();
     const abort=new AbortController();
-    const timeoutTimer=this.memoryTaskTimeoutMs>0?setTimeout(()=>abort.abort(),this.memoryTaskTimeoutMs):undefined;
+    let timeoutTimer:ReturnType<typeof setTimeout>|undefined;
+    let timedOut=false;
+    const resetTimeout=()=>{
+      if(timeoutTimer!==undefined)clearTimeout(timeoutTimer);
+      timedOut=false;
+      timeoutTimer=this.memoryTaskTimeoutMs>0
+        ? setTimeout(()=>{timedOut=true;abort.abort();},this.memoryTaskTimeoutMs)
+        : undefined;
+    };
+    resetTimeout();
+
+    const allFinishedGroups=(toc:readonly BookTocEntry[],spans:readonly (GuideSpan|null)[]):number[][]=>{
+      const groups:number[][]=[];
+      const seen=new Set<number>();
+      let next=dueRecap(toc,spans,seen);
+      while(next){
+        groups.push(next);
+        for(const ch of next)seen.add(ch);
+        next=dueRecap(toc,spans,seen);
+      }
+      return groups;
+    };
+
     const run=async()=>{
       const live=()=>!abort.signal.aborted&&this.bookId===bookId&&this.session===session;
-      const markedChapters:number[]=[];
       const emitMemory=()=>{
-        if(!live())return;
+        if(this.bookId!==bookId||this.session!==session)return;
         const guideMemory=this.sessionGuideMemory(session);
         if(guideMemory)this.emit({type:"guide_memory_updated",bookId,sessionId:session.header.id,guideMemory});
       };
-      try{
-        const toc=await this.bookCall(bookId,()=>this.book.toc());
-        const turns=guidedTurnRecords(session,this.activePreferredRevisions(session));
-        if(!turns.length||!live())return;
-        const spans=await this.locateSteps(bookId,toc,turns.map((turn)=>turn.step));
-        const spineRuns=guideSpineRuns(session);
 
-        let due:number[]|null=null;
-        let isLatestChapter=true;
-        if(target.mode==="due"){
-          const recapped=recappedChapters(toc,guideRecapChapters(session));
-          due=dueRecap(toc,spans,recapped);
-        }else if(target.mode==="latest_ledger"){
-          const allFinished=dueRecap(toc,spans,new Set<number>());
-          if(!allFinished){return;}
-          // Find the latest finished chapter group on the spine.
-          const finishedSet=new Set<number>();
-          let lastGroup:number[]|null=null;
-          let nextGroup=dueRecap(toc,spans,finishedSet);
-          while(nextGroup){
-            lastGroup=nextGroup;
-            for(const ch of nextGroup)finishedSet.add(ch);
-            nextGroup=dueRecap(toc,spans,finishedSet);
+      const generateForGroup=async(
+        toc:readonly BookTocEntry[],
+        turns:ReturnType<typeof guidedTurnRecords>,
+        spans:readonly (GuideSpan|null)[],
+        spineRuns:ReturnType<typeof guideSpineRuns>,
+        due:number[],
+        options:{
+          mode:"due"|"chapter";
+          isLatestChapter:boolean;
+          preferredRunAnchorId?:string|null;
+          extraMarkChapters?:readonly number[];
+        },
+      ):Promise<boolean>=>{
+        const markedChapters:number[]=[];
+        try{
+          const matchingIndices=turns
+            .map((_turn,index)=>index)
+            .filter((index)=>stepChapters(toc,spans[index]).some((chapter)=>due.includes(chapter)));
+          const fallbackRun=options.preferredRunAnchorId
+            ? spineRuns.find((r)=>r.anchorEntryId===options.preferredRunAnchorId)
+            : undefined;
+          const resolvedIndices=matchingIndices.length>0
+            ? matchingIndices
+            : (fallbackRun
+                ? turns.map((_turn,index)=>index).filter((index)=>fallbackRun.memberEntryIds.has(turns[index].entryId))
+                : []);
+          if(!resolvedIndices.length||!live()){
+            if(options.mode==="chapter"&&live()){
+              const markSet=new Set<number>([...due,...(options.extraMarkChapters??[])]);
+              for(const ch of markSet)this.memoryFailedChapters.set(ch,"未找到该章节的带读记录，无法生成复盘");
+              emitMemory();
+            }
+            return false;
           }
-          due=lastGroup;
-          isLatestChapter=true;
-        }else{
-          due=[target.chapterIndex];
-          // Determine whether target chapter is the latest finished chapter (so we also refresh the ledger).
-          const finishedSet=new Set<number>();
-          let lastGroup:number[]|null=null;
-          let nextGroup=dueRecap(toc,spans,finishedSet);
-          while(nextGroup){
-            lastGroup=nextGroup;
-            for(const ch of nextGroup)finishedSet.add(ch);
-            nextGroup=dueRecap(toc,spans,finishedSet);
+          const retelling=resolvedIndices.map((index)=>turns[index].text.trim()).filter(Boolean);
+          if(!retelling.length||!live()){
+            if(options.mode==="chapter"&&live()){
+              const markSet=new Set<number>([...due,...(options.extraMarkChapters??[])]);
+              for(const ch of markSet)this.memoryFailedChapters.set(ch,"该章节暂无可用于整理的带读正文");
+              emitMemory();
+            }
+            return false;
           }
-          if(lastGroup&&lastGroup.includes(target.chapterIndex)){
-            due=lastGroup;
-            isLatestChapter=true;
-          }else{
-            isLatestChapter=false;
-          }
-        }
-        if(!due||!due.length||!live())return;
+          const finishAnchorId=turns[resolvedIndices[resolvedIndices.length-1]].entryId;
+          const titleOf=(index:number)=>toc.find((entry)=>entry.index===index)?.label.trim()||undefined;
+          const first=due[0];const last=due[due.length-1];
+          const chapters:RecapChapters={
+            chapterIndex:first,
+            ...(titleOf(first)?{chapterTitle:titleOf(first)}:{}),
+            ...(last!==first?{throughChapterIndex:last,...(titleOf(last)?{throughChapterTitle:titleOf(last)}:{})}:{}),
+          };
+          const matchedRun=options.mode==="chapter"&&options.preferredRunAnchorId!==undefined
+            ? spineRuns.find((r)=>r.anchorEntryId===options.preferredRunAnchorId)??[...spineRuns].reverse().find((r)=>r.chapterIndex===first)
+            : [...spineRuns].reverse().find((r)=>r.chapterIndex===first);
+          const runAnchorId=matchedRun?.anchorEntryId??null;
 
-        const matchingIndices=turns
-          .map((_turn,index)=>index)
-          .filter((index)=>stepChapters(toc,spans[index]).some((chapter)=>due!.includes(chapter)));
-        if(!matchingIndices.length||!live())return;
-        const retelling=matchingIndices.map((index)=>turns[index].text.trim()).filter(Boolean);
-        if(!retelling.length||!live())return;
-        const finishAnchorId=turns[matchingIndices[matchingIndices.length-1]].entryId;
-        const titleOf=(index:number)=>toc.find((entry)=>entry.index===index)?.label.trim()||undefined;
-        const first=due[0];const last=due[due.length-1];
-        const chapters:RecapChapters={
-          chapterIndex:first,
-          ...(titleOf(first)?{chapterTitle:titleOf(first)}:{}),
-          ...(last!==first?{throughChapterIndex:last,...(titleOf(last)?{throughChapterTitle:titleOf(last)}:{})}:{}),
-        };
-        const matchedRun=target.mode==="chapter"&&target.runAnchorId!==undefined
-          ? spineRuns.find((r)=>r.anchorEntryId===target.runAnchorId)??[...spineRuns].reverse().find((r)=>r.chapterIndex===first)
-          : [...spineRuns].reverse().find((r)=>r.chapterIndex===first);
-        const runAnchorId=matchedRun?.anchorEntryId??null;
+          const chapterChars=due.reduce((sum,ch)=>sum+(toc.find((e)=>e.index===ch)?.chars??0),0);
+          if(options.mode==="due"&&isTrivialChapterForMemory(chapterChars,retelling)){
+            const skipEntry=newEntry(GUIDE_MEMORY,finishAnchorId,{
+              guideMemory:{kind:"chapter_bundle",anchorId:finishAnchorId,runAnchorId,...chapters,skipped:true},
+            });
+            await this.sessions.append(bookId,session.header.id,finishAnchorId,[skipEntry]);
+            if(!live())return false;
+            session.entries.push(skipEntry);
+            emitMemory();
+            return true;
+          }
 
-        const chapterChars=due.reduce((sum,ch)=>sum+(toc.find((e)=>e.index===ch)?.chars??0),0);
-        if(target.mode==="due"&&isTrivialChapterForMemory(chapterChars,retelling)){
-          const skipEntry=newEntry(GUIDE_MEMORY,finishAnchorId,{
-            guideMemory:{kind:"chapter_bundle",anchorId:finishAnchorId,runAnchorId,...chapters,skipped:true},
+          const markSet=new Set<number>([...due,...(options.extraMarkChapters??[])]);
+          for(const ch of markSet){
+            markedChapters.push(ch);
+            this.memoryGeneratingChapters.add(ch);
+            this.memoryFailedChapters.delete(ch);
+          }
+          emitMemory();
+
+          // Previous ledger strictly BEFORE this chapter's finishing turn (avoid feeding stale self-ledger on regenerate).
+          const spine=activeBranch(session);
+          const finishIdx=spine.findIndex((e)=>e.id===finishAnchorId);
+          const beforeFinish=finishIdx>0?spine.slice(0,finishIdx):[];
+          const previousBundle=latestChapterBundleForEntries(session,beforeFinish);
+          const focus=latestReaderFocusEntry(session);
+          const sideQa=this.collectChapterSideQa(session,runAnchorId);
+          const metadata=await this.bookCall(bookId,()=>this.book.metadata());
+          const apiKey=await agent.getApiKey?.(agent.state.model.provider);
+          const digestOnly=options.mode==="chapter"&&!options.isLatestChapter;
+
+          resetTimeout();
+          const generated=await generateChapterMemoryBundle(
+            {
+              bookTitle:metadata.title,
+              bookAuthor:metadata.author,
+              toc:toc.map((entry)=>({index:entry.index,label:entry.label,depth:entry.depth,chars:entry.chars})),
+              ...chapters,
+              retelling,
+              sideQa,
+              previousLedger:previousBundle?.ledger??null,
+              pinnedFocus:focus?.items??[],
+              dismissedInferred:focus?.dismissedInferred??[],
+              runAnchorId,
+              digestOnly,
+            },
+            agent.state.model,
+            apiKey??"",
+            abort.signal,
+            agent.streamFunction,
+          );
+          if(!live())return false;
+          const entry=newEntry(GUIDE_MEMORY,finishAnchorId,{
+            guideMemory:{kind:"chapter_bundle",anchorId:finishAnchorId,runAnchorId,...chapters},
+            digest:generated.digest,
+            ...(generated.ledger?{ledger:generated.ledger}:{}),
+            meta:{
+              modelId:agent.state.model.id,
+              provider:agent.state.model.provider,
+              sourceSideQaCount:sideQa.length,
+            },
           });
-          await this.sessions.append(bookId,session.header.id,finishAnchorId,[skipEntry]);
+          await this.sessions.append(bookId,session.header.id,finishAnchorId,[entry]);
+          if(!live())return false;
+          session.entries.push(entry);
+          for(const ch of markedChapters){
+            this.memoryGeneratingChapters.delete(ch);
+            this.memoryFailedChapters.delete(ch);
+          }
+          emitMemory();
+          return true;
+        }catch(error){
+          for(const ch of markedChapters)this.memoryGeneratingChapters.delete(ch);
+          if(timedOut){
+            console.warn("Guide memory generation timed out",error);
+            for(const ch of markedChapters)this.memoryFailedChapters.set(ch,"生成超时，请点击重试");
+            emitMemory();
+          }else if(!abort.signal.aborted){
+            const message=error instanceof Error?error.message:String(error);
+            console.warn("Guide memory generation failed",error);
+            for(const ch of markedChapters)this.memoryFailedChapters.set(ch,message);
+            emitMemory();
+          }else if(this.memoryTask?.abort===abort){
+            emitMemory();
+          }
+          return false;
+        }
+      };
+
+      if(target.mode==="latest_ledger"){
+        try{
+          const toc=await this.bookCall(bookId,()=>this.book.toc());
+          const turns=guidedTurnRecords(session,this.activePreferredRevisions(session));
+          if(!turns.length||!live())return;
+          const spans=await this.locateSteps(bookId,toc,turns.map((turn)=>turn.step));
           if(!live())return;
-          session.entries.push(skipEntry);
+          const groups=allFinishedGroups(toc,spans);
+          if(!groups.length||!live())return;
+          const spineRuns=guideSpineRuns(session);
+          const memSnap=guideMemorySnapshot(session);
+          const legacyRecapList=guideRecaps(session);
+          const allDigests=Object.values(memSnap.digests);
+          const titleOf=(index:number)=>toc.find((entry)=>entry.index===index)?.label.trim()||undefined;
+
+          const chapterSources:BookLedgerChapterSource[]=[];
+          let latestFinishAnchorId:string|null=null;
+          let latestRunAnchorId:string|null=null;
+          let latestChapters:RecapChapters|null=null;
+
+          for(const group of groups){
+            const first=group[0];
+            const last=group[group.length-1];
+            const chapters:RecapChapters={
+              chapterIndex:first,
+              ...(titleOf(first)?{chapterTitle:titleOf(first)}:{}),
+              ...(last!==first?{throughChapterIndex:last,...(titleOf(last)?{throughChapterTitle:titleOf(last)}:{})}:{}),
+            };
+            const matchedRun=[...spineRuns].reverse().find((r)=>r.chapterIndex===first);
+            const runAnchorId=matchedRun?.anchorEntryId??null;
+            const matchingIndices=turns
+              .map((_turn,index)=>index)
+              .filter((index)=>stepChapters(toc,spans[index]).some((chapter)=>group.includes(chapter)));
+            if(matchingIndices.length>0){
+              latestFinishAnchorId=turns[matchingIndices[matchingIndices.length-1]].entryId;
+              latestRunAnchorId=runAnchorId;
+              latestChapters=chapters;
+            }
+            const retelling=matchingIndices.map((index)=>turns[index].text.trim()).filter(Boolean);
+            const existingRecord=
+              (runAnchorId?memSnap.digests[runAnchorId]:undefined)??
+              allDigests.find((item)=>!item.digest.legacy&&item.chapterIndex<=first&&(item.throughChapterIndex??item.chapterIndex)>=last)??
+              allDigests.find((item)=>!item.digest.legacy&&item.chapterIndex===first)??
+              null;
+            const legacyRecap=legacyRecapList.find((item)=>{
+              const end=item.throughChapterIndex??item.chapterIndex;
+              return first>=item.chapterIndex&&first<=end;
+            });
+            const sideQa=this.collectChapterSideQa(session,runAnchorId);
+            chapterSources.push({
+              ...chapters,
+              runAnchorId,
+              digest:existingRecord?.digest??null,
+              ...(legacyRecap?.text?{legacyRecapText:legacyRecap.text}:{}),
+              ...(retelling.length?{retelling}:{}),
+              ...(sideQa.length?{sideQa}:{}),
+            });
+          }
+
+          if(!latestFinishAnchorId||!latestChapters||!chapterSources.length||!live())return;
+          this.memoryLedgerGenerating=true;
+          this.memoryLedgerError=null;
           emitMemory();
-          return;
-        }
 
-        for(const ch of due){
-          markedChapters.push(ch);
-          this.memoryGeneratingChapters.add(ch);
-          this.memoryFailedChapters.delete(ch);
-        }
-        emitMemory();
-
-        // Previous ledger strictly BEFORE this chapter's finishing turn (avoid feeding stale self-ledger on regenerate).
-        const spine=activeBranch(session);
-        const finishIdx=spine.findIndex((e)=>e.id===finishAnchorId);
-        const beforeFinish=finishIdx>0?spine.slice(0,finishIdx):[];
-        const previousBundle=latestChapterBundleForEntries(session,beforeFinish);
-        const focus=latestReaderFocusEntry(session);
-        const sideQa=this.collectChapterSideQa(session,runAnchorId);
-        const metadata=await this.bookCall(bookId,()=>this.book.metadata());
-        const apiKey=await agent.getApiKey?.(agent.state.model.provider);
-        const digestOnly=target.mode==="chapter"&&!isLatestChapter;
-
-        const generated=await generateChapterMemoryBundle(
-          {
-            bookTitle:metadata.title,
-            bookAuthor:metadata.author,
-            toc:toc.map((entry)=>({index:entry.index,label:entry.label,depth:entry.depth,chars:entry.chars})),
-            ...chapters,
-            retelling,
-            sideQa,
-            previousLedger:previousBundle?.ledger??null,
-            pinnedFocus:focus?.items??[],
-            dismissedInferred:focus?.dismissedInferred??[],
-            runAnchorId,
-            digestOnly,
-          },
-          agent.state.model,
-          apiKey??"",
-          abort.signal,
-          agent.streamFunction,
-        );
-        if(!live())return;
-        const entry=newEntry(GUIDE_MEMORY,finishAnchorId,{
-          guideMemory:{kind:"chapter_bundle",anchorId:finishAnchorId,runAnchorId,...chapters},
-          digest:generated.digest,
-          ...(generated.ledger?{ledger:generated.ledger}:{}),
-          meta:{
-            modelId:agent.state.model.id,
-            provider:agent.state.model.provider,
-            sourceSideQaCount:sideQa.length,
-          },
-        });
-        await this.sessions.append(bookId,session.header.id,finishAnchorId,[entry]);
-        if(!live())return;
-        session.entries.push(entry);
-        for(const ch of markedChapters){
-          this.memoryGeneratingChapters.delete(ch);
-          this.memoryFailedChapters.delete(ch);
-        }
-        emitMemory();
-      }catch(error){
-        for(const ch of markedChapters)this.memoryGeneratingChapters.delete(ch);
-        if(!abort.signal.aborted){
-          const message=error instanceof Error?error.message:String(error);
-          console.warn("Guide memory generation failed",error);
-          for(const ch of markedChapters)this.memoryFailedChapters.set(ch,message);
+          const focus=latestReaderFocusEntry(session);
+          const metadata=await this.bookCall(bookId,()=>this.book.metadata());
+          const apiKey=await agent.getApiKey?.(agent.state.model.provider);
+          resetTimeout();
+          const rebuiltLedger=await generateBookLedgerOnly(
+            {
+              bookTitle:metadata.title,
+              bookAuthor:metadata.author,
+              toc:toc.map((entry)=>({index:entry.index,label:entry.label,depth:entry.depth,chars:entry.chars})),
+              chapters:chapterSources,
+              pinnedFocus:focus?.items??[],
+              dismissedInferred:focus?.dismissedInferred??[],
+            },
+            agent.state.model,
+            apiKey??"",
+            abort.signal,
+            agent.streamFunction,
+          );
+          if(!live())return;
+          const entry=newEntry(GUIDE_MEMORY,latestFinishAnchorId,{
+            guideMemory:{kind:"chapter_bundle",anchorId:latestFinishAnchorId,runAnchorId:latestRunAnchorId,...latestChapters},
+            ledger:rebuiltLedger,
+            meta:{
+              modelId:agent.state.model.id,
+              provider:agent.state.model.provider,
+              mode:"ledger_only",
+              chapterCount:chapterSources.length,
+            },
+          });
+          await this.sessions.append(bookId,session.header.id,latestFinishAnchorId,[entry]);
+          if(!live())return;
+          session.entries.push(entry);
+          this.memoryLedgerGenerating=false;
+          this.memoryLedgerError=null;
           emitMemory();
+        }catch(error){
+          this.memoryLedgerGenerating=false;
+          if(timedOut){
+            console.warn("Book ledger refresh timed out",error);
+            this.memoryLedgerError="账本生成超时，请点击重试";
+            emitMemory();
+          }else if(!abort.signal.aborted){
+            const message=error instanceof Error?error.message:String(error);
+            console.warn("Book ledger refresh failed",error);
+            this.memoryLedgerError=message;
+            emitMemory();
+          }else if(this.memoryTask?.abort===abort){
+            emitMemory();
+          }
         }
+        return;
       }
+
+      if(target.mode==="due"){
+        const MAX_DUE_CATCHUP=12;
+        for(let iter=0;iter<MAX_DUE_CATCHUP&&live();iter+=1){
+          this.memoryDuePending=false;
+          const toc=await this.bookCall(bookId,()=>this.book.toc());
+          const turns=guidedTurnRecords(session,this.activePreferredRevisions(session));
+          if(!turns.length||!live())return;
+          const spans=await this.locateSteps(bookId,toc,turns.map((turn)=>turn.step));
+          if(!live())return;
+          const recapped=recappedChapters(toc,guideRecapChapters(session));
+          const due=dueRecap(toc,spans,recapped);
+          if(!due||!due.length)return;
+          const spineRuns=guideSpineRuns(session);
+          const ok=await generateForGroup(toc,turns,spans,spineRuns,due,{
+            mode:"due",
+            isLatestChapter:true,
+          });
+          if(!ok)return;
+        }
+        return;
+      }
+
+      // target.mode === "chapter" (manual upgrade, regenerate, or generate missing digest)
+      const toc=await this.bookCall(bookId,()=>this.book.toc());
+      const turns=guidedTurnRecords(session,this.activePreferredRevisions(session));
+      if(!turns.length||!live()){
+        if(live()){
+          this.memoryFailedChapters.set(target.chapterIndex,"未找到该章节的带读记录，无法生成复盘");
+          emitMemory();
+        }
+        return;
+      }
+      const spans=await this.locateSteps(bookId,toc,turns.map((turn)=>turn.step));
+      if(!live())return;
+      const spineRuns=guideSpineRuns(session);
+      const matchedRunByAnchor=target.runAnchorId
+        ? spineRuns.find((r)=>r.anchorEntryId===target.runAnchorId)
+        : undefined;
+      const resolvedStartEntry=guideChapterEntry(toc,{
+        chapterIndex:target.chapterIndex,
+        chapterTitle:matchedRunByAnchor?.chapterTitle,
+      });
+      const resolvedStart=resolvedStartEntry?.index??target.chapterIndex;
+      const groups=allFinishedGroups(toc,spans);
+      const lastGroup=groups[groups.length-1]??null;
+      const containingGroup=groups.find((group)=>group.includes(resolvedStart))??null;
+
+      let due:number[];
+      if(target.throughChapterIndex!==undefined&&target.throughChapterIndex>target.chapterIndex){
+        const resolvedEndEntry=guideChapterEntry(toc,{chapterIndex:target.throughChapterIndex});
+        const resolvedEnd=resolvedEndEntry?.index??target.throughChapterIndex;
+        const range=toc
+          .filter((entry)=>entry.index>=resolvedStart&&entry.index<=resolvedEnd&&entry.chars>0)
+          .map((entry)=>entry.index);
+        due=range.length?range:[resolvedStart];
+      }else if(containingGroup){
+        due=containingGroup;
+      }else{
+        due=[resolvedStart];
+      }
+      const isLatestChapter=Boolean(lastGroup&&due.some((ch)=>lastGroup.includes(ch)));
+      await generateForGroup(toc,turns,spans,spineRuns,due,{
+        mode:"chapter",
+        isLatestChapter,
+        preferredRunAnchorId:target.runAnchorId,
+        extraMarkChapters:[target.chapterIndex],
+      });
     };
+
     const done=run().then(()=>{},()=>{}).finally(()=>{
       if(timeoutTimer!==undefined)clearTimeout(timeoutTimer);
-      if(this.memoryTask?.abort===abort)this.memoryTask=null;
+      if(this.memoryTask?.abort===abort){
+        this.memoryTask=null;
+        if(this.memoryDuePending&&!abort.signal.aborted&&this.bookId===bookId&&this.session===session){
+          this.memoryDuePending=false;
+          void this.runMemoryTaskForTarget(agent,session,bookId,{mode:"due"});
+        }
+      }
     });
     this.memoryTask={abort,done};
     return done;

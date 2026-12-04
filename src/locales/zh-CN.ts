@@ -470,6 +470,7 @@ export const zhCN = {
   "guide.digest.generating": "正在整理本章复盘…",
   "guide.digest.failed": "本章复盘生成失败",
   "guide.digest.retry": "重试",
+  "guide.digest.generate": "生成本章复盘",
   "guide.digest.regenerate": "重新生成",
   "guide.digest.upgrade": "升级为结构化复盘",
   "guide.digest.expand": "展开本章复盘",
