@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { BookOpen, Layers, ListEnd, Play, SkipForward } from "lucide-react";
+import { BookOpen, Layers, ListEnd, Play, SkipForward, SlidersHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tip } from "@/components/ui/tooltip";
 import { t as translate, useT } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import { isLegacyGuideStep, type GuideContextStats, type GuidePosition, type GuideStep, type RecordedGuideStep } from "@/types/agent";
 import type { MessageKey } from "@/locales/zh-CN";
 
@@ -80,6 +81,10 @@ interface GuideBarProps {
   onResetContext?: () => void;
   /** Open the interactive Book memory panel (replaces the minimal context popover when provided). */
   onOpenMemory?: () => void;
+  /** Compact single-row layout for narrow mobile screens. */
+  mobile?: boolean;
+  /** Mobile overflow sheet trigger (houses pace, pick range, and skip). */
+  onOpenMore?: () => void;
 }
 
 function formatCompactTokens(tokens: number): string {
@@ -88,7 +93,19 @@ function formatCompactTokens(tokens: number): string {
 }
 
 /** Above the input of a Guided session: the one-tap ways to read on. */
-export function GuideBar({ nextStep, started, disabled, onContinue, onSkip, onPick, contextStats, onResetContext, onOpenMemory }: GuideBarProps) {
+export function GuideBar({
+  nextStep,
+  started,
+  disabled,
+  onContinue,
+  onSkip,
+  onPick,
+  contextStats,
+  onResetContext,
+  onOpenMemory,
+  mobile = false,
+  onOpenMore,
+}: GuideBarProps) {
   const { t } = useT();
   const [contextOpen, setContextOpen] = useState(false);
   if (nextStep === undefined) return null;
@@ -99,16 +116,22 @@ export function GuideBar({ nextStep, started, disabled, onContinue, onSkip, onPi
         size="icon-sm"
         variant="ghost"
         data-testid="guide-memory-trigger"
-        className="relative shrink-0 rounded-full text-muted-foreground"
+        className={cn(
+          "relative shrink-0 rounded-full text-muted-foreground",
+          mobile && "h-9 w-9",
+        )}
         disabled={disabled}
         onClick={onOpenMemory}
         aria-label={t("guide.memory.open")}
       >
-        <Layers className="h-3.5 w-3.5" />
+        <Layers className={mobile ? "h-4 w-4" : "h-3.5 w-3.5"} />
         {hasMemorySignal && (
           <span
             aria-hidden
-            className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-primary"
+            className={cn(
+              "absolute h-1.5 w-1.5 rounded-full bg-primary",
+              mobile ? "top-1.5 right-1.5" : "top-1 right-1",
+            )}
           />
         )}
       </Button>
@@ -171,6 +194,36 @@ export function GuideBar({ nextStep, started, disabled, onContinue, onSkip, onPi
       : part.total > 1
         ? t("chat.guide.continue", { title, part: part.index + 1, total: part.total })
         : t("chat.guide.continueWhole", { title });
+  if (mobile) {
+    return (
+      <div className="flex w-full min-w-0 items-center gap-1 px-2 pt-1">
+        <Button
+          size="sm"
+          variant="secondary"
+          className="h-9 min-w-0 flex-1 rounded-full px-3"
+          onClick={onContinue}
+          disabled={disabled}
+        >
+          <Play />
+          <span className="truncate">{label}</span>
+        </Button>
+        {contextControl}
+        {onOpenMore && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            data-testid="guide-dock-more"
+            className="h-9 w-9 shrink-0 rounded-full text-muted-foreground"
+            onClick={onOpenMore}
+            disabled={disabled}
+            aria-label={t("guide.dockMore")}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+          </Button>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="flex items-center justify-center gap-1 px-2 pt-1">
       <Tip label={label} overflowOnly>

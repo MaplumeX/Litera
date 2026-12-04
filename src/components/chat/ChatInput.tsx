@@ -29,6 +29,10 @@ interface ChatInputProps {
   leadingControls?: React.ReactNode;
   /** Optional custom placeholder (e.g. "Ask about this section…" in Guide mode). */
   placeholder?: string;
+  /** Mobile shell: hides keyboard shortcut hints and adapts touch ergonomics. */
+  mobile?: boolean;
+  /** Compact single-row resting state (hides model/thinking bar until focused). */
+  compactCollapsed?: boolean;
 }
 
 export function ChatInput({
@@ -45,6 +49,8 @@ export function ChatInput({
   onThinkingLevelChange,
   leadingControls,
   placeholder,
+  mobile = false,
+  compactCollapsed = false,
 }: ChatInputProps) {
   const { t } = useT();
   const handleKeyDown = (event: React.KeyboardEvent) => {
@@ -89,55 +95,79 @@ export function ChatInput({
         </div>
       )}
       <div className="group/input rounded-2xl border bg-popover shadow-soft transition-[box-shadow,border-color] duration-150 focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary/20 motion-reduce:transition-none">
-        <textarea
-          ref={textareaRef}
-          className={cn(
-            "w-full resize-none border-0 bg-transparent px-3 py-2 text-sm",
-            "placeholder:text-muted-foreground outline-none ring-0 focus:outline-none focus:ring-0",
-          )}
-          rows={1}
-          placeholder={placeholder ?? t("chat.placeholder")}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          onKeyDown={handleKeyDown}
-          disabled={isStreaming || !bookReady}
-        />
-        <div className="flex items-end justify-between gap-2 px-2 pb-1.5 pt-0.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2">
-            {leadingControls}
-            <Select value={thinkingLevel} onValueChange={onThinkingLevelChange} disabled={isStreaming}>
-              <Tip label={t("chat.thinkingLevel")}>
-                <SelectTrigger className="h-6 w-auto gap-1 border-none bg-transparent px-1.5 text-2xs text-muted-foreground shadow-none focus:ring-0 dark:bg-transparent dark:hover:bg-transparent" aria-label={t("chat.thinkingLevel")}>
-                  <Brain className={cn("size-3", thinkingLevel === "off" && "opacity-50")} />
-                  <SelectValue />
-                </SelectTrigger>
-              </Tip>
-              <SelectContent position="popper" side="top" align="start">
-                {THINKING_LEVELS.map((level) => (
-                  <SelectItem key={level} value={level}>{level}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {/* The key hint only matters while typing. */}
-            <span className="hidden truncate text-2xs text-muted-foreground group-focus-within/input:inline">
-              {t("chat.inputHint")}
-            </span>
-          </div>
-          {isStreaming ? (
-            <Button size="icon-sm" onClick={onAbort} aria-label={t("chat.stop")}>
-              <Square />
-            </Button>
-          ) : (
-            <Button
-              size="icon-sm"
-              onClick={onSend}
-              disabled={!value.trim() || isStreaming || !bookReady}
-              aria-label={t("chat.send")}
-            >
-              <Send />
-            </Button>
+        <div className={cn("flex items-end", compactCollapsed && "gap-1 pr-1.5 py-0.5")}>
+          <textarea
+            ref={textareaRef}
+            className={cn(
+              "min-w-0 flex-1 resize-none border-0 bg-transparent px-3 py-2 text-sm",
+              "placeholder:text-muted-foreground outline-none ring-0 focus:outline-none focus:ring-0",
+            )}
+            rows={1}
+            placeholder={placeholder ?? t("chat.placeholder")}
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={handleKeyDown}
+            disabled={isStreaming || !bookReady}
+          />
+          {compactCollapsed && (
+            <div className="shrink-0 pb-1">
+              {isStreaming ? (
+                <Button size="icon-sm" onClick={onAbort} aria-label={t("chat.stop")}>
+                  <Square />
+                </Button>
+              ) : (
+                <Button
+                  size="icon-sm"
+                  onClick={onSend}
+                  disabled={!value.trim() || isStreaming || !bookReady}
+                  aria-label={t("chat.send")}
+                >
+                  <Send />
+                </Button>
+              )}
+            </div>
           )}
         </div>
+        {!compactCollapsed && (
+          <div className="flex items-end justify-between gap-2 px-2 pb-1.5 pt-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+              {leadingControls}
+              <Select value={thinkingLevel} onValueChange={onThinkingLevelChange} disabled={isStreaming}>
+                <Tip label={t("chat.thinkingLevel")}>
+                  <SelectTrigger className="h-6 w-auto gap-1 border-none bg-transparent px-1.5 text-2xs text-muted-foreground shadow-none focus:ring-0 dark:bg-transparent dark:hover:bg-transparent" aria-label={t("chat.thinkingLevel")}>
+                    <Brain className={cn("size-3", thinkingLevel === "off" && "opacity-50")} />
+                    <SelectValue />
+                  </SelectTrigger>
+                </Tip>
+                <SelectContent position="popper" side="top" align="start">
+                  {THINKING_LEVELS.map((level) => (
+                    <SelectItem key={level} value={level}>{level}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {/* The key hint only matters on hardware keyboards while typing. */}
+              {!mobile && (
+                <span className="hidden truncate text-2xs text-muted-foreground group-focus-within/input:inline">
+                  {t("chat.inputHint")}
+                </span>
+              )}
+            </div>
+            {isStreaming ? (
+              <Button size="icon-sm" onClick={onAbort} aria-label={t("chat.stop")}>
+                <Square />
+              </Button>
+            ) : (
+              <Button
+                size="icon-sm"
+                onClick={onSend}
+                disabled={!value.trim() || isStreaming || !bookReady}
+                aria-label={t("chat.send")}
+              >
+                <Send />
+              </Button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

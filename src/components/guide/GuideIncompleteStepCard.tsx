@@ -3,6 +3,7 @@ import { BookOpen, ChevronDown, ChevronRight, RefreshCw, X } from "lucide-react"
 import { AssistantMessage } from "@/components/chat/AssistantMessage";
 import { HoldHeight } from "@/components/chat/HoldHeight";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { MobileSheet } from "@/mobile/MobileSheet";
 import type { GuideIncompleteStepNode } from "@/lib/guide-document";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -16,6 +17,7 @@ interface GuideIncompleteStepCardProps {
   bookReady: boolean;
   isStreaming: boolean;
   readOnly?: boolean;
+  mobile?: boolean;
   availableModels?: readonly string[];
   currentModel?: string | null;
   onRegenerate: (messageIndex: number) => void;
@@ -37,6 +39,7 @@ export function GuideIncompleteStepCard({
   bookReady,
   isStreaming,
   readOnly = false,
+  mobile = false,
   availableModels = [],
   currentModel = null,
   onRegenerate,
@@ -130,41 +133,80 @@ export function GuideIncompleteStepCard({
               type="button"
               aria-label={t("guide.stepRetry")}
               onClick={() => onRegenerate(node.requestMessageIndex)}
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-foreground/85 transition-colors hover:bg-foreground/5 hover:text-foreground"
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md text-xs font-medium text-foreground/85 transition-colors hover:bg-foreground/5 hover:text-foreground",
+                mobile ? "min-h-8 px-2" : "px-1.5 py-0.5",
+              )}
             >
               <RefreshCw className="h-3 w-3" aria-hidden />
               <span>{t("guide.stepRetry")}</span>
             </button>
           )}
           {canRetryWithModel && (
-            <Popover open={modelMenuOpen} onOpenChange={setModelMenuOpen} modal={false}>
-              <PopoverTrigger asChild>
+            mobile ? (
+              <>
                 <button
                   type="button"
                   aria-label={t("guide.stepRetryWithModel")}
                   data-testid="guide-incomplete-model-retry"
-                  className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+                  onClick={() => setModelMenuOpen(true)}
+                  className="inline-flex min-h-8 items-center gap-0.5 rounded-md px-2 text-xs text-muted-foreground transition-colors active:bg-foreground/5"
                 >
                   <span>{t("guide.stepRetryWithModel")}</span>
                   <ChevronDown className="h-3 w-3 opacity-75" aria-hidden />
                 </button>
-              </PopoverTrigger>
-              <PopoverContent align="end" sideOffset={6} className="max-h-56 w-56 overflow-y-auto p-1">
-                {otherModels.map((modelId) => (
+                <MobileSheet
+                  open={modelMenuOpen}
+                  onOpenChange={setModelMenuOpen}
+                  title={t("guide.stepRetryWithModel")}
+                >
+                  <div className="space-y-1 px-4 pt-1 pb-5">
+                    {otherModels.map((modelId) => (
+                      <button
+                        key={modelId}
+                        type="button"
+                        onClick={() => {
+                          setModelMenuOpen(false);
+                          onRetryWithModel?.(modelId, node.requestMessageIndex);
+                        }}
+                        className="flex min-h-11 w-full items-center rounded-xl px-3 text-left font-mono text-xs text-foreground transition-colors active:bg-foreground/5"
+                      >
+                        <span className="truncate">{modelId}</span>
+                      </button>
+                    ))}
+                  </div>
+                </MobileSheet>
+              </>
+            ) : (
+              <Popover open={modelMenuOpen} onOpenChange={setModelMenuOpen} modal={false}>
+                <PopoverTrigger asChild>
                   <button
-                    key={modelId}
                     type="button"
-                    onClick={() => {
-                      setModelMenuOpen(false);
-                      onRetryWithModel?.(modelId, node.requestMessageIndex);
-                    }}
-                    className="flex w-full items-center rounded-md px-2 py-1.5 text-left font-mono text-2xs text-foreground transition-colors hover:bg-foreground/5"
+                    aria-label={t("guide.stepRetryWithModel")}
+                    data-testid="guide-incomplete-model-retry"
+                    className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
                   >
-                    <span className="truncate">{modelId}</span>
+                    <span>{t("guide.stepRetryWithModel")}</span>
+                    <ChevronDown className="h-3 w-3 opacity-75" aria-hidden />
                   </button>
-                ))}
-              </PopoverContent>
-            </Popover>
+                </PopoverTrigger>
+                <PopoverContent align="end" sideOffset={6} className="max-h-56 w-56 overflow-y-auto p-1">
+                  {otherModels.map((modelId) => (
+                    <button
+                      key={modelId}
+                      type="button"
+                      onClick={() => {
+                        setModelMenuOpen(false);
+                        onRetryWithModel?.(modelId, node.requestMessageIndex);
+                      }}
+                      className="flex w-full items-center rounded-md px-2 py-1.5 text-left font-mono text-2xs text-foreground transition-colors hover:bg-foreground/5"
+                    >
+                      <span className="truncate">{modelId}</span>
+                    </button>
+                  ))}
+                </PopoverContent>
+              </Popover>
+            )
           )}
           {canDismiss && (
             <button
@@ -172,7 +214,10 @@ export function GuideIncompleteStepCard({
               aria-label={t("guide.stepDismiss")}
               data-testid="guide-incomplete-dismiss"
               onClick={onDismiss}
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+              className={cn(
+                "inline-flex items-center gap-1 rounded-md text-xs text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground",
+                mobile ? "min-h-8 px-2" : "px-1.5 py-0.5",
+              )}
             >
               <X className="h-3 w-3" aria-hidden />
               <span>{t("guide.stepDismiss")}</span>

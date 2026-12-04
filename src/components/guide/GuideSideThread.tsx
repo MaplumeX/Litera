@@ -18,6 +18,7 @@ interface GuideSideThreadProps {
   isStreaming: boolean;
   bookReady: boolean;
   readOnly?: boolean;
+  mobile?: boolean;
   editingQaId: string | null;
   editDraft: string;
   onDraftChange: (value: string) => void;
@@ -41,6 +42,7 @@ export function GuideSideThread({
   isStreaming,
   bookReady,
   readOnly = false,
+  mobile = false,
   editingQaId,
   editDraft,
   onDraftChange,
@@ -76,7 +78,10 @@ export function GuideSideThread({
         aria-expanded={expanded}
         aria-label={expanded ? t("guide.sideQuestionsCollapse") : t("guide.sideQuestionsExpand")}
         onClick={() => setExpanded((value) => !value)}
-        className="flex w-full items-center gap-1.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        className={cn(
+          "flex w-full items-center gap-1.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground",
+          mobile && "min-h-10 py-1",
+        )}
       >
         <ChevronRight
           className={cn(

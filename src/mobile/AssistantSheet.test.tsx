@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "@/lib/i18n";
@@ -7,6 +8,17 @@ import type { ChatActivity } from "@/lib/chat-activity";
 
 let chatPanelRenders = 0;
 let reportActivity: ((activity: ChatActivity) => void) | undefined;
+let lastGuideProps: Record<string, unknown> | undefined;
+const guideHandleMocks = {
+  fillInput: vi.fn(),
+  guideTo: vi.fn(),
+  guideChapter: vi.fn(),
+  scrollToMessage: vi.fn(),
+  scrollToStep: vi.fn(),
+  scrollToChapter: vi.fn(),
+  scrollToQuestion: vi.fn(),
+  openSettings: vi.fn(),
+};
 vi.mock("@/components/chat/ChatWorkspace", () => ({
   ChatWorkspace: ({ onActivityChange }: { onActivityChange?: (activity: ChatActivity) => void }) => {
     chatPanelRenders += 1;
@@ -15,20 +27,30 @@ vi.mock("@/components/chat/ChatWorkspace", () => ({
   },
 }));
 
-vi.mock("@/components/guide/GuideWorkspace", () => ({
-  GuideWorkspace: ({ onActivityChange }: { onActivityChange?: (activity: ChatActivity) => void }) => {
-    chatPanelRenders += 1;
-    reportActivity = onActivityChange;
-    return <div data-testid="guide-workspace" />;
-  },
-}));
+vi.mock("@/components/guide/GuideWorkspace", async () => {
+  const React = await import("react");
+  return {
+    GuideWorkspace: React.forwardRef(function MockGuideWorkspace(
+      props: Record<string, unknown> & { onActivityChange?: (activity: ChatActivity) => void },
+      ref: React.ForwardedRef<typeof guideHandleMocks>,
+    ) {
+      React.useImperativeHandle(ref, () => guideHandleMocks);
+      chatPanelRenders += 1;
+      lastGuideProps = props;
+      reportActivity = props.onActivityChange;
+      return <div data-testid="guide-workspace" data-nav-open={String(Boolean(props.navRailOpen))} />;
+    }),
+  };
+});
 
-import { AssistantSheet } from "./AssistantSheet";
+import { AssistantSheet, type AssistantSheetHandle } from "./AssistantSheet";
 
 afterEach(() => {
   cleanup();
   chatPanelRenders = 0;
   reportActivity = undefined;
+  lastGuideProps = undefined;
+  vi.clearAllMocks();
 });
 
 function renderSheet(onSnapChange = vi.fn()) {
@@ -157,5 +179,46 @@ describe("AssistantSheet peek", () => {
     report(answering);
     report(answered);
     expect(chatPanelRenders).toBe(before);
+  });
+});
+
+describe("AssistantSheet mobile guide integration", () => {
+  it("shows the guide nav trigger only on the guide tab and keeps tabs mounted when switching", () => {
+    render(<AssistantSheet snap="half" onSnapChange={vi.fn()} bookId="book-1" onOpenQuote={() => {}} />);
+
+    expect(screen.queryByTestId("mobile-guide-nav-trigger")).toBeNull();
+    expect(screen.getByTestId("chat-panel")).toBeTruthy();
+    expect(screen.queryByTestId("guide-workspace")).toBeNull();
+
+    // Switch to Guide tab: mounts GuideWorkspace in mobile drawer mode and shows nav button.
+    fireEvent.click(screen.getByRole("tab", { name: t("mobile.sheetTabGuide") }));
+    expect(screen.getByTestId("guide-workspace")).toBeTruthy();
+    expect(lastGuideProps?.mobile).toBe(true);
+    expect(lastGuideProps?.navRailMode).toBe("drawer");
+    expect(lastGuideProps?.navRailOpen).toBe(false);
+
+    fireEvent.click(screen.getByTestId("mobile-guide-nav-trigger"));
+    expect(screen.getByTestId("guide-workspace").dataset.navOpen).toBe("true");
+
+    // Switching back to Ask hides GuideWorkspace instead of unmounting it and closes the drawer.
+    fireEvent.click(screen.getByRole("tab", { name: t("mobile.sheetTabAsk") }));
+    expect(screen.queryByTestId("mobile-guide-nav-trigger")).toBeNull();
+    const guideWrapper = screen.getByTestId("guide-workspace").parentElement!;
+    expect(guideWrapper.hidden).toBe(true);
+    expect(screen.getByTestId("guide-workspace").dataset.navOpen).toBe("false");
+  });
+
+  it("queues guideChapter across a tab switch until GuideWorkspace mounts", () => {
+    const ref = createRef<AssistantSheetHandle>();
+    render(
+      <AssistantSheet ref={ref} snap="half" onSnapChange={vi.fn()} bookId="book-1" onOpenQuote={() => {}} />,
+    );
+
+    act(() => {
+      ref.current?.guideChapter("ch2.xhtml");
+    });
+
+    expect(screen.getByTestId("guide-workspace")).toBeTruthy();
+    expect(guideHandleMocks.guideChapter).toHaveBeenCalledWith("ch2.xhtml");
   });
 });

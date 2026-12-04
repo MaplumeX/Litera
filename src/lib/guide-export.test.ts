@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { projectGuideDocument } from "./guide-document";
 import {
+  buildGuideStepNote,
   cleanGuideCitations,
   defaultGuideExportFileName,
   extractGuideProseSegments,
@@ -119,5 +120,17 @@ describe("guide-export", () => {
     const md = formatGuideExportMarkdown(doc, { bookTitle: "大转型", includeSideQuestions: true });
     expect(md).toContain("深入修订版讲解，引用“核心原文”。");
     expect(md).not.toContain("原始简短讲解。");
+  });
+
+  it("builds a clean book highlight note from a guided step", () => {
+    const note = buildGuideStepNote({
+      label: "第一章 起源（第 1–6 段）",
+      explanation: "## 要点\n\n作者强调[市场嵌入社会](cite:0)。",
+    });
+    expect(note).toEqual({
+      excerpt: "第一章 起源（第 1–6 段）",
+      note: "要点\n\n作者强调“市场嵌入社会”。",
+      color: "blue",
+    });
   });
 });

@@ -8,11 +8,31 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { AlertCircle, BookOpen, ChevronDown, Loader2, Maximize2, MessageSquare, Minimize2, Sparkles, X } from "lucide-react";
+import {
+  AlertCircle,
+  BookOpen,
+  ChevronDown,
+  Loader2,
+  Maximize2,
+  MessageSquare,
+  Minimize2,
+  NotebookPen,
+  PanelLeft,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChatWorkspace, type ChatWorkspaceHandle } from "@/components/chat/ChatWorkspace";
-import { GuideWorkspace, type GuideWorkspaceHandle } from "@/components/guide/GuideWorkspace";
+import { GuideNavRail } from "@/components/guide/GuideNavRail";
+import {
+  GuideWorkspace,
+  type GuideNavRailRenderContext,
+  type GuideWorkspaceHandle,
+} from "@/components/guide/GuideWorkspace";
 import type { QuoteLocation } from "@/agent/book/book-content";
+import type { GuideChapterProgress } from "@/agent/runtime/guide";
+import type { TocItem } from "@/components/ReaderView";
+import type { GuideDocument, GuideStepNode } from "@/lib/guide-document";
 import type { GuideBlockTarget } from "@/lib/guide-marks";
 import {
   snapAfterDrag,
@@ -20,7 +40,7 @@ import {
   type SheetSnap,
 } from "@/lib/assistant-sheet";
 import type { ChatActivity } from "@/lib/chat-activity";
-import type { GuideSelection } from "@/types/agent";
+import type { AgentSessionSummary, GuideSelection } from "@/types/agent";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -38,12 +58,23 @@ interface AssistantSheetProps {
   onTabChange?: (tab: AssistantSheetTab) => void;
   bookId: string;
   currentChapterHref?: string;
+  toc?: TocItem[];
+  guideProgress?: Record<string, GuideChapterProgress>;
   onOpenQuote: (location: QuoteLocation, quote: string, block?: GuideBlockTarget) => void;
+  onSaveGuideStepNote?: (step: GuideStepNode) => void;
+  onCopyGuideMarkdown?: (document: GuideDocument) => void;
+  onCopyArchivedGuide?: (archived: AgentSessionSummary) => void;
   /** How far above the bottom edge the peek bar sits (a CSS length): clear of the toolbar while it shows. */
   peekOffset?: string;
 }
 
+type PendingGuideAction =
+  | { kind: "guideTo"; selection: GuideSelection }
+  | { kind: "guideChapter"; href: string }
+  | { kind: "scrollToMessage"; messageIndex: number };
+
 const NO_ACTIVITY: ChatActivity = { answering: false, preview: "", failed: false };
+const EMPTY_TOC: TocItem[] = [];
 
 function sheetHeight(snap: SheetSnap, dragOffset: number) {
   return `calc(${snap === "full" ? "100%" : "50%"} - ${dragOffset}px)`;
@@ -51,11 +82,26 @@ function sheetHeight(snap: SheetSnap, dragOffset: number) {
 
 /**
  * The phone's reading assistant sheet over the Book with explicit Guide / Ask
- * tabs, mounting `GuideWorkspace` and `ChatWorkspace` independently.
+ * tabs, lazily mounting and keeping `GuideWorkspace` and `ChatWorkspace` alive
+ * so switching tabs preserves scroll state and running streams.
  */
 export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetProps>(
   function AssistantSheet(
-    { snap, onSnapChange, tab: controlledTab, onTabChange: controlledOnTabChange, bookId, currentChapterHref, onOpenQuote, peekOffset = "var(--safe-bottom)" },
+    {
+      snap,
+      onSnapChange,
+      tab: controlledTab,
+      onTabChange: controlledOnTabChange,
+      bookId,
+      currentChapterHref,
+      toc = EMPTY_TOC,
+      guideProgress,
+      onOpenQuote,
+      onSaveGuideStepNote,
+      onCopyGuideMarkdown,
+      onCopyArchivedGuide,
+      peekOffset = "var(--safe-bottom)",
+    },
     ref,
   ) {
     const { t } = useT();
@@ -68,9 +114,23 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
       },
       [controlledOnTabChange],
     );
+
+    const [mountedTabs, setMountedTabs] = useState<{ guide: boolean; ask: boolean }>(() => ({
+      guide: tab === "guide",
+      ask: tab === "ask",
+    }));
+    if (tab === "guide" && !mountedTabs.guide) {
+      setMountedTabs((prev) => ({ ...prev, guide: true }));
+    } else if (tab === "ask" && !mountedTabs.ask) {
+      setMountedTabs((prev) => ({ ...prev, ask: true }));
+    }
+
+    const [guideNavOpen, setGuideNavOpen] = useState(false);
+
     const sheetRef = useRef<HTMLElement>(null);
     const chatRef = useRef<ChatWorkspaceHandle>(null);
     const guideRef = useRef<GuideWorkspaceHandle>(null);
+    const pendingGuideActionRef = useRef<PendingGuideAction | null>(null);
     const dragRef = useRef<{ pointerId: number; startY: number } | null>(null);
 
     const [activity, setActivity] = useState(NO_ACTIVITY);
@@ -89,10 +149,32 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
     }, []);
 
     useEffect(() => {
-      if (snap === "collapsed") return;
+      if (snap === "collapsed") {
+        setGuideNavOpen(false);
+        return;
+      }
       setUnseen(false);
       setPeekDismissed(false);
     }, [snap]);
+
+    useEffect(() => {
+      if (tab !== "guide") setGuideNavOpen(false);
+    }, [tab]);
+
+    useEffect(() => {
+      pendingGuideActionRef.current = null;
+      setGuideNavOpen(false);
+    }, [bookId]);
+
+    useEffect(() => {
+      if (tab !== "guide" || !mountedTabs.guide) return;
+      const pending = pendingGuideActionRef.current;
+      if (!pending || !guideRef.current) return;
+      pendingGuideActionRef.current = null;
+      if (pending.kind === "guideTo") guideRef.current.guideTo(pending.selection);
+      else if (pending.kind === "guideChapter") guideRef.current.guideChapter(pending.href);
+      else guideRef.current.scrollToMessage(pending.messageIndex);
+    }, [mountedTabs.guide, tab]);
 
     useImperativeHandle(
       ref,
@@ -102,16 +184,28 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
           else chatRef.current?.fillInput(text, chapterHref);
         },
         guideTo: (selection) => {
+          if (tab === "guide" && guideRef.current) {
+            guideRef.current.guideTo(selection);
+            return;
+          }
+          pendingGuideActionRef.current = { kind: "guideTo", selection };
           if (tab !== "guide") onTabChange("guide");
-          requestAnimationFrame(() => guideRef.current?.guideTo(selection));
         },
         guideChapter: (href) => {
+          if (tab === "guide" && guideRef.current) {
+            guideRef.current.guideChapter(href);
+            return;
+          }
+          pendingGuideActionRef.current = { kind: "guideChapter", href };
           if (tab !== "guide") onTabChange("guide");
-          requestAnimationFrame(() => guideRef.current?.guideChapter(href));
         },
         scrollToMessage: (messageIndex) => {
+          if (tab === "guide" && guideRef.current) {
+            guideRef.current.scrollToMessage(messageIndex);
+            return;
+          }
+          pendingGuideActionRef.current = { kind: "scrollToMessage", messageIndex };
           if (tab !== "guide") onTabChange("guide");
-          requestAnimationFrame(() => guideRef.current?.scrollToMessage(messageIndex));
         },
       }),
       [onTabChange, tab],
@@ -146,18 +240,100 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
       if (next !== snap) onSnapChange(next);
     };
 
-    const body = useMemo(
+    const extraStepActions = useMemo(
       () =>
-        tab === "guide" ? (
+        onSaveGuideStepNote
+          ? (step: GuideStepNode) =>
+              step.explanation.trim()
+                ? [
+                    {
+                      id: "save-note",
+                      label: t("guide.stepSaveNote"),
+                      icon: <NotebookPen className="h-3.5 w-3.5" />,
+                      onClick: onSaveGuideStepNote,
+                    },
+                  ]
+                : []
+          : undefined,
+      [onSaveGuideStepNote, t],
+    );
+
+    const renderGuideNavRail = useCallback(
+      (ctx: GuideNavRailRenderContext) => (
+        <GuideNavRail
+          toc={toc}
+          tocProgress={guideProgress}
+          document={ctx.document}
+          activeChapterIndex={ctx.activeChapterIndex}
+          archivedSessions={ctx.archivedSessions}
+          viewingArchivedId={ctx.viewingArchivedId}
+          isStreaming={ctx.isStreaming}
+          onScrollToChapter={ctx.onScrollToChapter}
+          onScrollToStep={ctx.onScrollToStep}
+          onScrollToQuestion={ctx.onScrollToQuestion}
+          onGuideChapter={ctx.onGuideChapter}
+          onOpenSettings={ctx.onOpenSettings}
+          onViewArchived={ctx.onViewArchived}
+          onReturnToCanonical={ctx.onReturnToCanonical}
+          onRenameArchived={ctx.onRenameArchived}
+          onDeleteArchived={ctx.onDeleteArchived}
+          onRestoreArchived={ctx.onRestoreArchived}
+          onExportArchived={
+            onCopyArchivedGuide
+              ? (archived) => {
+                  setGuideNavOpen(false);
+                  onCopyArchivedGuide(archived);
+                }
+              : undefined
+          }
+          onExportMarkdown={
+            onCopyGuideMarkdown
+              ? () => {
+                  setGuideNavOpen(false);
+                  onCopyGuideMarkdown(ctx.document);
+                }
+              : undefined
+          }
+          exportMode="copy"
+          mobile
+        />
+      ),
+      [guideProgress, onCopyArchivedGuide, onCopyGuideMarkdown, toc],
+    );
+
+    const guideBody = useMemo(
+      () =>
+        mountedTabs.guide ? (
           <GuideWorkspace
             ref={guideRef}
             bookId={bookId}
             currentChapterHref={currentChapterHref}
             onOpenQuote={onOpenQuote}
             variant="docked"
+            mobile
+            navRailMode="drawer"
+            navRailOpen={guideNavOpen}
+            onNavRailOpenChange={setGuideNavOpen}
+            renderNavRail={renderGuideNavRail}
+            extraStepActions={extraStepActions}
             onActivityChange={handleActivity}
           />
-        ) : (
+        ) : null,
+      [
+        bookId,
+        currentChapterHref,
+        extraStepActions,
+        guideNavOpen,
+        handleActivity,
+        mountedTabs.guide,
+        onOpenQuote,
+        renderGuideNavRail,
+      ],
+    );
+
+    const askBody = useMemo(
+      () =>
+        mountedTabs.ask ? (
           <ChatWorkspace
             ref={chatRef}
             bookId={bookId}
@@ -168,8 +344,8 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
             onOpenGuideMode={() => onTabChange("guide")}
             onActivityChange={handleActivity}
           />
-        ),
-      [bookId, currentChapterHref, handleActivity, onOpenQuote, onTabChange, tab],
+        ) : null,
+      [bookId, currentChapterHref, handleActivity, mountedTabs.ask, onOpenQuote, onTabChange],
     );
 
     const collapsed = snap === "collapsed";
@@ -205,15 +381,44 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
             paddingBottom: "var(--keyboard-safe-bottom)",
           }}
         >
-          <div className="relative flex shrink-0 items-center gap-1 px-2">
-            <div role="tablist" className="z-10 flex items-center gap-0.5 rounded-lg bg-foreground/5 p-0.5">
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label={t("mobile.sheetHandle")}
+            className="flex h-5 shrink-0 touch-none items-center justify-center"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={() => {
+              dragRef.current = null;
+              settle(snap);
+            }}
+          >
+            <span
+              aria-hidden
+              className="pointer-events-none h-1 w-10 rounded-full bg-muted-foreground/30"
+            />
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1.5">
+            {tab === "guide" && (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                data-testid="mobile-guide-nav-trigger"
+                onClick={() => setGuideNavOpen(true)}
+                aria-label={t("guide.navOpen")}
+              >
+                <PanelLeft className="h-4 w-4" />
+              </Button>
+            )}
+            <div role="tablist" className="flex items-center gap-0.5 rounded-lg bg-foreground/5 p-0.5">
               <button
                 type="button"
                 role="tab"
                 aria-selected={tab === "guide"}
                 onClick={() => onTabChange("guide")}
                 className={cn(
-                  "flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors",
+                  "flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                   tab === "guide"
                     ? "bg-background text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground",
@@ -228,7 +433,7 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
                 aria-selected={tab === "ask"}
                 onClick={() => onTabChange("ask")}
                 className={cn(
-                  "flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors",
+                  "flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                   tab === "ask"
                     ? "bg-background text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground",
@@ -238,24 +443,7 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
                 {t("mobile.sheetTabAsk")}
               </button>
             </div>
-            <div
-              role="separator"
-              aria-orientation="horizontal"
-              aria-label={t("mobile.sheetHandle")}
-              className="h-9 flex-1 touch-none"
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={endDrag}
-              onPointerCancel={() => {
-                dragRef.current = null;
-                settle(snap);
-              }}
-            >
-              <span
-                aria-hidden
-                className="pointer-events-none absolute top-1/2 left-1/2 h-1 w-10 -translate-1/2 rounded-full bg-muted-foreground/30"
-              />
-            </div>
+            <div className="min-w-0 flex-1" />
             <Button
               size="icon-sm"
               variant="ghost"
@@ -273,7 +461,18 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
               <ChevronDown />
             </Button>
           </div>
-          <div className="assistant-sheet-body min-h-0 flex-1">{body}</div>
+          <div className="assistant-sheet-body min-h-0 flex-1">
+            {mountedTabs.guide && (
+              <div className="h-full min-h-0" hidden={tab !== "guide"}>
+                {guideBody}
+              </div>
+            )}
+            {mountedTabs.ask && (
+              <div className="h-full min-h-0" hidden={tab !== "ask"}>
+                {askBody}
+              </div>
+            )}
+          </div>
         </section>
         {peekShown && (
           <div

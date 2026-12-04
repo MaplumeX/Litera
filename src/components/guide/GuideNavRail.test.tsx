@@ -337,4 +337,65 @@ describe("GuideNavRail", () => {
     fireEvent.click(await screen.findByRole("button", { name: "删除" }));
     expect(onDeleteArchived).toHaveBeenCalledWith("g-old");
   });
+
+  it("uses copy-Markdown labels in mobile copy export mode", async () => {
+    const onExportMarkdown = vi.fn();
+    const onExportArchived = vi.fn();
+    const toc = [{ id: "c1", label: "第一章", href: "ch1.xhtml" }];
+    const doc = projectGuideDocument({
+      bookId: "b1",
+      sessionId: "g1",
+      messages: [
+        { role: "user", content: "继续", guideRequest: {} },
+        {
+          role: "assistant",
+          content: "讲解内容",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t1", tool: "guide_step", params: {}, done: true, guide: step0 } },
+          ],
+        },
+      ],
+    });
+    const archived = {
+      id: "g-old",
+      title: "旧带读",
+      createdAt: "2026-04-01T10:00:00Z",
+      updatedAt: "2026-04-01T12:00:00Z",
+      kind: "guided" as const,
+      archived: true,
+    };
+
+    render(
+      <GuideNavRail
+        toc={toc}
+        document={doc}
+        activeChapterIndex={0}
+        archivedSessions={[archived]}
+        viewingArchivedId={null}
+        isStreaming={false}
+        exportMode="copy"
+        mobile
+        onScrollToChapter={vi.fn()}
+        onScrollToStep={vi.fn()}
+        onScrollToQuestion={vi.fn()}
+        onGuideChapter={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onViewArchived={vi.fn()}
+        onReturnToCanonical={vi.fn()}
+        onExportMarkdown={onExportMarkdown}
+        onExportArchived={onExportArchived}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "复制伴读讲义 (Markdown)" }));
+    expect(onExportMarkdown).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /历史归档带读/ }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "归档操作" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "复制伴读讲义" }));
+    expect(onExportArchived).toHaveBeenCalledWith(archived);
+  });
 });

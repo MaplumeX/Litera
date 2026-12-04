@@ -157,7 +157,16 @@ export default function MobileApp() {
   const [snap, setSnap] = useState<SheetSnap>("collapsed");
   const [sheetTab, setSheetTab] = useState<AssistantSheetTab>("ask");
   const [panel, setPanel] = useState<ReaderPanel | null>(null);
+  const [readerNotice, setReaderNotice] = useState<{ message: string; tone?: "info" | "error" } | null>(
+    null,
+  );
   const shelfRef = useRef<LibraryShelf | null>(null);
+
+  useEffect(() => {
+    if (!readerNotice) return;
+    const timer = window.setTimeout(() => setReaderNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [readerNotice]);
 
   const syncScheduler = useSyncScheduler({ transferBookFiles: () => bookFilesAllowed() });
   useAutoUpdateCheck();
@@ -479,6 +488,7 @@ export default function MobileApp() {
               setSettingsSection("typography");
               setSettingsOpen(true);
             }}
+            onNotice={setReaderNotice}
           />
         ) : page === "trash" ? (
           <MobileTrashPage shelf={shelf} onBack={() => goToPage("library", "pop")} />
@@ -509,6 +519,14 @@ export default function MobileApp() {
           mounted: the update snackbar shows itself when there is one. */}
       <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--safe-bottom)+5.5rem)] z-40 flex flex-col gap-2 px-4">
         <ReadingLogSyncNotice variant="snackbar" />
+        {readerNotice && (
+          <Notice
+            variant="snackbar"
+            tone={readerNotice.tone === "error" ? "error" : "info"}
+            message={readerNotice.message}
+            onDismiss={() => setReaderNotice(null)}
+          />
+        )}
         {session.persistenceError && (
           <Notice
             variant="snackbar"

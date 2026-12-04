@@ -52,6 +52,7 @@ import { useGuideBridge } from "@/lib/use-guide-bridge";
 import { useAssistantModelControls } from "@/lib/use-assistant-model-controls";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tooltip";
+import { MobileDrawer } from "@/mobile/MobileDrawer";
 import { useCitationActions } from "@/lib/use-citation-actions";
 import { useTranscriptScroll } from "@/lib/use-transcript-scroll";
 import {
@@ -84,31 +85,39 @@ export interface GuideWorkspaceHandle {
   openSettings: () => void;
 }
 
+export interface GuideNavRailRenderContext {
+  document: GuideDocument;
+  activeChapterIndex: number | null;
+  archivedSessions: ReturnType<typeof useGuideBridge>["state"]["sessions"];
+  viewingArchivedId: string | null;
+  isStreaming: boolean;
+  onScrollToChapter: (chapterIndex: number) => void;
+  onScrollToStep: (stepIndex: number) => void;
+  onScrollToQuestion: (userMessageIndex: number) => void;
+  onGuideChapter: (href: string) => void;
+  onOpenSettings: () => void;
+  onViewArchived: (sessionId: string) => void;
+  onReturnToCanonical: () => void;
+  onRenameArchived: (sessionId: string, title: string) => void;
+  onDeleteArchived: (sessionId: string) => void;
+  onRestoreArchived: (sessionId: string) => void;
+}
+
 export interface GuideWorkspaceProps {
   bookId: string;
   currentChapterHref?: string;
   onOpenQuote?: (location: QuoteLocation, quote: string, block?: GuideBlockTarget) => void;
   variant?: "docked" | "workspace";
-  /** Desktop workspace: show the left navigation rail (owned by the titlebar toggle). */
+  /** Phone shell: touch-sized controls, single-row dock, and mobile bottom sheets. */
+  mobile?: boolean;
+  /** Desktop workspace: show the left navigation rail; drawer mode: open the navigation drawer. */
   navRailOpen?: boolean;
+  /** How `renderNavRail` is presented: inline side rail (desktop) or modal drawer (mobile). */
+  navRailMode?: "inline" | "drawer";
+  /** Controlled open-state callback when `navRailMode === "drawer"`. */
+  onNavRailOpenChange?: (open: boolean) => void;
   /** Optional custom left rail renderer (e.g. `GuideNavRail`). */
-  renderNavRail?: (ctx: {
-    document: GuideDocument;
-    activeChapterIndex: number | null;
-    archivedSessions: ReturnType<typeof useGuideBridge>["state"]["sessions"];
-    viewingArchivedId: string | null;
-    isStreaming: boolean;
-    onScrollToChapter: (chapterIndex: number) => void;
-    onScrollToStep: (stepIndex: number) => void;
-    onScrollToQuestion: (userMessageIndex: number) => void;
-    onGuideChapter: (href: string) => void;
-    onOpenSettings: () => void;
-    onViewArchived: (sessionId: string) => void;
-    onReturnToCanonical: () => void;
-    onRenameArchived: (sessionId: string, title: string) => void;
-    onDeleteArchived: (sessionId: string) => void;
-    onRestoreArchived: (sessionId: string) => void;
-  }) => ReactNode;
+  renderNavRail?: (ctx: GuideNavRailRenderContext) => ReactNode;
   /** Optional bridge injected when wrapped by another host. */
   bridge?: ReturnType<typeof useGuideBridge>;
   /** Auto-activate or create the canonical Guided session when mounted standalone. */
@@ -134,7 +143,10 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       currentChapterHref,
       onOpenQuote,
       variant = "workspace",
+      mobile = false,
       navRailOpen = true,
+      navRailMode,
+      onNavRailOpenChange,
       renderNavRail,
       bridge: injectedBridge,
       autoActivateCanonical = true,
@@ -217,6 +229,11 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       | { kind: "top" }
       | { kind: "bottom"; smooth: boolean }
       | { kind: "item"; messageIndex: number }
+      | null
+    >(null);
+    const pendingExternalActionRef = useRef<
+      | { kind: "guideTo"; selection: GuideSelection }
+      | { kind: "guideChapter"; href: string }
       | null
     >(null);
     const autoInitRef = useRef<string | null>(null);
@@ -1016,7 +1033,11 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
 
     const guideTo = useCallback(
       async (selection: GuideSelection) => {
-        if (!isGuided || !nextStep || isViewingArchived) return;
+        if (isViewingArchived) return;
+        if (!isGuided || !nextStep) {
+          pendingExternalActionRef.current = { kind: "guideTo", selection };
+          return;
+        }
         if (isStreaming) {
           setInvokeError(t("chat.guide.selectionBusy"));
           return;
@@ -1042,7 +1063,11 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
 
     const guideChapter = useCallback(
       async (href: string) => {
-        if (!isGuided || !bookReady || isViewingArchived) return;
+        if (isViewingArchived) return;
+        if (!isGuided || !bookReady) {
+          pendingExternalActionRef.current = { kind: "guideChapter", href };
+          return;
+        }
         if (isStreaming) {
           setInvokeError(t("chat.guide.selectionBusy"));
           return;
@@ -1057,6 +1082,24 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       },
       [bookReady, guideStepAtHref, isGuided, isStreaming, isViewingArchived, sendGuideStep, t],
     );
+
+    useEffect(() => {
+      pendingExternalActionRef.current = null;
+    }, [bookId]);
+
+    useEffect(() => {
+      const pending = pendingExternalActionRef.current;
+      if (!pending || isViewingArchived || isStreaming) return;
+      if (pending.kind === "guideTo") {
+        if (!isGuided || !nextStep) return;
+        pendingExternalActionRef.current = null;
+        void guideTo(pending.selection);
+      } else if (pending.kind === "guideChapter") {
+        if (!isGuided || !bookReady) return;
+        pendingExternalActionRef.current = null;
+        void guideChapter(pending.href);
+      }
+    }, [bookReady, guideChapter, guideTo, isGuided, isStreaming, isViewingArchived, nextStep]);
 
     const handleRereadChapter = useCallback(
       async (run: GuideChapterRun) => {
@@ -1201,63 +1244,91 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       railResizeRef.current = null;
     }, []);
 
-    const hasNavRail = isWorkspace && Boolean(renderNavRail);
+    const effectiveNavRailMode = navRailMode ?? (isWorkspace ? "inline" : "drawer");
+    const hasInlineNavRail = effectiveNavRailMode === "inline" && Boolean(renderNavRail);
+    const hasDrawerNavRail = effectiveNavRailMode === "drawer" && Boolean(renderNavRail);
     const showChapterBar = Boolean(
-      activeRun && (document.runs.length >= 2 || !(hasNavRail && navRailOpen)),
+      activeRun &&
+        (mobile
+          ? document.runs.length >= 2 || isViewingHistory
+          : document.runs.length >= 2 || !(hasInlineNavRail && navRailOpen)),
     );
     const showOutlineRail = isWorkspace && outlineItems.length >= 2;
 
-    const navRailContent = hasNavRail
-      ? renderNavRail!({
-          document,
-          activeChapterIndex,
-          archivedSessions: archivedGuidedSessions,
-          viewingArchivedId,
-          isStreaming,
-          onScrollToChapter: scrollToChapter,
-          onScrollToStep: scrollToStep,
-          onScrollToQuestion: scrollToQuestion,
-          onGuideChapter: (href) => void guideChapter(href),
-          onOpenSettings: openSettings,
-          onViewArchived: (id) => {
-            setViewingArchivedId(id);
-            void switchSession(id).catch((err) => setInvokeError(String(err)));
-          },
-          onReturnToCanonical: () => {
-            setViewingArchivedId(null);
-            if (canonical) {
-              void switchSession(canonical.id).catch((err) => setInvokeError(String(err)));
-            }
-          },
-          onRenameArchived: (id, title) => {
-            setInvokeError(null);
-            void renameSession?.(id, title).catch((err) => setInvokeError(String(err)));
-          },
-          onDeleteArchived: (id) => {
-            setInvokeError(null);
-            void deleteSession?.(id)
-              .then(() => {
-                if (viewingArchivedId === id) {
-                  setViewingArchivedId(null);
-                  if (canonical && canonical.id !== id) {
-                    return switchSession(canonical.id);
+    const closeDrawerIfNeeded = useCallback(() => {
+      if (hasDrawerNavRail) onNavRailOpenChange?.(false);
+    }, [hasDrawerNavRail, onNavRailOpenChange]);
+
+    const navRailContent =
+      hasInlineNavRail || (hasDrawerNavRail && navRailOpen)
+        ? renderNavRail!({
+            document,
+            activeChapterIndex,
+            archivedSessions: archivedGuidedSessions,
+            viewingArchivedId,
+            isStreaming,
+            onScrollToChapter: (chapterIndex) => {
+              scrollToChapter(chapterIndex);
+              closeDrawerIfNeeded();
+            },
+            onScrollToStep: (stepIndex) => {
+              scrollToStep(stepIndex);
+              closeDrawerIfNeeded();
+            },
+            onScrollToQuestion: (userMessageIndex) => {
+              scrollToQuestion(userMessageIndex);
+              closeDrawerIfNeeded();
+            },
+            onGuideChapter: (href) => {
+              closeDrawerIfNeeded();
+              void guideChapter(href);
+            },
+            onOpenSettings: () => {
+              closeDrawerIfNeeded();
+              openSettings();
+            },
+            onViewArchived: (id) => {
+              setViewingArchivedId(id);
+              closeDrawerIfNeeded();
+              void switchSession(id).catch((err) => setInvokeError(String(err)));
+            },
+            onReturnToCanonical: () => {
+              setViewingArchivedId(null);
+              closeDrawerIfNeeded();
+              if (canonical) {
+                void switchSession(canonical.id).catch((err) => setInvokeError(String(err)));
+              }
+            },
+            onRenameArchived: (id, title) => {
+              setInvokeError(null);
+              void renameSession?.(id, title).catch((err) => setInvokeError(String(err)));
+            },
+            onDeleteArchived: (id) => {
+              setInvokeError(null);
+              void deleteSession?.(id)
+                .then(() => {
+                  if (viewingArchivedId === id) {
+                    setViewingArchivedId(null);
+                    if (canonical && canonical.id !== id) {
+                      return switchSession(canonical.id);
+                    }
                   }
-                }
-              })
-              .catch((err) => setInvokeError(String(err)));
-          },
-          onRestoreArchived: (id) => {
-            setInvokeError(null);
-            setViewingArchivedId(null);
-            setFocusedRunId(null);
-            autoInitRef.current = id;
-            void restoreGuide?.(id).catch((err) => {
-              autoInitRef.current = null;
-              setInvokeError(String(err));
-            });
-          },
-        })
-      : null;
+                })
+                .catch((err) => setInvokeError(String(err)));
+            },
+            onRestoreArchived: (id) => {
+              setInvokeError(null);
+              setViewingArchivedId(null);
+              setFocusedRunId(null);
+              autoInitRef.current = id;
+              closeDrawerIfNeeded();
+              void restoreGuide?.(id).catch((err) => {
+                autoInitRef.current = null;
+                setInvokeError(String(err));
+              });
+            },
+          })
+        : null;
 
     const showEmptyState =
       !document.hasStarted &&
@@ -1272,7 +1343,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
           data-testid="guide-workspace"
           className={cn("relative flex h-full min-h-0", !isWorkspace && "bg-card")}
         >
-          {hasNavRail && (
+          {hasInlineNavRail && (
             <div
               hidden={!navRailOpen}
               className={
@@ -1285,7 +1356,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
               {navRailContent}
             </div>
           )}
-          {hasNavRail && navRailOpen && (
+          {hasInlineNavRail && navRailOpen && (
             <div
               className="absolute inset-y-0 z-10 w-1.5 cursor-col-resize touch-none select-none bg-transparent hover:bg-primary/30"
               style={{ left: railWidth - 3 }}
@@ -1298,6 +1369,16 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
               onPointerCancel={cancelRailResize}
             />
           )}
+          {hasDrawerNavRail && (
+            <MobileDrawer
+              open={navRailOpen}
+              onOpenChange={(open) => onNavRailOpenChange?.(open)}
+              title={t("guide.navTitle")}
+              header={<div className="sr-only">{t("guide.navTitle")}</div>}
+            >
+              {navRailContent}
+            </MobileDrawer>
+          )}
 
           <div
             className={cn(
@@ -1305,7 +1386,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
               isWorkspace
                 ? cn(
                     "my-2 mr-1 overflow-hidden rounded-xl bg-background shadow-soft",
-                    hasNavRail && navRailOpen ? "ml-1" : "ml-2",
+                    hasInlineNavRail && navRailOpen ? "ml-1" : "ml-2",
                   )
                 : "h-full",
             )}
@@ -1346,6 +1427,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                 activeRunIndex={activeRunIndex}
                 isViewingHistory={isViewingHistory}
                 compact={!isWorkspace}
+                mobile={mobile}
                 onSelectRun={handleSelectRun}
                 onJumpLatest={handleJumpLatest}
                 onJumpToHit={handleJumpToHit}
@@ -1405,6 +1487,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                     isStreaming={isStreaming}
                     bookReady={bookReady}
                     readOnly={isViewingArchived}
+                    mobile={mobile}
                     editingQaId={editingQa?.id ?? null}
                     editDraft={editDraft}
                     onDraftChange={setEditDraft}
@@ -1427,6 +1510,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                       bookReady={bookReady}
                       isStreaming={isStreaming}
                       readOnly={isViewingArchived}
+                      mobile={mobile}
                       availableModels={availableModels}
                       currentModel={activeModel}
                       onRegenerate={(idx) => void handleRegenerate(idx)}
@@ -1449,6 +1533,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                     bookReady={bookReady}
                     isStreaming={isStreaming}
                     readOnly={isViewingArchived}
+                    mobile={mobile}
                     canOpenStep={Boolean(onOpenQuote)}
                     availableModels={availableModels}
                     currentModel={activeModel}
@@ -1519,6 +1604,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                   <GuideChapterFooter
                     prevRun={prevRun}
                     nextRun={nextRun}
+                    mobile={mobile}
                     onSelectRun={handleSelectRun}
                   />
                 )}
@@ -1542,6 +1628,9 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
               bookReady={bookReady}
               isStreaming={isStreaming}
               readOnly={isViewingArchived}
+              mobile={mobile}
+              pace={pace}
+              onPaceChange={setPace}
               onContinue={handleGuideContinue}
               onSkip={() => void handleGuideSkip()}
               onPick={() => setRangePickerOpen(true)}
@@ -1608,6 +1697,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                 step={nextStep}
                 loadOutline={loadGuideOutline}
                 onPick={(to) => void handleGuideRangePick(to)}
+                mobile={mobile}
               />
             )}
 
@@ -1620,6 +1710,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                 bookReady={bookReady}
                 isStreaming={isStreaming}
                 readOnly={isViewingArchived}
+                mobile={mobile}
                 onJumpToChapter={(chapterIndex) => {
                   const runId = findRunIdForChapter(document, chapterIndex);
                   if (runId) handleSelectRun(runId);
