@@ -1,8 +1,14 @@
+import { extractFigureMetadata } from "./reader-figures";
+
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 
 export interface ReaderImage {
   src: string;
   alt: string;
+  /** Primary figure title / caption (图题), when associated with the image. */
+  caption?: string;
+  /** Secondary figure note / source (图注), when present. */
+  note?: string;
 }
 
 /** A picture under the pointer, with its rendered height for the paging rule. */
@@ -42,7 +48,16 @@ export function readerImageAt(target: unknown): ReaderImageHit | null {
       ? el.currentSrc || el.src || el.getAttribute?.("src") || ""
       : el.getAttribute?.("href") || el.getAttributeNS?.(XLINK_NS, "href") || "";
   if (!src) return null;
-  return { image: { src, alt }, height: el.getBoundingClientRect?.().height ?? 0 };
+  const meta = extractFigureMetadata(el as unknown as Element);
+  return {
+    image: {
+      src,
+      alt,
+      ...(meta.caption ? { caption: meta.caption } : {}),
+      ...(meta.note ? { note: meta.note } : {}),
+    },
+    height: el.getBoundingClientRect?.().height ?? 0,
+  };
 }
 
 /** A picture at least this share of the page tall is a full-page illustration. */

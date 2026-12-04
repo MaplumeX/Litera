@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Minus, Plus, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/i18n";
+import { isMeaningfulAlt } from "@/lib/reader-figures";
 import { clampZoom, zoomFromWheel, type ReaderImage } from "@/lib/reader-images";
 
 const ZOOM_STEP = 1.5;
@@ -100,12 +101,15 @@ export function ImageViewer({ image, onClose }: ImageViewerProps) {
   };
 
   const zoomPct = Math.round(view.scale * 100);
+  const displayCaption = image.caption || (isMeaningfulAlt(image.alt) ? image.alt.trim() : "");
+  const displayNote = image.note?.trim() ?? "";
+  const hasCaptionBar = Boolean(displayCaption || displayNote);
 
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={image.alt || t("reader.imageViewer")}
+      aria-label={image.caption || image.alt || t("reader.imageViewer")}
       className="fixed inset-0 z-[60] flex flex-col bg-black/85 text-white"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
@@ -192,7 +196,7 @@ export function ImageViewer({ image, onClose }: ImageViewerProps) {
       >
         <img
           src={image.src}
-          alt={image.alt}
+          alt={image.alt || image.caption || ""}
           draggable={false}
           className="max-h-full max-w-full object-contain will-change-transform"
           style={{
@@ -201,6 +205,25 @@ export function ImageViewer({ image, onClose }: ImageViewerProps) {
           }}
         />
       </div>
+      {hasCaptionBar && (
+        <div
+          data-testid="image-viewer-caption"
+          className="max-h-[28vh] shrink-0 overflow-y-auto border-t border-white/10 bg-black/35 px-6 py-3 text-center select-text"
+        >
+          <div className="mx-auto max-w-2xl space-y-1">
+            {displayCaption && (
+              <p className="whitespace-pre-line text-sm leading-relaxed text-white/90">
+                {displayCaption}
+              </p>
+            )}
+            {displayNote && (
+              <p className="whitespace-pre-line text-xs leading-relaxed text-white/65">
+                {displayNote}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );

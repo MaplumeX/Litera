@@ -347,7 +347,9 @@ const TABLE_SELECTOR = ':where(table:not([border="0"], [role="presentation"]))';
 const TABLE_CSS = `${TABLE_SELECTOR} { border-collapse: collapse; margin-block: 1em; }
 ${TABLE_SELECTOR} :where(th, td) { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding: 0.3em 0.6em; }
 ${TABLE_SELECTOR} :where(th) { background: color-mix(in srgb, currentColor 6%, transparent); }
-:where(td, th) p { text-indent: 0 !important; }`;
+:where(table) :where(caption) { font-size: 0.86rem; line-height: 1.5; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 72%, transparent); margin-block-end: 0.5em; text-align: center; text-wrap: balance; }
+:where(td, th) p { text-indent: 0 !important; }
+:where(caption) p { text-indent: 0 !important; margin-block-end: 0 !important; }`;
 
 /** Fallback quote style: browsers only indent a blockquote, which reads as a
  *  stray margin. A leading rule and softened text set it apart from body text.
@@ -356,6 +358,33 @@ ${TABLE_SELECTOR} :where(th) { background: color-mix(in srgb, currentColor 6%, t
  *  drops its forced spacing so the rule ends with the text. */
 const BLOCKQUOTE_CSS = `:where(blockquote) { margin-block: 1em; margin-inline: 1em 0; padding-inline: 1em 0; border-inline-start: 3px solid color-mix(in srgb, currentColor 20%, transparent); color: color-mix(in srgb, currentColor 80%, transparent); }
 blockquote > p:last-child { margin-block-end: 0 !important; }`;
+
+/** Minimalist editorial styling for figures, figure titles (图题), and figure
+ *  notes (图注). Aesthetic defaults stay in `:where()` (zero specificity) so a
+ *  book's own styling wins, while defensive rules clear our forced `p`
+ *  `text-indent` / `margin-block-end` so images and captions never shift off
+ *  center or tear apart across pages. `rem` sizing prevents nested shrinkage. */
+function figureCss(paragraphSpacing: number): string {
+  const trailingMargin = Math.max(1.25, paragraphSpacing);
+  return `:where(figure, [data-litera-figure="block"]) { margin-block: 1.35em; margin-inline: auto; padding: 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+:where([data-litera-figure="media"]) { margin-block: 1.25em; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+:where(figure, [data-litera-figure="block"]) :where([data-litera-figure="media"]) { margin-block: 0; }
+:where([data-litera-figure="plate"]) { text-align: center; }
+:where(figure, [data-litera-figure="block"], [data-litera-figure="media"]) :where(img, svg) { vertical-align: bottom; border-radius: 3px; }
+:where(img[data-litera-figure-keep-next], svg[data-litera-figure-keep-next]) { display: block; margin-inline: auto; }
+:where(figcaption, [data-litera-figure="caption"]) { font-size: 0.86rem; line-height: 1.5; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 72%, transparent); text-align: center; text-wrap: balance; max-width: 38em; margin-inline: auto; }
+:where(figure > figcaption:not([data-litera-figure-pos="above"])) { margin-block-start: 0.55em; }
+:where([data-litera-figure="caption"][data-litera-figure-pos="above"]) { margin-block-start: 1.25em; }
+:where(figure, [data-litera-figure="block"]) :where([data-litera-figure-pos="above"]) { margin-block-start: 0; }
+:where([data-litera-figure="note"]) { font-size: 0.8rem; line-height: 1.48; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 56%, transparent); text-align: center; text-wrap: pretty; max-width: 38em; margin-inline: auto; }
+:where(figcaption) :where([data-litera-figure="note"]) { color: color-mix(in srgb, currentColor 78%, transparent); }
+:where(figure, figcaption, [data-litera-figure="block"]) p, [data-litera-figure="media"], [data-litera-figure="plate"], [data-litera-figure="caption"], [data-litera-figure="note"] { text-indent: 0 !important; }
+:is([data-litera-figure="media"], [data-litera-figure="caption"], [data-litera-figure="note"]):not([data-litera-figure-keep-next]) { margin-block-end: ${trailingMargin}em !important; }
+:where(figure, [data-litera-figure="block"]) > [data-litera-figure="media"]:not([data-litera-figure-keep-next]), :where(figure, figcaption, [data-litera-figure="block"]) > :is(p, div, [data-litera-figure="caption"], [data-litera-figure="note"]):last-child { margin-block-end: 0 !important; }
+[data-litera-figure-keep-next] { margin-block-end: 0.45em !important; break-after: avoid; page-break-after: avoid; }
+:where([data-litera-figure="caption"], [data-litera-figure="note"])[data-litera-figure-keep-next]:not([data-litera-figure-pos="above"]), :where(figcaption) > p[data-litera-figure-keep-next] { margin-block-end: 0.25em !important; }
+:where([data-litera-figure-follows]) { margin-block-start: 0; }`;
+}
 
 /**
  * Combine font + typography + theme into a single CSS string for `view.renderer.setStyles`.
@@ -366,13 +395,17 @@ export function generateStylesCss(state: ReaderStyleState, fontFaces = ""): stri
 p { margin-block-end: ${state.paragraphSpacing}em !important; text-indent: ${state.firstLineIndent}em !important; }
 ${TABLE_CSS}
 ${BLOCKQUOTE_CSS}
+${figureCss(state.paragraphSpacing)}
 ${IMAGE_CURSOR_CSS}`;
   if (state.overrideFont) {
-    fontCss += `\nhtml, body, p, div, span, li, blockquote, td, th, a, h1, h2, h3, h4, h5, h6 { font-family: ${cssFontFamily(state.fontFamily)} !important; }
+    fontCss += `\nhtml, body, p, div, span, li, blockquote, td, th, a, figcaption, caption, h1, h2, h3, h4, h5, h6 { font-family: ${cssFontFamily(state.fontFamily)} !important; }
 code, kbd, pre, samp { font-family: monospace !important; }`;
   }
   if (state.overrideLayout) {
-    fontCss += `\nhtml, body, p, div, li, blockquote { font-size: ${state.fontSize}px !important; line-height: ${state.lineHeight} !important; letter-spacing: ${state.letterSpacing}em !important; text-align: ${state.textAlign} !important; }`;
+    fontCss += `\nhtml, body, p, div, li, blockquote { font-size: ${state.fontSize}px !important; line-height: ${state.lineHeight} !important; letter-spacing: ${state.letterSpacing}em !important; text-align: ${state.textAlign} !important; }
+figure, [data-litera-figure="block"], [data-litera-figure="media"], [data-litera-figure="plate"] { text-align: center !important; }
+figcaption, figcaption p, table caption, [data-litera-figure="caption"] { font-size: 0.86rem !important; line-height: 1.5 !important; letter-spacing: 0.01em !important; text-align: center !important; }
+[data-litera-figure="note"] { font-size: 0.8rem !important; line-height: 1.48 !important; letter-spacing: 0.01em !important; text-align: center !important; }`;
   }
   // `@namespace` must come first in the sheet for `[epub|type]` to work.
   const noteref = noterefCss(state.theme === "dark" ? NOTEREF_ACCENT_DARK : NOTEREF_ACCENT_LIGHT);

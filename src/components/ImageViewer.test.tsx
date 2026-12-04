@@ -50,4 +50,30 @@ describe("ImageViewer", () => {
     fireEvent.pointerUp(stage, { button: 0, clientX: 10, clientY: 10 });
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("displays figure caption and note in the footer bar without closing on caption click", () => {
+    const onClose = vi.fn();
+    render(
+      <ImageViewer
+        image={{
+          src: "blob:chart",
+          alt: "image001.png",
+          caption: "图 1-1 地方财政收支",
+          note: "资料来源：国家统计局",
+        }}
+        onClose={onClose}
+      />,
+    );
+    const bar = screen.getByTestId("image-viewer-caption");
+    expect(bar.textContent).toContain("图 1-1 地方财政收支");
+    expect(bar.textContent).toContain("资料来源：国家统计局");
+    fireEvent.pointerDown(bar, { button: 0, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(bar, { button: 0, clientX: 10, clientY: 10 });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("hides the caption bar when alt is only a generic filename and no caption/note exists", () => {
+    render(<ImageViewer image={{ src: "blob:pic", alt: "image003.jpg" }} onClose={vi.fn()} />);
+    expect(screen.queryByTestId("image-viewer-caption")).toBeNull();
+  });
 });
