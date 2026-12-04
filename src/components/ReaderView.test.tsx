@@ -482,6 +482,33 @@ describe("ReaderView images", () => {
     expect(document.querySelector('[role="dialog"][aria-label="A map"]')).not.toBeNull();
     expect(viewEl().next).not.toHaveBeenCalled();
   });
+
+  it("tags chapter figures on load and displays their caption and note in the image viewer", async () => {
+    renderReader();
+    const doc = document.implementation.createHTMLDocument("chapter");
+    doc.body.innerHTML =
+      '<p><img src="blob:chart" alt="img01.png"></p><p>图 1-1 财政收支</p><p>资料来源：统计局。</p><p>正文。</p>';
+    Object.defineProperty(doc.documentElement, "getBoundingClientRect", {
+      value: () => ({ width: 900, height: 600 }),
+    });
+    act(() => {
+      viewEl().dispatchEvent(new CustomEvent("load", { detail: { doc } }));
+    });
+    const ps = Array.from(doc.querySelectorAll("p"));
+    expect(ps[0].getAttribute("data-litera-figure")).toBe("media");
+    expect(ps[1].getAttribute("data-litera-figure")).toBe("caption");
+    expect(ps[2].getAttribute("data-litera-figure")).toBe("note");
+    expect(ps[3].getAttribute("data-litera-figure")).toBeNull();
+
+    const img = doc.querySelector("img")!;
+    act(() => {
+      img.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, clientX: 450, clientY: 100 }));
+      img.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, button: 0, clientX: 450, clientY: 100 }));
+    });
+    const captionBar = document.querySelector('[data-testid="image-viewer-caption"]');
+    expect(captionBar?.textContent).toContain("图 1-1 财政收支");
+    expect(captionBar?.textContent).toContain("资料来源：统计局。");
+  });
 });
 
 describe("ReaderView activity", () => {

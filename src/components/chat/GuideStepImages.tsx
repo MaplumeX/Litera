@@ -103,7 +103,14 @@ export function GuideStepImages({ step, loadImages, loadImageUrl }: GuideStepIma
               <button
                 type="button"
                 disabled={!figure.url}
-                onClick={() => figure.url && setViewing({ src: figure.url, alt: label })}
+                onClick={() =>
+                  figure.url &&
+                  setViewing({
+                    src: figure.url,
+                    alt: label,
+                    ...(figure.caption ? { caption: figure.caption } : {}),
+                  })
+                }
                 className="relative flex min-h-24 items-center justify-center overflow-hidden bg-background/60 p-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={t("chat.guide.openFigure", { label })}
               >

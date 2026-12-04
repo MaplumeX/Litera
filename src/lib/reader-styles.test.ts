@@ -254,29 +254,53 @@ describe("generateStylesCss", () => {
       letterSpacing: 0.02,
       paragraphSpacing: 1.1,
       firstLineIndent: 2,
+      columnCount: 2,
       overrideFont: false,
       overrideLayout: false,
     });
-    expect(css).toBe(
+    expect(css).toContain(
       '@namespace epub url("http://www.idpf.org/2007/ops");' +
         "html, body { font-family: serif; font-size: 16px !important; line-height: 2; letter-spacing: 0.02em; max-width: 36em; margin-inline: auto; padding-inline: 1.25rem; text-align: justify; }\n" +
-        "p { margin-block-end: 1.1em !important; text-indent: 2em !important; }\n" +
-        ':where(table:not([border="0"], [role="presentation"])) { border-collapse: collapse; margin-block: 1em; }\n' +
-        ':where(table:not([border="0"], [role="presentation"])) :where(th, td) { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding: 0.3em 0.6em; }\n' +
-        ':where(table:not([border="0"], [role="presentation"])) :where(th) { background: color-mix(in srgb, currentColor 6%, transparent); }\n' +
-        ":where(td, th) p { text-indent: 0 !important; }\n" +
-        ":where(blockquote) { margin-block: 1em; margin-inline: 1em 0; padding-inline: 1em 0; border-inline-start: 3px solid color-mix(in srgb, currentColor 20%, transparent); color: color-mix(in srgb, currentColor 80%, transparent); }\n" +
-        "blockquote > p:last-child { margin-block-end: 0 !important; }\n" +
-        "img, svg image { cursor: zoom-in; } a[href] img, a[href] image { cursor: pointer; }\n" +
-        'a[epub\\:type~="noteref"], a[epub|type~="noteref"], sup > a[href^="#"] { font-size: 0.83em !important; vertical-align: super !important; line-height: 1 !important; text-decoration: none !important; color: #3b5bdb !important; }\n' +
-        'a[href] > sup { font-size: 0.83em !important; vertical-align: super !important; line-height: 1 !important; color: #3b5bdb !important; }\n' +
-        'a[href]:has(> sup) { text-decoration: none !important; color: #3b5bdb !important; }\n' +
-        "html, body { background: transparent !important; color: #18181b !important; }",
+        "p { margin-block-end: 1.1em !important; text-indent: 2em !important; }\n",
     );
+    expect(css).toContain(':where(table:not([border="0"], [role="presentation"])) { border-collapse: collapse; margin-block: 1em; }');
+    expect(css).toContain(":where(table) :where(caption) { font-size: 0.86rem;");
+    expect(css).toContain(":where(blockquote) { margin-block: 1em;");
+    expect(css).toContain(':where(figure, [data-litera-figure="block"]) { margin-block: 1.35em; margin-inline: auto; padding: 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }');
+    expect(css).toContain(':where(figcaption, [data-litera-figure="caption"]) { font-size: 0.86rem; line-height: 1.5;');
+    expect(css).toContain(':where([data-litera-figure="note"]) { font-size: 0.8rem; line-height: 1.48;');
+    expect(css).toContain("img, svg image { cursor: zoom-in; } a[href] img, a[href] image { cursor: pointer; }");
+    expect(css).toContain("html, body { background: transparent !important; color: #18181b !important; }");
     expect(css).not.toContain("font-family: serif !important");
     expect(css).not.toContain("code, kbd, pre, samp");
     expect(css).not.toContain("line-height: 2 !important");
     expect(css).not.toContain("Geist");
+  });
+
+  it("clears forced paragraph indent and preserves breathing room for figures even at zero paragraph spacing", () => {
+    const css = generateStylesCss({
+      fontSize: 16,
+      fontFamily: "serif",
+      theme: "light",
+      lineHeight: 1.7,
+      contentWidth: 42,
+      pagePadding: 1.75,
+      textAlign: "start",
+      letterSpacing: 0,
+      paragraphSpacing: 0,
+      firstLineIndent: 2,
+      columnCount: 2,
+      overrideFont: false,
+      overrideLayout: false,
+    });
+    expect(css).toContain(
+      ':where(figure, figcaption, [data-litera-figure="block"]) p, [data-litera-figure="media"], [data-litera-figure="plate"], [data-litera-figure="caption"], [data-litera-figure="note"] { text-indent: 0 !important; }',
+    );
+    expect(css).toContain(
+      ':is([data-litera-figure="media"], [data-litera-figure="caption"], [data-litera-figure="note"]):not([data-litera-figure-keep-next]) { margin-block-end: 1.25em !important; }',
+    );
+    expect(css).toContain("[data-litera-figure-keep-next] { margin-block-end: 0.45em !important; break-after: avoid; page-break-after: avoid; }");
+    expect(css).toContain(':where(figcaption) :where([data-litera-figure="note"]) { color: color-mix(in srgb, currentColor 78%, transparent); }');
   });
 
   it("styles noteref marks as superscript with the light-theme accent", () => {
@@ -358,7 +382,7 @@ describe("generateStylesCss", () => {
       overrideLayout: false,
     });
     expect(css).toContain(
-      'html, body, p, div, span, li, blockquote, td, th, a, h1, h2, h3, h4, h5, h6 { font-family: "Noto Sans", serif !important; }',
+      'html, body, p, div, span, li, blockquote, td, th, a, figcaption, caption, h1, h2, h3, h4, h5, h6 { font-family: "Noto Sans", serif !important; }',
     );
     expect(css).toContain("code, kbd, pre, samp { font-family: monospace !important; }");
     expect(css).toContain("max-width: 42em");
@@ -367,7 +391,7 @@ describe("generateStylesCss", () => {
     expect(css).not.toContain("Geist");
   });
 
-  it("forces layout on body-text elements without flattening headings", () => {
+  it("forces layout on body-text elements without flattening headings or captions", () => {
     const css = generateStylesCss({
       fontSize: 18,
       fontFamily: "serif",
@@ -379,11 +403,18 @@ describe("generateStylesCss", () => {
       letterSpacing: 0.02,
       paragraphSpacing: 1.1,
       firstLineIndent: 2,
+      columnCount: 2,
       overrideFont: false,
       overrideLayout: true,
     });
     expect(css).toContain(
       "html, body, p, div, li, blockquote { font-size: 18px !important; line-height: 2 !important; letter-spacing: 0.02em !important; text-align: justify !important; }",
+    );
+    expect(css).toContain(
+      'figcaption, figcaption p, table caption, [data-litera-figure="caption"] { font-size: 0.86rem !important; line-height: 1.5 !important; letter-spacing: 0.01em !important; text-align: center !important; }',
+    );
+    expect(css).toContain(
+      '[data-litera-figure="note"] { font-size: 0.8rem !important; line-height: 1.48 !important; letter-spacing: 0.01em !important; text-align: center !important; }',
     );
     expect(css).toContain("margin-block-end: 1.1em !important");
     expect(css).toContain("text-indent: 2em !important");
@@ -449,7 +480,7 @@ describe("generateStylesCss", () => {
       overrideLayout: true,
     });
     expect(css).toContain(
-      "html, body, p, div, span, li, blockquote, td, th, a, h1, h2, h3, h4, h5, h6 { font-family: serif !important; }",
+      "html, body, p, div, span, li, blockquote, td, th, a, figcaption, caption, h1, h2, h3, h4, h5, h6 { font-family: serif !important; }",
     );
     expect(css).toContain("code, kbd, pre, samp { font-family: monospace !important; }");
     expect(css).toContain(

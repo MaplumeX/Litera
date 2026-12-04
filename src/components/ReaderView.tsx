@@ -27,6 +27,7 @@ import {
 } from "@/lib/reader-paging";
 import type { ReaderFlow } from "@/lib/reader-flow";
 import { hideUntilFontsReady } from "@/lib/reader-font-gate";
+import { markReaderFigures } from "@/lib/reader-figures";
 import { opensImageViewer, readerImageAt, type ReaderImage } from "@/lib/reader-images";
 import { styleBookScrollbar } from "@/lib/reader-scrollbar";
 import {
@@ -848,6 +849,7 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
         const doc = detail?.doc;
         if (!doc) return;
         styleBookScrollbar(doc);
+        markReaderFigures(doc);
         markGuidedDoc(el, doc, detail.index, guideMarksRef.current);
         void hideUntilFontsReady(doc);
         const unbindPointer = bindPointerPaging(
@@ -1047,7 +1049,10 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
         // (iframe keydown does not reach the parent window).
         inner.addEventListener("load", ((loadEvent) => {
           const doc = (loadEvent as CustomEvent<{ doc?: Document }>).detail?.doc;
-          if (doc) styleBookScrollbar(doc);
+          if (doc) {
+            styleBookScrollbar(doc);
+            markReaderFigures(doc);
+          }
           // No SelectionToolbar in the footnote: keep the native menu there.
           doc?.addEventListener("pointerdown", () => {
             platformBridge.setSelectionMenuHidden(false);

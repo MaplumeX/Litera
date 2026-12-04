@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import { markReaderFigures } from "./reader-figures";
 import { clampZoom, opensImageViewer, readerImageAt, zoomFromWheel } from "./reader-images";
 
 function chapter(html: string): Document {
@@ -24,6 +25,30 @@ describe("readerImageAt", () => {
   it("leaves pictures inside links to the link", () => {
     const doc = chapter('<a href="#n1"><img src="blob:pic"></a>');
     expect(readerImageAt(doc.querySelector("img"))).toBeNull();
+  });
+
+  it("extracts caption and note from <figure> and tagged non-semantic figures", () => {
+    const semantic = chapter(
+      '<figure><img src="blob:chart" alt="img01.png"><figcaption><p>图 1-1 增长趋势</p><p>资料来源：统计年鉴</p></figcaption></figure>',
+    );
+    markReaderFigures(semantic);
+    expect(readerImageAt(semantic.querySelector("img"))?.image).toEqual({
+      src: "blob:chart",
+      alt: "img01.png",
+      caption: "图 1-1 增长趋势",
+      note: "资料来源：统计年鉴",
+    });
+
+    const plain = chapter(
+      '<p><img src="blob:map" alt=""></p><p>图 2 交通网络</p><p>注：含高铁与城际线路。</p>',
+    );
+    markReaderFigures(plain);
+    expect(readerImageAt(plain.querySelector("img"))?.image).toEqual({
+      src: "blob:map",
+      alt: "",
+      caption: "图 2 交通网络",
+      note: "注：含高铁与城际线路。",
+    });
   });
 
   it("ignores text and pictures without a source", () => {
