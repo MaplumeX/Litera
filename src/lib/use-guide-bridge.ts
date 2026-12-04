@@ -385,14 +385,17 @@ export function useGuideBridge(bookId: string) {
     [],
   );
   const regenerateChapterMemory = useCallback(
-    async (chapterIndex: number, runAnchorId?: string | null) => {
-      if (bookIdRef.current) await guideController.regenerateChapterMemory(chapterIndex, runAnchorId);
+    async (chapterIndex: number, runAnchorId?: string | null, throughChapterIndex?: number) => {
+      if (bookIdRef.current) {
+        await guideController.regenerateChapterMemory(chapterIndex, runAnchorId, throughChapterIndex);
+      }
     },
     [],
   );
   const refreshBookLedger = useCallback(async () => {
     if (bookIdRef.current) await guideController.refreshBookLedger();
   }, []);
+  const finishedChapters = useCallback(() => guideController.finishedChapters(), []);
   const contextStats = useCallback(() => guideController.contextStats(), []);
   const nextStep = useCallback((startHref?: string) => guideController.nextStep(startHref), []);
   const stepAfterChapter = useCallback((step: GuideStep) => guideController.stepAfterChapter(step), []);
@@ -444,6 +447,7 @@ export function useGuideBridge(bookId: string) {
     updateReaderFocus,
     regenerateChapterMemory,
     refreshBookLedger,
+    finishedChapters,
     contextStats,
     nextStep,
     stepAfterChapter,

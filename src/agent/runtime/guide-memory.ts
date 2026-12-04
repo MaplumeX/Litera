@@ -14,10 +14,13 @@ import type {
 
 const RETELLING_MAX_CHARS = 55_000;
 const SIDE_QA_MAX_CHARS = 6_000;
-const MEMORY_MAX_TOKENS = 2_400;
-const MEMORY_REASONING_MAX_TOKENS = 6_000;
-const DIGEST_ONLY_MAX_TOKENS = 1_400;
-const DIGEST_ONLY_REASONING_MAX_TOKENS = 3_500;
+const LEDGER_CHAPTERS_MAX_CHARS = 55_000;
+const MEMORY_MAX_TOKENS = 2_800;
+const MEMORY_REASONING_MAX_TOKENS = 8_000;
+const DIGEST_ONLY_MAX_TOKENS = 2_000;
+const DIGEST_ONLY_REASONING_MAX_TOKENS = 5_000;
+const LEDGER_ONLY_MAX_TOKENS = 2_400;
+const LEDGER_ONLY_REASONING_MAX_TOKENS = 6_000;
 
 /** Chapters below BOTH thresholds skip standalone LLM summarization so short front matter/interludes don't waste calls. */
 export const TRIVIAL_CHAPTER_MAX_CHARS = 600;
@@ -268,9 +271,21 @@ Output ONLY this exact XML structure:
 </book_ledger>`;
 }
 
-function extractTag(source: string, tag: string): string | null {
-  const match = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, "i").exec(source);
-  return match ? match[1].trim() : null;
+function extractTag(source: string, tag: string, nextTags?: readonly string[]): string | null {
+  const closed = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}>`, "i").exec(source);
+  if (closed) return closed[1].trim();
+  if (!nextTags) return null;
+  const open = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*)$`, "i").exec(source);
+  if (!open) return null;
+  let rest = open[1];
+  if (nextTags.length > 0) {
+    const boundary = new RegExp(`<(?:${nextTags.join("|")})\\b`, "i").exec(rest);
+    if (boundary && boundary.index >= 0) {
+      rest = rest.slice(0, boundary.index);
+    }
+  }
+  const trimmed = rest.trim();
+  return trimmed ? trimmed : null;
 }
 
 function parseBulletLines(block: string | null, limit: number): string[] {
@@ -394,24 +409,39 @@ export function parseChapterMemoryOutput(
   >,
 ): GeneratedChapterMemoryBundle {
   const cleaned = rawOutput.trim().replace(/^```(?:xml|markdown|md)?\s*/i, "").replace(/\s*```$/i, "").trim();
-  const digestSection = extractTag(cleaned, "chapter_digest");
-  const ledgerSection = extractTag(cleaned, "book_ledger");
+  const digestSection = extractTag(cleaned, "chapter_digest", ["book_ledger"]);
+  const ledgerSection = extractTag(cleaned, "book_ledger", []);
 
   let digest: GuideChapterDigest;
   if (digestSection) {
-    const thesis = extractTag(digestSection, "thesis")?.replace(/\s+/g, " ").trim() ?? "";
-    const milestone = extractTag(digestSection, "milestone")?.replace(/\s+/g, " ").trim() ?? "";
-    const points = parseBulletLines(extractTag(digestSection, "points"), MAX_POINTS);
-    const anchors = parseAnchors(extractTag(digestSection, "anchors"));
-    const quotes = parseBulletLines(extractTag(digestSection, "quotes"), MAX_QUOTES).filter((q) => /\]\(cite:\d+\)/.test(q));
-    const fallbackThesis = thesis || points[0] || digestSection.split(/\n+/)[0]?.slice(0, 180) || "";
-    digest = {
-      thesis: fallbackThesis,
-      points,
-      anchors,
-      quotes,
-      milestone: milestone || fallbackThesis.slice(0, 140),
-    };
+    const thesis = extractTag(digestSection, "thesis", ["milestone", "points", "anchors", "quotes"])?.replace(/\s+/g, " ").trim() ?? "";
+    const milestone = extractTag(digestSection, "milestone", ["points", "anchors", "quotes"])?.replace(/\s+/g, " ").trim() ?? "";
+    const points = parseBulletLines(extractTag(digestSection, "points", ["anchors", "quotes"]), MAX_POINTS);
+    const anchors = parseAnchors(extractTag(digestSection, "anchors", ["quotes"]));
+    const quotes = parseBulletLines(extractTag(digestSection, "quotes", []), MAX_QUOTES).filter((q) => /\]\(cite:\d+\)/.test(q));
+    const hasStructuredFields = Boolean(thesis || points.length > 0 || anchors.length > 0 || quotes.length > 0);
+    if (hasStructuredFields) {
+      const fallbackThesis = thesis || points[0] || anchors[0]?.term || "";
+      digest = {
+        thesis: fallbackThesis,
+        points,
+        anchors,
+        quotes,
+        milestone: milestone || fallbackThesis.slice(0, 140),
+      };
+    } else {
+      const stripped = digestSection.replace(/<\/?[a-z_]+\b[^>]*>/gi, "").trim();
+      const firstLine = stripped.split(/\n+/).map((l) => l.trim()).find(Boolean) ?? "";
+      const firstSentence = firstLine.split(/(?<=[。.!?！？])\s*/)[0]?.slice(0, 160) || firstLine.slice(0, 160);
+      digest = {
+        thesis: firstSentence,
+        points: [],
+        anchors: [],
+        quotes: [],
+        milestone: firstSentence,
+        rawFallback: stripped || cleaned,
+      };
+    }
   } else {
     const firstLine = cleaned.split(/\n+/).map((l) => l.trim()).find(Boolean) ?? "";
     const firstSentence = firstLine.split(/(?<=[。.!?！？])\s*/)[0]?.slice(0, 160) || firstLine.slice(0, 160);
@@ -455,13 +485,13 @@ export function parseChapterMemoryOutput(
     };
   }
 
-  const arcSummary = extractTag(ledgerSection, "arc_summary")?.trim() || input.previousLedger?.arcSummary || digest.thesis;
-  const parsedEntities = parseEntities(extractTag(ledgerSection, "entities"));
-  const entitiesBlock = extractTag(ledgerSection, "entities");
+  const arcSummary = extractTag(ledgerSection, "arc_summary", ["entities", "open_threads", "inferred_focus"])?.trim() || input.previousLedger?.arcSummary || digest.thesis;
+  const entitiesBlock = extractTag(ledgerSection, "entities", ["open_threads", "inferred_focus"]);
+  const parsedEntities = parseEntities(entitiesBlock);
   const entities = entitiesBlock !== null ? parsedEntities : (input.previousLedger?.entities ?? []);
-  const threadsBlock = extractTag(ledgerSection, "open_threads");
+  const threadsBlock = extractTag(ledgerSection, "open_threads", ["inferred_focus"]);
   const openThreads = threadsBlock !== null ? parseOpenThreads(threadsBlock) : (input.previousLedger?.openThreads ?? []);
-  const focusBlock = extractTag(ledgerSection, "inferred_focus");
+  const focusBlock = extractTag(ledgerSection, "inferred_focus", []);
   const inferredFocus = (focusBlock !== null ? parseBulletLines(focusBlock, MAX_INFERRED_FOCUS) : (input.previousLedger?.inferredFocus ?? []))
     .filter((item) => {
       const key = normalizeFocusKey(item);
@@ -531,5 +561,258 @@ export async function generateChapterMemoryBundle(
   if (response.stopReason === "error") throw new Error(`Guide memory failed: ${response.errorMessage || "Unknown error"}`);
   const raw = response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("").trim();
   if (!raw) throw new Error("Guide memory returned no text");
-  return parseChapterMemoryOutput(raw, input);
+  const parsed = parseChapterMemoryOutput(raw, input);
+  if (response.stopReason === "length" && parsed.digest.rawFallback) {
+    throw new Error("Guide memory output was truncated before completing the structured digest");
+  }
+  return parsed;
+}
+
+export interface BookLedgerChapterSource extends RecapChapters {
+  runAnchorId?: string | null;
+  /** Existing structured digest for this finished chapter group, if any. */
+  digest?: GuideChapterDigest | null;
+  /** Legacy on-spine recap text fallback when no structured digest exists. */
+  legacyRecapText?: string;
+  /** Active-revision retelling fallback when neither digest nor legacy recap exists. */
+  retelling?: readonly string[];
+  /** Reader follow-up Q&As from this chapter's side-thread, if any. */
+  sideQa?: readonly ChapterSideQa[];
+}
+
+export interface BookLedgerRefreshInput {
+  bookTitle: string;
+  bookAuthor?: string;
+  toc?: readonly CompactTocItem[];
+  /** Every finished chapter group on the active spine, in reading order. */
+  chapters: readonly BookLedgerChapterSource[];
+  /** User-pinned Reader Focus notes (read-only context, never overwritten by AI). */
+  pinnedFocus?: readonly GuideReaderFocusItem[];
+  /** AI-inferred focus items the reader explicitly dismissed. */
+  dismissedInferred?: readonly string[];
+}
+
+function hasStructuredDigest(digest: GuideChapterDigest | null | undefined): digest is GuideChapterDigest {
+  return Boolean(digest && !digest.legacy && !digest.rawFallback && (digest.thesis || digest.points.length > 0));
+}
+
+function chapterGroupHeading(chapter: RecapChapters): string {
+  const start = `Ch.${chapter.chapterIndex + 1}${chapter.chapterTitle ? ` ${chapter.chapterTitle}` : ""}`;
+  if (chapter.throughChapterIndex === undefined || chapter.throughChapterIndex <= chapter.chapterIndex) {
+    return `[${start} | chapterIndex ${chapter.chapterIndex}]`;
+  }
+  const end = `Ch.${chapter.throughChapterIndex + 1}${chapter.throughChapterTitle ? ` ${chapter.throughChapterTitle}` : ""}`;
+  return `[${start}–${end} | chapterIndex ${chapter.chapterIndex}..${chapter.throughChapterIndex}]`;
+}
+
+function formatCompletedChaptersForLedger(chapters: readonly BookLedgerChapterSource[]): string {
+  if (chapters.length === 0) return "";
+  const perChapterBudget = Math.max(700, Math.floor(LEDGER_CHAPTERS_MAX_CHARS / chapters.length));
+  const sections: string[] = [];
+  for (const chapter of chapters) {
+    const parts: string[] = [`### ${chapterGroupHeading(chapter)}`];
+    if (hasStructuredDigest(chapter.digest)) {
+      if (chapter.digest.thesis) parts.push(`Thesis: ${chapter.digest.thesis}`);
+      if (chapter.digest.points.length > 0) {
+        parts.push(`Key points:\n${chapter.digest.points.map((p) => `- ${p}`).join("\n")}`);
+      }
+      if (chapter.digest.anchors.length > 0) {
+        parts.push(`Anchors:\n${chapter.digest.anchors.map((a) => `- **${a.term}**: ${a.note}`).join("\n")}`);
+      }
+    } else if (chapter.legacyRecapText?.trim()) {
+      const text = chapter.legacyRecapText.trim();
+      parts.push(text.length > perChapterBudget ? `${text.slice(0, perChapterBudget).trimEnd()}…` : text);
+    } else if (chapter.retelling && chapter.retelling.length > 0) {
+      const condensed = prepareRetellingForMemory(chapter.retelling, Math.min(perChapterBudget, 4_000));
+      if (condensed) parts.push(condensed);
+    }
+    const qaText = formatSideQaForMemory(chapter.sideQa, Math.min(1_200, Math.floor(perChapterBudget * 0.4)));
+    if (qaText) parts.push(`Reader questions:\n${qaText}`);
+    sections.push(parts.join("\n"));
+  }
+  const joined = sections.join("\n\n");
+  return joined.length > LEDGER_CHAPTERS_MAX_CHARS ? `${joined.slice(0, LEDGER_CHAPTERS_MAX_CHARS).trimEnd()}…` : joined;
+}
+
+function parseMissingMilestones(block: string | null): Map<number, string> {
+  const result = new Map<number, string>();
+  if (!block) return result;
+  for (const line of parseBulletLines(block, 200)) {
+    const chMatch = /^\[(?:Ch\.?\s*)?(\d+)[^\]]*\]\s*[:：-]?\s*(.+)$/i.exec(line);
+    if (chMatch) {
+      const chapterNumber = Number.parseInt(chMatch[1], 10);
+      const summary = chMatch[2].trim();
+      if (Number.isInteger(chapterNumber) && chapterNumber >= 1 && summary) {
+        result.set(chapterNumber - 1, summary);
+      }
+    }
+  }
+  return result;
+}
+
+function fallbackMilestoneSummary(chapter: BookLedgerChapterSource): string {
+  const raw = chapter.legacyRecapText?.trim() || chapter.retelling?.find((p) => p.trim())?.trim() || "";
+  if (raw) {
+    const firstLine = raw.split(/\n+/).map((l) => l.trim()).find(Boolean) ?? "";
+    const firstSentence = firstLine.split(/(?<=[。.!?！？])\s*/)[0]?.slice(0, 140) || firstLine.slice(0, 140);
+    if (firstSentence) return firstSentence;
+  }
+  return chapter.chapterTitle?.trim() || `Chapter ${chapter.chapterIndex + 1}`;
+}
+
+/**
+ * Parse a `<book_ledger>`-only whole-book synthesis output, deterministically
+ * assembling milestones across all finished chapters (preferring existing
+ * structured `digest.milestone`, filling gaps from `<missing_milestones>` or
+ * chapter fallbacks).
+ */
+export function parseBookLedgerOnlyOutput(
+  rawOutput: string,
+  input: Pick<BookLedgerRefreshInput, "chapters" | "pinnedFocus" | "dismissedInferred">,
+): GuideBookLedger {
+  const cleaned = rawOutput.trim().replace(/^```(?:xml|markdown|md)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  const ledgerSection = extractTag(cleaned, "book_ledger", []);
+  const source = ledgerSection ?? cleaned;
+
+  const arcSummary =
+    extractTag(source, "arc_summary", ["entities", "open_threads", "inferred_focus", "missing_milestones"])?.trim() ||
+    (!ledgerSection ? cleaned.split(/\n+/).map((l) => l.trim()).find(Boolean)?.slice(0, 280) || "" : "");
+  const entities = parseEntities(
+    extractTag(source, "entities", ["open_threads", "inferred_focus", "missing_milestones"]),
+  );
+  const openThreads = parseOpenThreads(
+    extractTag(source, "open_threads", ["inferred_focus", "missing_milestones"]),
+  );
+  const pinnedSet = new Set((input.pinnedFocus ?? []).map((item) => normalizeFocusKey(item.text)));
+  const dismissedSet = new Set((input.dismissedInferred ?? []).map(normalizeFocusKey));
+  const inferredFocus = parseBulletLines(
+    extractTag(source, "inferred_focus", ["missing_milestones"]),
+    MAX_INFERRED_FOCUS,
+  ).filter((item) => {
+    const key = normalizeFocusKey(item);
+    return key.length > 0 && !pinnedSet.has(key) && !dismissedSet.has(key);
+  });
+  const missingMilestones = parseMissingMilestones(extractTag(source, "missing_milestones", []));
+
+  const milestones: GuideLedgerMilestone[] = [];
+  for (const chapter of input.chapters) {
+    const deterministicSummary = hasStructuredDigest(chapter.digest)
+      ? (chapter.digest.milestone || chapter.digest.thesis).trim()
+      : "";
+    const summary =
+      deterministicSummary ||
+      missingMilestones.get(chapter.chapterIndex) ||
+      fallbackMilestoneSummary(chapter);
+    milestones.push({
+      chapterIndex: chapter.chapterIndex,
+      ...(chapter.chapterTitle ? { chapterTitle: chapter.chapterTitle } : {}),
+      ...(chapter.throughChapterIndex !== undefined ? { throughChapterIndex: chapter.throughChapterIndex } : {}),
+      ...(chapter.throughChapterTitle ? { throughChapterTitle: chapter.throughChapterTitle } : {}),
+      ...(chapter.runAnchorId !== undefined ? { runAnchorId: chapter.runAnchorId } : {}),
+      summary,
+    });
+  }
+  milestones.sort(
+    (left, right) =>
+      left.chapterIndex - right.chapterIndex ||
+      (left.throughChapterIndex ?? left.chapterIndex) - (right.throughChapterIndex ?? right.chapterIndex),
+  );
+
+  if (!arcSummary && entities.length === 0 && openThreads.length === 0) {
+    throw new Error("Book ledger synthesis returned no structured content");
+  }
+
+  return {
+    arcSummary,
+    milestones,
+    entities,
+    openThreads,
+    inferredFocus,
+  };
+}
+
+/**
+ * Rebuild the whole-book `<book_ledger>` from all finished chapters (existing
+ * structured digests, legacy recaps, or condensed retellings + chapter side Q&As)
+ * in a single standalone LLM call without overwriting any chapter's digest.
+ */
+export async function generateBookLedgerOnly(
+  input: BookLedgerRefreshInput,
+  model: Model<Api>,
+  apiKey: string,
+  signal: AbortSignal | undefined,
+  streamFn: StreamFn,
+): Promise<GuideBookLedger> {
+  const lastChapter = input.chapters[input.chapters.length - 1];
+  const tocText = lastChapter ? formatCompactTocForMemory(input.toc, lastChapter) : "";
+  const chaptersText = formatCompletedChaptersForLedger(input.chapters);
+  const pinnedText = (input.pinnedFocus ?? []).map((item) => `- ${item.text.trim()}`).filter(Boolean).join("\n");
+  const dismissedText = (input.dismissedInferred ?? []).map((item) => `- ${item.trim()}`).filter(Boolean).join("\n");
+  const chaptersNeedingMilestone = input.chapters.filter((ch) => !hasStructuredDigest(ch.digest));
+  const missingList = chaptersNeedingMilestone
+    .map((ch) => `Ch.${ch.chapterIndex + 1}${ch.chapterTitle ? ` (${ch.chapterTitle})` : ""}`)
+    .join(", ");
+
+  const prompt = `Synthesize a fresh whole-book <book_ledger> across ALL chapters in <completed_chapters>:
+- Write in the same language as <completed_chapters>.
+- Adapt naturally to the book's genre.
+- <arc_summary>: 2 to 3 concise sentences synthesizing the book's overarching trajectory across all completed chapters.
+- <entities>: Up to ${MAX_ENTITIES} most important concepts, characters, or mechanisms across the book so far (\`- **Name** (Ch.X→Ch.Y): current evolved definition/status\`). Merge duplicates and reflect the latest state.
+- <open_threads>: Up to ${MAX_OPEN_THREADS} still-unresolved questions, promised later arguments, or narrative foreshadowing (\`- [Ch.X] ...\`). Omit threads already resolved by later chapters. Leave empty if none.
+- <inferred_focus>: Up to ${MAX_INFERRED_FOCUS} concise bullets capturing themes, questions, or confusions the reader actively probed across all chapters' reader questions. Do NOT repeat items already in <pinned_reader_focus> or <dismissed_focus>. Leave empty if none.${
+    chaptersNeedingMilestone.length > 0
+      ? `\n- <missing_milestones>: Write 1 compact sentence (<= 45 words / 80 CJK chars) for EACH of these chapters lacking a structured milestone (${missingList}), formatted as \`- [Ch.N] summary\`.`
+      : "\n- Do NOT output a chapter milestone list; code assembles milestones deterministically."
+  }
+
+Output ONLY this exact XML structure:
+<book_ledger>
+<arc_summary>...</arc_summary>
+<entities>
+- **Name** (Ch.1→Ch.${(lastChapter?.throughChapterIndex ?? lastChapter?.chapterIndex ?? 0) + 1}): ...
+</entities>
+<open_threads>
+- [Ch.1] ...
+</open_threads>
+<inferred_focus>
+- ...
+</inferred_focus>${
+    chaptersNeedingMilestone.length > 0
+      ? `\n<missing_milestones>\n- [Ch.${chaptersNeedingMilestone[0].chapterIndex + 1}] ...\n</missing_milestones>`
+      : ""
+  }
+</book_ledger>`;
+
+  const blocks: string[] = [
+    `<book>${input.bookTitle}${input.bookAuthor ? ` — ${input.bookAuthor}` : ""}</book>`,
+  ];
+  if (tocText) blocks.push(`<toc>\n${tocText}\n</toc>`);
+  if (pinnedText) blocks.push(`<pinned_reader_focus>\n${pinnedText}\n</pinned_reader_focus>`);
+  if (dismissedText) blocks.push(`<dismissed_focus>\n${dismissedText}\n</dismissed_focus>`);
+  blocks.push(`<completed_chapters>\n${chaptersText}\n</completed_chapters>`);
+  blocks.push(prompt);
+
+  const context = normalizeContext({
+    systemPrompt: MEMORY_SYSTEM_PROMPT,
+    messages: [{ role: "user", content: [{ type: "text", text: blocks.join("\n\n") }], timestamp: Date.now() }],
+  });
+  const needsReasoningHeadroom = model.reasoning || model.provider.startsWith("custom-");
+  const targetMax = needsReasoningHeadroom ? LEDGER_ONLY_REASONING_MAX_TOKENS : LEDGER_ONLY_MAX_TOKENS;
+  const maxTokens = model.maxTokens > 0 ? Math.min(targetMax, model.maxTokens) : targetMax;
+  const stream = await streamFn(model, context, {
+    maxTokens,
+    signal,
+    apiKey,
+    cacheRetention: "none",
+    sessionId: crypto.randomUUID(),
+  });
+  const response = await stream.result();
+  if (response.stopReason === "aborted") throw new DOMException("Book ledger refresh aborted", "AbortError");
+  if (response.stopReason === "error") throw new Error(`Book ledger refresh failed: ${response.errorMessage || "Unknown error"}`);
+  const raw = response.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("").trim();
+  if (!raw) throw new Error("Book ledger refresh returned no text");
+  if (response.stopReason === "length" && !extractTag(raw, "book_ledger", [])) {
+    throw new Error("Book ledger output was truncated before completion");
+  }
+  return parseBookLedgerOnlyOutput(raw, input);
 }

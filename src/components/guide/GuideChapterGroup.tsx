@@ -33,6 +33,8 @@ import { useT } from "@/lib/i18n";
 interface GuideChapterGroupProps {
   run: GuideChapterRun;
   isLatestRun: boolean;
+  /** True when every block in `run.chapterIndex` is covered (allows generating a missing recap on demand). */
+  chapterCompleted?: boolean;
   /** Number of subsequent chapter runs after `run` on the active spine (for rollback confirmation copy). */
   subsequentRunsCount?: number;
   markersByAfterStep: ReadonlyMap<number, GuideTimelineMarker[]>;
@@ -57,7 +59,7 @@ interface GuideChapterGroupProps {
   onUndoLatestStep?: () => void;
   onRereadChapter?: (run: GuideChapterRun) => void;
   onRollbackChapter?: (run: GuideChapterRun) => void;
-  onRegenerateChapterMemory?: (chapterIndex: number, runAnchorId?: string | null) => void;
+  onRegenerateChapterMemory?: (chapterIndex: number, runAnchorId?: string | null, throughChapterIndex?: number) => void;
   onSwitchBranch: (anchorId: string, direction: -1 | 1) => void;
   editingQaId: string | null;
   editDraft: string;
@@ -99,6 +101,7 @@ export function GuideTimelineDivider({ marker }: { marker: GuideTimelineMarker }
 export function GuideChapterGroup({
   run,
   isLatestRun,
+  chapterCompleted = false,
   subsequentRunsCount = 0,
   markersByAfterStep,
   incompleteStepsByAfterStep,
@@ -346,6 +349,7 @@ export function GuideChapterGroup({
           chapterIndex={run.chapterIndex}
           runAnchorId={run.anchorEntryId}
           record={run.digest}
+          chapterCompleted={chapterCompleted}
           generating={run.digestGenerating}
           error={run.digestError}
           bookReady={bookReady}

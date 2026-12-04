@@ -472,6 +472,7 @@ export const en: { [K in MessageKey]: string } = {
   "guide.digest.generating": "Synthesizing chapter recap…",
   "guide.digest.failed": "Chapter recap failed",
   "guide.digest.retry": "Retry",
+  "guide.digest.generate": "Generate chapter recap",
   "guide.digest.regenerate": "Regenerate",
   "guide.digest.upgrade": "Upgrade recap",
   "guide.digest.expand": "Expand chapter recap",

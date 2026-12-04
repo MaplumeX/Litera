@@ -614,16 +614,41 @@ export function latestReaderFocusEntry(session: DecodedPiSession): DecodedReader
   return null;
 }
 
+/**
+ * Map off-spine `stepRevision` entry ids back to their spine `targetAnchorId`
+ * so legacy bundles anchored to a revision entry remain visible when that
+ * spine turn is active and stay isolated on rollback.
+ */
+function revisionTargetMap(session: DecodedPiSession): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const entry of session.entries) {
+    const rev = decodeStepRevision(entry);
+    if (rev) map.set(entry.id, rev.targetAnchorId);
+  }
+  return map;
+}
+
+function isMemoryAnchorOnSpine(
+  anchorId: string,
+  spineIds: ReadonlySet<string>,
+  revTargets: ReadonlyMap<string, string>,
+): boolean {
+  if (spineIds.has(anchorId)) return true;
+  const target = revTargets.get(anchorId);
+  return target !== undefined && spineIds.has(target);
+}
+
 /** Latest `chapter_bundle` carrying a rolling `ledger` anchored in `spinePrefix`, or null. */
 export function latestChapterBundleForEntries(
   session: DecodedPiSession,
   spinePrefix: readonly PiSessionEntry[],
 ): DecodedChapterBundle | null {
   const spineIds = new Set(spinePrefix.map((entry) => entry.id));
+  const revTargets = revisionTargetMap(session);
   for (let index = session.entries.length - 1; index >= 0; index -= 1) {
     const decoded = decodeChapterBundleEntry(session.entries[index]);
     if (!decoded || decoded.ref.skipped || !decoded.ledger) continue;
-    if (spineIds.has(decoded.ref.anchorId)) return decoded;
+    if (isMemoryAnchorOnSpine(decoded.ref.anchorId, spineIds, revTargets)) return decoded;
   }
   return null;
 }
@@ -1966,15 +1991,35 @@ export function sessionSummary(value: unknown): AgentSessionSummary {
 /**
  * The guided steps on the active branch, oldest first, each with the text of
  * the explanation that followed it (respecting active off-spine step revisions
- * when present). Side questions are left out.
+ * when present). Side questions are left out. `entryId` always stays on the
+ * active spine so off-spine memory anchors never point to revision entries.
  */
 export function guidedTurnRecords(
   session: DecodedPiSession,
   preferredRevisions?: ReadonlyMap<string, string>,
 ): Array<{ step: RecordedGuideStep; text: string; entryId: string }> {
+  const spine = activeBranch(session);
+  const spineTurnEndByTarget = new Map<string, string>();
+  let idx = 0;
+  while (idx < spine.length) {
+    const entry = spine[idx];
+    if (messageRole(entry) === "assistant") {
+      let end = idx + 1;
+      while (end < spine.length) {
+        const nextRole = messageRole(spine[end]);
+        if (nextRole !== "assistant" && nextRole !== "toolResult") break;
+        end += 1;
+      }
+      spineTurnEndByTarget.set(entry.id, spine[end - 1].id);
+      idx = end;
+      continue;
+    }
+    idx += 1;
+  }
+
   const turns: Array<{ step: RecordedGuideStep; text: string; entryId: string }> = [];
   let current: { step: RecordedGuideStep; text: string; entryId: string } | null = null;
-  const entries = applyActiveStepRevisions(activeBranch(session), session, preferredRevisions);
+  const entries = applyActiveStepRevisions(spine, session, preferredRevisions);
   for (const entry of entries) {
     const role = messageRole(entry);
     const step = role ? decodeGuide(entry.guide) : null;
@@ -1985,7 +2030,8 @@ export function guidedTurnRecords(
       current = null;
     } else if (role === "assistant" && current) {
       current.text += contentText(object(entry.message)?.content);
-      current.entryId = entry.id;
+      const rev = decodeStepRevision(entry);
+      current.entryId = rev ? (spineTurnEndByTarget.get(rev.targetAnchorId) ?? rev.targetAnchorId) : entry.id;
     }
   }
   return turns;
@@ -2007,19 +2053,22 @@ export function guideRecaps(session: DecodedPiSession): Array<Omit<GuideRecapMar
 }
 
 /**
- * The chapters covered by either off-spine `guideMemory` (`chapter_bundle`,
- * including `skipped: true`) or legacy on-spine `guideRecap` entries on the
- * active branch. Used by `dueRecap` and sliding-window eviction safety.
+ * The chapters covered by either off-spine `guideMemory` (`chapter_bundle`
+ * carrying a `digest` or `skipped: true`) or legacy on-spine `guideRecap`
+ * entries on the active branch. Used by `dueRecap` and sliding-window eviction
+ * safety. Ledger-only rebuild entries do not mark chapters as recapped.
  */
 export function guideRecapChapters(session: DecodedPiSession): Array<Omit<GuideRecapMarker, "role" | "text">> {
   const spine = activeBranch(session);
   const spineIds = new Set(spine.map((entry) => entry.id));
+  const revTargets = revisionTargetMap(session);
   const covered: Array<Omit<GuideRecapMarker, "role" | "text">> = guideRecaps(session).map(
     ({ text: _text, ...chapters }) => chapters,
   );
   for (const entry of session.entries) {
     const decoded = decodeChapterBundleEntry(entry);
-    if (!decoded || !spineIds.has(decoded.ref.anchorId)) continue;
+    if (!decoded || !isMemoryAnchorOnSpine(decoded.ref.anchorId, spineIds, revTargets)) continue;
+    if (!decoded.digest && !decoded.ref.skipped) continue;
     covered.push({
       chapterIndex: decoded.ref.chapterIndex,
       ...(decoded.ref.chapterTitle ? { chapterTitle: decoded.ref.chapterTitle } : {}),
@@ -2045,20 +2094,28 @@ export function guideMemorySnapshot(
   runtimeStatus?: {
     generatingChapters?: readonly number[];
     failedChapters?: Readonly<Record<number, string>>;
+    ledgerGenerating?: boolean;
+    ledgerError?: string;
   },
 ): GuideMemorySnapshot {
   const spine = activeBranch(session);
   const spineIds = new Set(spine.map((entry) => entry.id));
+  const revTargets = revisionTargetMap(session);
   const digests: Record<string, GuideChapterDigestRecord> = {};
   const bundledRanges = new Set<string>();
+  const bundledChapters = new Set<number>();
   let ledger: GuideBookLedgerRecord | null = null;
 
   for (const entry of session.entries) {
     const decoded = decodeChapterBundleEntry(entry);
-    if (!decoded || !spineIds.has(decoded.ref.anchorId)) continue;
+    if (!decoded || !isMemoryAnchorOnSpine(decoded.ref.anchorId, spineIds, revTargets)) continue;
     const rangeKey = guideDigestRangeKey(decoded.ref.chapterIndex, decoded.ref.throughChapterIndex);
     if (decoded.digest && !decoded.ref.skipped) {
       bundledRanges.add(rangeKey);
+      const endChapter = decoded.ref.throughChapterIndex ?? decoded.ref.chapterIndex;
+      for (let ch = decoded.ref.chapterIndex; ch <= endChapter; ch += 1) {
+        bundledChapters.add(ch);
+      }
       const mapKey = decoded.ref.runAnchorId ?? rangeKey;
       digests[mapKey] = {
         entryId: decoded.entryId,
@@ -2093,6 +2150,15 @@ export function guideMemorySnapshot(
     if (!recap) continue;
     const rangeKey = guideDigestRangeKey(recap.chapterIndex, recap.throughChapterIndex);
     if (bundledRanges.has(rangeKey)) continue;
+    const endChapter = recap.throughChapterIndex ?? recap.chapterIndex;
+    let allUpgraded = true;
+    for (let ch = recap.chapterIndex; ch <= endChapter; ch += 1) {
+      if (!bundledChapters.has(ch)) {
+        allUpgraded = false;
+        break;
+      }
+    }
+    if (allUpgraded) continue;
     const firstLine = recap.text.split(/\n+/).map((line) => line.trim()).find(Boolean) ?? "";
     digests[rangeKey] = {
       entryId: entry.id,
@@ -2123,6 +2189,8 @@ export function guideMemorySnapshot(
     dismissedInferred: focus?.dismissedInferred ?? [],
     generatingChapters: [...(runtimeStatus?.generatingChapters ?? [])],
     failedChapters: { ...(runtimeStatus?.failedChapters ?? {}) },
+    ...(runtimeStatus?.ledgerGenerating ? { ledgerGenerating: true } : {}),
+    ...(runtimeStatus?.ledgerError ? { ledgerError: runtimeStatus.ledgerError } : {}),
   };
 }
 

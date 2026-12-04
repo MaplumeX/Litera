@@ -797,14 +797,17 @@ export function projectGuideDocument({
       }
       if (!matchedDigest) {
         const allDigests = Object.values(guideMemory.digests);
+        const matchesRunRange = (item: GuideChapterDigestRecord) => {
+          if (item.runAnchorId && run.anchorEntryId && item.runAnchorId !== run.anchorEntryId) {
+            return false;
+          }
+          const end = item.throughChapterIndex ?? item.chapterIndex;
+          return run.chapterIndex >= item.chapterIndex && run.chapterIndex <= end;
+        };
         matchedDigest =
-          allDigests.find((item) => {
-            if (item.runAnchorId && run.anchorEntryId && item.runAnchorId !== run.anchorEntryId) {
-              return false;
-            }
-            const end = item.throughChapterIndex ?? item.chapterIndex;
-            return run.chapterIndex >= item.chapterIndex && run.chapterIndex <= end;
-          }) ?? null;
+          allDigests.find((item) => !item.digest.legacy && matchesRunRange(item)) ??
+          allDigests.find(matchesRunRange) ??
+          null;
       }
       run.digest = matchedDigest;
       run.digestGenerating = guideMemory.generatingChapters.includes(run.chapterIndex);

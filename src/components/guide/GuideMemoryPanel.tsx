@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import {
+  AlertCircle,
   BookOpen,
   Compass,
   HelpCircle,
@@ -41,6 +42,8 @@ interface GuideMemoryPanelProps {
   contextStats?: GuideContextStats | null;
   bookReady: boolean;
   isStreaming: boolean;
+  /** Whether at least one chapter has finished (gates manual ledger refresh). */
+  hasCompletedChapters?: boolean;
   readOnly?: boolean;
   mobile?: boolean;
   onJumpToChapter?: (chapterIndex: number) => void;
@@ -71,6 +74,7 @@ export function GuideMemoryPanel({
   contextStats,
   bookReady,
   isStreaming,
+  hasCompletedChapters = true,
   readOnly = false,
   mobile = false,
   onJumpToChapter,
@@ -92,10 +96,16 @@ export function GuideMemoryPanel({
     return key.length > 0 && !dismissedSet.has(key) && !pinnedSet.has(key);
   });
 
-  const isGenerating = (memory?.generatingChapters.length ?? 0) > 0;
+  const isGenerating =
+    Boolean(memory?.ledgerGenerating) || (memory?.generatingChapters.length ?? 0) > 0;
   const canEditFocus = !readOnly && bookReady && Boolean(onUpdateReaderFocus);
   const canRefresh =
-    !readOnly && bookReady && !isStreaming && !isGenerating && Boolean(onRefreshLedger);
+    !readOnly &&
+    bookReady &&
+    !isStreaming &&
+    !isGenerating &&
+    hasCompletedChapters &&
+    Boolean(onRefreshLedger);
 
   const handleAddFocus = (event: FormEvent) => {
     event.preventDefault();
@@ -162,6 +172,15 @@ export function GuideMemoryPanel({
 
   const bodyContent = (
     <div className={cn("flex-1 space-y-5 overflow-y-auto text-xs", mobile ? "px-4 py-3" : "px-5 py-4")}>
+      {memory?.ledgerError && (
+        <div
+          data-testid="guide-memory-ledger-error"
+          className="flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-destructive"
+        >
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 break-words">{memory.ledgerError}</span>
+        </div>
+      )}
       {/* Reader Focus (always available, even before Chapter 1 finishes) */}
       <section className="space-y-2.5">
         <div className="flex items-center gap-1.5 text-foreground">

@@ -623,8 +623,10 @@ describe("Guided sessions in the runtime",()=>{
       });
     }
 
-    // Background recap refresh ran with the revised Ch1 explanation
+    // Background recap refresh ran with the revised Ch1 explanation AND its refreshed digest is visible on the spine
     expect(requests.some((r)=>r.includes("Ch1 deeper revised explanation")&&r.includes("<retelling>"))).toBe(true);
+    const refreshedMemEvent=[...events].reverse().find((e)=>e.type==="guide_memory_updated");
+    expect(refreshedMemEvent && refreshedMemEvent.type==="guide_memory_updated" ? refreshedMemEvent.guideMemory.digests[ch1UserAnchor]?.digest.rawFallback : "").toContain("Recap of Ch1 v2");
 
     // Subsequent Q2 on Ch1 side-thread sees the revised explanation
     await runtime.promptSideThread(ch1UserAnchor,"Q2 after revision",{});
@@ -835,12 +837,184 @@ describe("Guided sessions in the runtime",()=>{
     const ch2Req=requests.find((r)=>r.includes("继续带读"))!;
     expect(ch2Req).toContain("Watch for institutional critiques");
 
-    // Now release the background Ch1 memory task; it lands off-spine cleanly.
+    // Now release the background Ch1 memory task; BOTH Ch1 and Ch2 catch up off-spine cleanly!
     releaseMemory();
     await runtime.settled();
     const memEvents=events.filter((e)=>e.type==="guide_memory_updated");
     const lastMem=memEvents.at(-1);
-    expect(lastMem && lastMem.type==="guide_memory_updated" ? lastMem.guideMemory.ledger?.chapterIndex : -1).toBe(0);
+    expect(lastMem && lastMem.type==="guide_memory_updated" ? lastMem.guideMemory.ledger?.chapterIndex : -1).toBe(1);
+    expect(lastMem && lastMem.type==="guide_memory_updated" ? Object.keys(lastMem.guideMemory.digests) : []).toHaveLength(2);
     expect(lastMem && lastMem.type==="guide_memory_updated" ? lastMem.guideMemory.pinnedFocus[0]?.text : "").toBe("Watch for institutional critiques");
+  });
+
+  it("upgrades a legacy chapter recap cleanly and rebuilds the whole-book ledger without overwriting chapter digests",async()=>{
+    const legacyRecapEntry:PiSessionEntry={
+      type:"custom_message",
+      id:"legacy-recap-1",
+      parentId:"a1",
+      timestamp:now,
+      customType:"guideRecap",
+      content:"Legacy Ch1 recap",
+      display:true,
+      details:{chapterIndex:0,chapterTitle:"One",text:"Old plain recap of chapter One."},
+    };
+    const ch1Entries:PiSessionEntry[]=[
+      {type:"message",id:"u1",parentId:null,timestamp:now,guideRequest:{},message:{role:"user",content:"带读第一章"}},
+      {type:"message",id:"a1-call",parentId:"u1",timestamp:now,message:{role:"assistant",content:[{type:"toolCall",id:"tc1",name:"guide_step",arguments:{chapterIndex:0,toBlock:3}}]}},
+      {type:"message",id:"t1",parentId:"a1-call",timestamp:now,guide:{from:{chapterIndex:0,chapterTitle:"One",block:0,snippet:"One 0"},to:{chapterIndex:0,chapterTitle:"One",block:3,snippet:"One 3"}},message:{role:"toolResult",toolCallId:"tc1",toolName:"guide_step",isError:false,content:[{type:"text",text:"ok"}]}},
+      {type:"message",id:"a1",parentId:"t1",timestamp:now,message:{role:"assistant",content:[{type:"text",text:"Ch1 detailed explanation"}]}},
+      legacyRecapEntry,
+      {type:"message",id:"u2",parentId:"legacy-recap-1",timestamp:now,guideRequest:{},message:{role:"user",content:"继续带读"}},
+      {type:"message",id:"a2-call",parentId:"u2",timestamp:now,message:{role:"assistant",content:[{type:"toolCall",id:"tc2",name:"guide_step",arguments:{chapterIndex:1}}]}},
+      {type:"message",id:"t2",parentId:"a2-call",timestamp:now,guide:{from:{chapterIndex:1,chapterTitle:"Two",block:0,snippet:"Two 0"},to:{chapterIndex:1,chapterTitle:"Two",block:1,snippet:"Two 1"}},message:{role:"toolResult",toolCallId:"tc2",toolName:"guide_step",isError:false,content:[{type:"text",text:"ok"}]}},
+      {type:"message",id:"a2",parentId:"t2",timestamp:now,message:{role:"assistant",content:[{type:"text",text:"Ch2 detailed explanation"}]}},
+      {
+        type:"guide_memory",
+        id:"ch2-bundle",
+        parentId:"a2",
+        timestamp:now,
+        guideMemory:{kind:"chapter_bundle",anchorId:"a2",runAnchorId:"u2",chapterIndex:1,chapterTitle:"Two"},
+        digest:{thesis:"Ch2 existing structured thesis.",milestone:"Ch2 milestone.",points:["Ch2 point"],anchors:[],quotes:[]},
+      },
+    ];
+    const upgradedCh1Reply=`<chapter_digest>
+<thesis>Ch1 upgraded structured thesis.</thesis>
+<milestone>Ch1 upgraded milestone.</milestone>
+<points>
+- Upgraded point one.
+</points>
+<anchors>
+- **Core Idea**: Upgraded anchor note.
+</anchors>
+<quotes>
+</quotes>
+</chapter_digest>`;
+    const rebuiltLedgerReply=`<book_ledger>
+<arc_summary>Whole-book synthesis covering both Chapter 1 and Chapter 2.</arc_summary>
+<entities>
+- **Core Idea** (Ch.1→Ch.2): Tracked across both chapters.
+</entities>
+<open_threads>
+- [Ch.2] Open thread from Ch2.
+</open_threads>
+<inferred_focus>
+</inferred_focus>
+</book_ledger>`;
+
+    let current:DecodedPiSession={header:{type:"session",version:3,id:"s1",timestamp:now,cwd:"",kind:"guided"},entries:[...ch1Entries],leafId:"a2"};
+    const sessions:SessionPort={
+      create:async()=>current,
+      list:async()=>[],
+      load:async()=>({...current,entries:[...current.entries]}),
+      delete:async()=>{},
+      append:async(_b,_s,_l,entries)=>{
+        const leaf=entries.at(-1)?.id??null;
+        const offSpine=entries.every(isOffSpineEntry);
+        current={...current,entries:[...current.entries,...entries],leafId:offSpine?current.leafId:leaf};
+        return leaf;
+      },
+    };
+    const book:BookContentPort={
+      open:async()=>{},
+      metadata:async()=>({title:"T",author:"A",language:"en",totalChapters:2}),
+      toc:async()=>toc,
+      readChapter:async()=>({chapterIndex:0,chapterNumber:1,part:0,totalParts:2,fromBlock:0,toBlock:1,totalBlocks:4,text:"chapter"}),
+      guideBlocks:async(chapterIndex)=>(snippets[chapterIndex]??[]).map((snippet)=>({snippet,chars:10,heading:0,part:0})),
+      locateGuideBlock:async()=>null,
+      search:async()=>[],
+      close:()=>{},
+    };
+    const faux=createFauxCore({tokensPerSecond:10_000});
+    faux.setResponses([upgradedCh1Reply,rebuiltLedgerReply].map((r)=>fauxAssistantMessage(r)));
+    const requests:string[]=[];
+    const events:AgentEvent[]=[];
+    const config:RuntimeConfig={provider:"custom-test",model:"model",api:faux.api,baseUrl:"https://example.test/v1",apiKey:"secret",thinkingLevel:"off"};
+    const runtime=new LiteraAgentRuntime({
+      sessions,
+      book,
+      loadConfig:async()=>config,
+      loadStream:async()=>((requestModel,context,options)=>{
+        requests.push(JSON.stringify(context.messages));
+        return faux.streamSimple(requestModel,context,options);
+      }),
+    });
+    runtime.subscribe((e)=>events.push(e));
+    await runtime.openBook("book",new ArrayBuffer(1));
+    await runtime.switchSession("s1");
+
+    // 1. Upgrade legacy Ch1 recap -> structured digest replaces legacy card cleanly.
+    await runtime.regenerateChapterMemory(0,"u1");
+    await runtime.settled();
+    const afterUpgrade=[...events].reverse().find((e)=>e.type==="guide_memory_updated");
+    expect(afterUpgrade && afterUpgrade.type==="guide_memory_updated" ? afterUpgrade.guideMemory.digests["u1"]?.digest : null).toMatchObject({
+      thesis:"Ch1 upgraded structured thesis.",
+      points:["Upgraded point one."],
+    });
+    expect(afterUpgrade && afterUpgrade.type==="guide_memory_updated" ? Object.values(afterUpgrade.guideMemory.digests).some((d)=>d.digest.legacy) : true).toBe(false);
+
+    // 2. Refresh whole-book ledger -> synthesizes BOTH Ch1 and Ch2 without overwriting Ch2's existing structured digest!
+    await runtime.refreshBookLedger();
+    await runtime.settled();
+    const ledgerPrompt=requests[requests.length-1];
+    expect(ledgerPrompt).toContain("Ch1 upgraded structured thesis.");
+    expect(ledgerPrompt).toContain("Ch2 existing structured thesis.");
+    const afterLedger=[...events].reverse().find((e)=>e.type==="guide_memory_updated");
+    expect(afterLedger && afterLedger.type==="guide_memory_updated" ? afterLedger.guideMemory.ledger?.ledger.arcSummary : "").toContain("Whole-book synthesis");
+    expect(afterLedger && afterLedger.type==="guide_memory_updated" ? afterLedger.guideMemory.ledger?.ledger.milestones.map((m)=>m.chapterIndex) : []).toEqual([0,1]);
+    expect(afterLedger && afterLedger.type==="guide_memory_updated" ? afterLedger.guideMemory.digests["u2"]?.digest.thesis : "").toBe("Ch2 existing structured thesis.");
+  });
+
+  it("reports a clear error and clears generating state when chapter memory generation times out",async()=>{
+    const singleToc=[{index:0,label:"One",ancestors:[],depth:0,hrefs:["c1.xhtml"],chars:2000,parts:1,blocks:2,partStarts:[0]}];
+    const singleSnippets:Record<number,string[]>={0:["One 0","One 1"]};
+    let current:DecodedPiSession={header:{type:"session",version:3,id:"s1",timestamp:now,cwd:"",kind:"guided"},entries:[],leafId:null};
+    const sessions:SessionPort={
+      create:async()=>current,
+      list:async()=>[],
+      load:async()=>({...current,entries:[...current.entries]}),
+      delete:async()=>{},
+      append:async(_b,_s,_l,entries)=>{current={...current,entries:[...current.entries,...entries],leafId:entries.every(isOffSpineEntry)?current.leafId:(entries.at(-1)?.id??null)};return entries.at(-1)?.id??null;},
+    };
+    const book:BookContentPort={
+      open:async()=>{},
+      metadata:async()=>({title:"T",author:"A",language:"en",totalChapters:1}),
+      toc:async()=>singleToc,
+      readChapter:async()=>({chapterIndex:0,chapterNumber:1,part:0,totalParts:1,fromBlock:0,toBlock:1,totalBlocks:2,text:"chapter"}),
+      guideBlocks:async(chapterIndex)=>(singleSnippets[chapterIndex]??[]).map((snippet)=>({snippet,chars:10,heading:0,part:0})),
+      locateGuideBlock:async()=>null,
+      search:async()=>[],
+      close:()=>{},
+    };
+    const faux=createFauxCore({tokensPerSecond:10_000});
+    faux.setResponses([takeStep({chapterIndex:0,toBlock:1}),"Ch1 full explanation","title"].map((r)=>typeof r==="string"?fauxAssistantMessage(r):r));
+    const config:RuntimeConfig={provider:"custom-test",model:"model",api:faux.api,baseUrl:"https://example.test/v1",apiKey:"secret",thinkingLevel:"off"};
+    const events:AgentEvent[]=[];
+    const runtime=new LiteraAgentRuntime({
+      sessions,
+      book,
+      memoryTaskTimeoutMs:40,
+      loadConfig:async()=>config,
+      loadStream:async()=>((requestModel,context,options)=>{
+        const serialized=JSON.stringify(context.messages);
+        if(serialized.includes("<chapter_digest>")){
+          return {
+            [Symbol.asyncIterator]:async function*(){},
+            result:()=>new Promise((_resolve,reject)=>{
+              options?.signal?.addEventListener("abort",()=>reject(new DOMException("Aborted","AbortError")),{once:true});
+            }),
+          } as unknown as ReturnType<typeof faux.streamSimple>;
+        }
+        return faux.streamSimple(requestModel,context,options);
+      }),
+    });
+    runtime.subscribe((e)=>events.push(e));
+    await runtime.openBook("book",new ArrayBuffer(1));
+    await runtime.newSession(undefined,"guided");
+    await runtime.prompt("带读第一章",{guideRequest:{}});
+    await runtime.settled();
+
+    const lastMem=[...events].reverse().find((e)=>e.type==="guide_memory_updated");
+    expect(lastMem && lastMem.type==="guide_memory_updated" ? lastMem.guideMemory.generatingChapters : [-1]).toEqual([]);
+    expect(lastMem && lastMem.type==="guide_memory_updated" ? lastMem.guideMemory.failedChapters[0] : "").toContain("超时");
   });
 });

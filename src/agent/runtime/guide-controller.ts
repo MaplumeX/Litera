@@ -44,6 +44,7 @@ export type GuideRuntimePort = Pick<
   | "updateReaderFocus"
   | "regenerateChapterMemory"
   | "refreshBookLedger"
+  | "guideFinishedChapters"
   | "nextGuideStep"
   | "guideStepAfterChapter"
   | "guideStepAtHref"
@@ -346,12 +347,20 @@ export class GuideController {
     return this.runtime.updateReaderFocus(update);
   }
 
-  regenerateChapterMemory(chapterIndex: number, runAnchorId?: string | null): Promise<void> {
-    return this.runtime.regenerateChapterMemory(chapterIndex, runAnchorId);
+  regenerateChapterMemory(
+    chapterIndex: number,
+    runAnchorId?: string | null,
+    throughChapterIndex?: number,
+  ): Promise<void> {
+    return this.runtime.regenerateChapterMemory(chapterIndex, runAnchorId, throughChapterIndex);
   }
 
   refreshBookLedger(): Promise<void> {
     return this.runtime.refreshBookLedger();
+  }
+
+  finishedChapters(): Promise<number[]> {
+    return this.runtime.guideFinishedChapters();
   }
 }
 

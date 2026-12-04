@@ -241,6 +241,10 @@ export interface GuideMemorySnapshot {
   generatingChapters: number[];
   /** Chapters whose most recent background memory generation failed. */
   failedChapters: Record<number, string>;
+  /** True while a manual whole-book ledger rebuild is running. */
+  ledgerGenerating?: boolean;
+  /** Error message when the most recent manual ledger rebuild failed. */
+  ledgerError?: string;
 }
 
 export interface BranchOption {
