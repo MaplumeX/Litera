@@ -23,6 +23,7 @@ interface PreferencesResponse {
   theme?: string;
   fontSize?: number;
   fontFamily?: string;
+  fontWeight?: number;
   lineHeight?: number | string;
   contentWidth?: number;
   pagePadding?: number;
@@ -48,6 +49,7 @@ function normalizePreferences(response: PreferencesResponse | null | undefined):
     theme: theme && (THEMES as readonly string[]).includes(theme) ? theme : DEFAULT_THEME,
     fontSize: response?.fontSize,
     fontFamily: isFontFamily(response?.fontFamily) ? response?.fontFamily : undefined,
+    fontWeight: response?.fontWeight,
     lineHeight: migrateLineHeight(response?.lineHeight),
     contentWidth: response?.contentWidth ?? split?.contentWidth,
     pagePadding: response?.pagePadding ?? split?.pagePadding,
@@ -74,6 +76,7 @@ export function usePreferences() {
         theme: next.theme,
         fontSize: next.fontSize,
         fontFamily: next.fontFamily,
+        fontWeight: next.fontWeight,
         lineHeight: next.lineHeight,
         contentWidth: next.contentWidth,
         pagePadding: next.pagePadding,

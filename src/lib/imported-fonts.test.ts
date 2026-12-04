@@ -68,6 +68,13 @@ describe("importedFontFaceCss", () => {
     expect(css).toContain('format("opentype"); font-weight: 700; font-style: italic;');
   });
 
+  it("emits a weight range for variable fonts", () => {
+    const css = importedFontFaceCss([
+      font({ id: "vf", weight: 400, weightRange: [200, 900], path: "/data/fonts/vf.ttf" }),
+    ]);
+    expect(css).toContain('font-weight: 200 900; font-style: normal;');
+  });
+
   it("escapes quotes in family names", () => {
     expect(importedFontFaceCss([font({ family: 'Odd "Name"' })])).toContain(
       'font-family: "Odd \\"Name\\"";',

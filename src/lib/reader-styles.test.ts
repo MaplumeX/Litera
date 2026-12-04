@@ -13,6 +13,7 @@ describe("normalizeSettings", () => {
     expect(normalizeSettings()).toEqual({
       fontSize: 16,
       fontFamily: "serif",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 1.7,
       contentWidth: 42,
@@ -36,6 +37,7 @@ describe("normalizeSettings", () => {
     ).toEqual({
       fontSize: 18,
       fontFamily: "monospace",
+      fontWeight: 400,
       theme: "system",
       lineHeight: 1.4,
       contentWidth: 52,
@@ -107,6 +109,17 @@ describe("normalizeSettings", () => {
     });
   });
 
+  it("normalizes fontWeight with defaults, clamping, snapping, and override precedence", () => {
+    expect(normalizeSettings()).toMatchObject({ fontWeight: 400 });
+    expect(normalizeSettings({ fontWeight: 100 })).toMatchObject({ fontWeight: 300 });
+    expect(normalizeSettings({ fontWeight: 900 })).toMatchObject({ fontWeight: 700 });
+    expect(normalizeSettings({ fontWeight: 460 })).toMatchObject({ fontWeight: 450 });
+    expect(normalizeSettings({ fontWeight: 550 }, { fontWeight: 350 })).toMatchObject({
+      fontWeight: 550,
+    });
+    expect(normalizeSettings({}, { fontWeight: 500 })).toMatchObject({ fontWeight: 500 });
+  });
+
   it("normalizes columnCount with defaults, clamping, and override precedence", () => {
     // missing everywhere → default 2
     expect(normalizeSettings()).toMatchObject({ columnCount: 2 });
@@ -157,6 +170,7 @@ describe("generateStylesCss", () => {
       {
         fontSize: 16,
         fontFamily: "Literata",
+        fontWeight: 400,
         theme: "light",
         lineHeight: 1.7,
         contentWidth: 42,
@@ -180,6 +194,7 @@ describe("generateStylesCss", () => {
     const css = generateStylesCss({
       fontSize: 16,
       fontFamily: "serif",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 2,
       contentWidth: 36,
@@ -209,6 +224,7 @@ describe("generateStylesCss", () => {
     const css = generateStylesCss({
       fontSize: 16,
       fontFamily: "Noto Sans",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 1.7,
       contentWidth: 42,
@@ -228,6 +244,7 @@ describe("generateStylesCss", () => {
     const css = generateStylesCss({
       fontSize: 16,
       fontFamily: 'Foo\\Bar "Q"',
+      fontWeight: 400,
       theme: "light",
       lineHeight: 1.7,
       contentWidth: 42,
@@ -246,6 +263,7 @@ describe("generateStylesCss", () => {
     const css = generateStylesCss({
       fontSize: 16,
       fontFamily: "serif",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 2,
       contentWidth: 36,
@@ -260,7 +278,7 @@ describe("generateStylesCss", () => {
     });
     expect(css).toContain(
       '@namespace epub url("http://www.idpf.org/2007/ops");' +
-        "html, body { font-family: serif; font-size: 16px !important; line-height: 2; letter-spacing: 0.02em; max-width: 36em; margin-inline: auto; padding-inline: 1.25rem; text-align: justify; }\n" +
+        "html, body { font-family: serif; font-size: 16px !important; font-weight: 400 !important; line-height: 2; letter-spacing: 0.02em; max-width: 36em; margin-inline: auto; padding-inline: 1.25rem; text-align: justify; }\n" +
         "p { margin-block-end: 1.1em !important; text-indent: 2em !important; }\n",
     );
     expect(css).toContain(':where(table:not([border="0"], [role="presentation"])) { border-collapse: collapse; margin-block: 1em; }');
@@ -281,6 +299,7 @@ describe("generateStylesCss", () => {
     const css = generateStylesCss({
       fontSize: 16,
       fontFamily: "serif",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 1.7,
       contentWidth: 42,
@@ -307,6 +326,7 @@ describe("generateStylesCss", () => {
     const css = generateStylesCss({
       fontSize: 16,
       fontFamily: "serif",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 1.7,
       contentWidth: 42,
@@ -370,6 +390,7 @@ describe("generateStylesCss", () => {
     const css = generateStylesCss({
       fontSize: 16,
       fontFamily: "Noto Sans",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 1.7,
       contentWidth: 42,
@@ -395,6 +416,7 @@ describe("generateStylesCss", () => {
     const css = generateStylesCss({
       fontSize: 18,
       fontFamily: "serif",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 2,
       contentWidth: 36,
@@ -430,6 +452,7 @@ describe("generateStylesCss", () => {
     const fontOnly = generateStylesCss({
       fontSize: 16,
       fontFamily: "serif",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 1.7,
       contentWidth: 42,
@@ -448,6 +471,7 @@ describe("generateStylesCss", () => {
     const layoutOnly = generateStylesCss({
       fontSize: 16,
       fontFamily: "serif",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 1.7,
       contentWidth: 42,
@@ -468,6 +492,7 @@ describe("generateStylesCss", () => {
     const css = generateStylesCss({
       fontSize: 16,
       fontFamily: "serif",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 1.7,
       contentWidth: 42,
@@ -495,6 +520,7 @@ describe("generateStylesCss", () => {
 const DARK_STYLES = {
   fontSize: 16,
   fontFamily: "serif",
+  fontWeight: 400,
   theme: "dark",
   lineHeight: 1.7,
   contentWidth: 42,
@@ -576,6 +602,15 @@ describe("bookSettingsSnapshot", () => {
     });
   });
 
+  it("treats fontWeight as a real override and can omit it to restore the default", () => {
+    expect(isTypographyOverridden({ fontWeight: 550 }, "fontWeight")).toBe(true);
+    expect(isTypographyOverridden({}, "fontWeight")).toBe(false);
+    expect(bookSettingsSnapshot({ fontWeight: 550 })).toEqual({ fontWeight: 550 });
+    expect(
+      bookSettingsSnapshot({ fontWeight: 550, textAlign: "justify" }, undefined, "fontWeight"),
+    ).toEqual({ textAlign: "justify" });
+  });
+
   it("treats columnCount as a real override and can omit it to restore the default", () => {
     expect(isTypographyOverridden({ columnCount: 3 }, "columnCount")).toBe(true);
     expect(isTypographyOverridden({}, "columnCount")).toBe(false);
@@ -591,6 +626,7 @@ describe("generatePreviewCss", () => {
     const css = generatePreviewCss({
       fontSize: 18,
       fontFamily: "serif",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 2,
       contentWidth: 36,
@@ -606,6 +642,7 @@ describe("generatePreviewCss", () => {
     expect(css).toContain(".litera-typography-preview p {");
     expect(css).toContain("font-family: serif;");
     expect(css).toContain("font-size: 18px");
+    expect(css).toContain("font-weight: 400");
     expect(css).toContain("line-height: 2");
     expect(css).toContain("letter-spacing: 0.02em");
     expect(css).toContain("max-width: 36em");
@@ -620,6 +657,7 @@ describe("generatePreviewCss", () => {
     const css = generatePreviewCss({
       fontSize: 16,
       fontFamily: "serif",
+      fontWeight: 400,
       theme: "dark",
       lineHeight: 1.7,
       contentWidth: 42,
@@ -641,6 +679,7 @@ describe("generatePreviewCss", () => {
     const css = generatePreviewCss({
       fontSize: 16,
       fontFamily: "Noto Sans",
+      fontWeight: 400,
       theme: "light",
       lineHeight: 1.7,
       contentWidth: 42,

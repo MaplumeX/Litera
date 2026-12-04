@@ -345,6 +345,7 @@ export const en: { [K in MessageKey]: string } = {
   "settings.override.off": "Off",
   "settings.override.on": "On",
   "settings.slider.fontSize": "Font size",
+  "settings.slider.fontWeight": "Font weight",
   "settings.slider.lineHeight": "Line height",
   "settings.slider.pagePadding": "Side padding",
   "settings.slider.letterSpacing": "Letter spacing",

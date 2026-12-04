@@ -16,6 +16,7 @@ const VALID_TEXT_ALIGNS: [&str; 2] = ["start", "justify"];
 const VALID_UI_ACCENTS: [&str; 5] = ["cobalt", "violet", "pine", "amber", "graphite"];
 const UI_FONT_SIZE_RANGE: (i64, i64) = (12, 20);
 const FONT_SIZE_RANGE: (f64, f64) = (12.0, 32.0);
+const FONT_WEIGHT_RANGE: (i64, i64) = (300, 700);
 const LINE_HEIGHT_RANGE: (f64, f64) = (1.2, 2.4);
 const CONTENT_WIDTH_RANGE: (f64, f64) = (28.0, 60.0);
 const PAGE_PADDING_RANGE: (f64, f64) = (0.5, 4.0);
@@ -30,6 +31,10 @@ fn default_font_size() -> f64 {
 
 fn default_font_family() -> String {
     "serif".to_string()
+}
+
+fn default_font_weight() -> i64 {
+    400
 }
 
 fn default_line_height() -> f64 {
@@ -85,6 +90,12 @@ fn clamp_column_count(value: Option<i64>) -> i64 {
         .clamp(COLUMN_COUNT_RANGE.0, COLUMN_COUNT_RANGE.1)
 }
 
+fn clamp_font_weight(value: Option<i64>) -> i64 {
+    value
+        .unwrap_or_else(default_font_weight)
+        .clamp(FONT_WEIGHT_RANGE.0, FONT_WEIGHT_RANGE.1)
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PreferencesDataRaw {
@@ -94,6 +105,8 @@ struct PreferencesDataRaw {
     font_size: Option<f64>,
     #[serde(default)]
     font_family: Option<String>,
+    #[serde(default)]
+    font_weight: Option<i64>,
     #[serde(default, deserialize_with = "deserialize_optional_line_height")]
     line_height: Option<f64>,
     #[serde(default)]
@@ -125,6 +138,7 @@ struct PreferencesData {
     theme: String,
     font_size: f64,
     font_family: String,
+    font_weight: i64,
     line_height: f64,
     content_width: f64,
     page_padding: f64,
@@ -156,6 +170,7 @@ impl From<PreferencesDataRaw> for PreferencesData {
                 default_font_size(),
             ),
             font_family: raw.font_family.unwrap_or_else(default_font_family),
+            font_weight: clamp_font_weight(raw.font_weight),
             line_height: clamp_or_default(
                 raw.line_height,
                 LINE_HEIGHT_RANGE.0,
@@ -216,6 +231,7 @@ impl Default for PreferencesData {
             theme: "light".to_string(),
             font_size: default_font_size(),
             font_family: default_font_family(),
+            font_weight: default_font_weight(),
             line_height: default_line_height(),
             content_width: default_content_width(),
             page_padding: default_page_padding(),
@@ -245,6 +261,7 @@ pub struct PreferencesResponse {
     pub theme: String,
     pub font_size: f64,
     pub font_family: String,
+    pub font_weight: i64,
     pub line_height: f64,
     pub content_width: f64,
     pub page_padding: f64,
@@ -263,6 +280,7 @@ impl From<PreferencesData> for PreferencesResponse {
             theme: data.theme,
             font_size: data.font_size,
             font_family: data.font_family,
+            font_weight: data.font_weight,
             line_height: data.line_height,
             content_width: data.content_width,
             page_padding: data.page_padding,
@@ -283,6 +301,7 @@ pub(crate) struct PreferencesPatch {
     theme: Option<String>,
     font_size: Option<f64>,
     font_family: Option<String>,
+    font_weight: Option<i64>,
     line_height: Option<f64>,
     content_width: Option<f64>,
     page_padding: Option<f64>,
@@ -300,6 +319,7 @@ impl PreferencesPatch {
         self.theme.is_none()
             && self.font_size.is_none()
             && self.font_family.is_none()
+            && self.font_weight.is_none()
             && self.line_height.is_none()
             && self.content_width.is_none()
             && self.page_padding.is_none()
@@ -526,6 +546,9 @@ impl PreferencesStore {
         if let Some(font_family) = patch.font_family {
             data.font_family = font_family;
         }
+        if let Some(font_weight) = patch.font_weight {
+            data.font_weight = font_weight;
+        }
         if let Some(line_height) = patch.line_height {
             data.line_height = line_height;
         }
@@ -675,6 +698,13 @@ fn validate_patch(patch: &PreferencesPatch) -> AppResult<()> {
             return Err(AppError::invalid_input("Unsupported fontFamily"));
         }
     }
+    if let Some(font_weight) = patch.font_weight {
+        if !(FONT_WEIGHT_RANGE.0..=FONT_WEIGHT_RANGE.1).contains(&font_weight) {
+            return Err(AppError::invalid_input(
+                "fontWeight must be an integer between 300 and 700",
+            ));
+        }
+    }
     if let Some(line_height) = patch.line_height {
         if !in_typography_range(line_height, LINE_HEIGHT_RANGE.0, LINE_HEIGHT_RANGE.1) {
             return Err(AppError::invalid_input(
@@ -761,6 +791,7 @@ pub async fn save_preferences(
     theme: Option<String>,
     font_size: Option<f64>,
     font_family: Option<String>,
+    font_weight: Option<i64>,
     line_height: Option<f64>,
     content_width: Option<f64>,
     page_padding: Option<f64>,
@@ -778,6 +809,7 @@ pub async fn save_preferences(
             theme,
             font_size,
             font_family,
+            font_weight,
             line_height,
             content_width,
             page_padding,
@@ -875,6 +907,7 @@ mod tests {
         assert_eq!(data.theme, "light");
         assert_eq!(data.font_size, 16.0);
         assert_eq!(data.font_family, "serif");
+        assert_eq!(data.font_weight, 400);
         assert_eq!(data.line_height, 1.7);
         assert_eq!(data.content_width, 42.0);
         assert_eq!(data.page_padding, 1.75);
@@ -987,6 +1020,7 @@ mod tests {
         assert_eq!(prefs.theme, "light");
         assert_eq!(prefs.font_size, 16.0);
         assert_eq!(prefs.font_family, "serif");
+        assert_eq!(prefs.font_weight, 400);
         assert_eq!(prefs.line_height, 1.7);
         assert_eq!(prefs.content_width, 42.0);
         assert_eq!(prefs.page_padding, 1.75);
@@ -1159,9 +1193,35 @@ mod tests {
             .expect_err("out of range lineHeight");
         assert_eq!(error.code, crate::error::AppErrorCode::InvalidInput);
 
+        let weight_error = store
+            .save(PreferencesPatch {
+                font_weight: Some(200),
+                ..PreferencesPatch::default()
+            })
+            .expect_err("out of range fontWeight");
+        assert_eq!(weight_error.code, crate::error::AppErrorCode::InvalidInput);
+
         let prefs = store.get().expect("get");
         assert_eq!(prefs.theme, "dark");
         assert_eq!(prefs.line_height, 1.7);
+        assert_eq!(prefs.font_weight, 400);
+    }
+
+    #[test]
+    fn save_font_weight_persists() {
+        let (directory, store) = test_store();
+        store
+            .save(PreferencesPatch {
+                font_weight: Some(550),
+                ..PreferencesPatch::default()
+            })
+            .expect("save fontWeight");
+        assert_eq!(store.get().expect("get").font_weight, 550);
+
+        drop(store);
+        let recovered =
+            PreferencesStore::initialize(directory.path().to_path_buf()).expect("reinit");
+        assert_eq!(recovered.get().expect("get recovered").font_weight, 550);
     }
 
     #[test]

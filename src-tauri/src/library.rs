@@ -33,6 +33,7 @@ const MAX_COVER_BYTES: usize = 20 * 1024 * 1024;
 const COVER_MAX_EDGE: u32 = 512;
 const COVER_JPEG_QUALITY: u8 = 85;
 const FONT_SIZE_RANGE: (f64, f64) = (12.0, 32.0);
+const FONT_WEIGHT_RANGE: (i64, i64) = (300, 700);
 const LINE_HEIGHT_RANGE: (f64, f64) = (1.2, 2.4);
 const CONTENT_WIDTH_RANGE: (f64, f64) = (28.0, 60.0);
 const PAGE_PADDING_RANGE: (f64, f64) = (0.5, 4.0);
@@ -70,6 +71,8 @@ pub struct ReadingSettings {
     pub font_size: Option<f64>,
     #[serde(rename = "fontFamily", skip_serializing_if = "Option::is_none")]
     pub font_family: Option<String>,
+    #[serde(rename = "fontWeight", default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
     #[serde(
@@ -113,6 +116,7 @@ impl ReadingSettings {
     fn is_empty(&self) -> bool {
         self.font_size.is_none()
             && self.font_family.is_none()
+            && self.font_weight.is_none()
             && self.theme.is_none()
             && self.line_height.is_none()
             && self.page_margin.is_none()
@@ -3040,6 +3044,13 @@ fn validate_settings(settings: &ReadingSettings) -> AppResult<()> {
             return Err(AppError::invalid_input("Unsupported fontFamily"));
         }
     }
+    if let Some(font_weight) = settings.font_weight {
+        if !(FONT_WEIGHT_RANGE.0..=FONT_WEIGHT_RANGE.1).contains(&font_weight) {
+            return Err(AppError::invalid_input(
+                "fontWeight must be an integer between 300 and 700",
+            ));
+        }
+    }
     if let Some(theme) = &settings.theme {
         if !VALID_THEMES.contains(&theme.as_str()) {
             return Err(AppError::invalid_input("Unsupported theme"));
@@ -5043,6 +5054,7 @@ mod tests {
                 Some(ReadingSettings {
                     font_size: Some(18.0),
                     font_family: Some("serif".to_string()),
+                    font_weight: Some(500),
                     line_height: Some(2.0),
                     content_width: Some(52.0),
                     page_padding: Some(2.5),
@@ -5066,6 +5078,7 @@ mod tests {
             .expect("settings");
         assert_eq!(settings.font_size, Some(18.0));
         assert_eq!(settings.font_family.as_deref(), Some("serif"));
+        assert_eq!(settings.font_weight, Some(500));
         assert_eq!(settings.line_height, Some(2.0));
         assert_eq!(settings.content_width, Some(52.0));
         assert_eq!(settings.page_padding, Some(2.5));
@@ -5074,6 +5087,21 @@ mod tests {
         assert_eq!(settings.letter_spacing, Some(0.02));
         assert_eq!(settings.paragraph_spacing, Some(1.1));
         assert_eq!(settings.first_line_indent, Some(2.0));
+
+        let err = store
+            .update_reading_state(
+                &id,
+                None,
+                Some(ReadingSettings {
+                    font_weight: Some(800),
+                    ..ReadingSettings::default()
+                }),
+                None,
+                None,
+                None,
+            )
+            .expect_err("out of range fontWeight");
+        assert_eq!(err.code, AppErrorCode::InvalidInput);
     }
 
     #[test]

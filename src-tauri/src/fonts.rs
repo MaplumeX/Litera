@@ -33,6 +33,9 @@ pub struct ImportedFont {
     pub id: String,
     pub family: String,
     pub weight: u16,
+    /// `[min, max]` of the variable `wght` axis when present.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weight_range: Option<[u16; 2]>,
     pub italic: bool,
     /// The picked file's display name, for the management list.
     pub file_name: String,
@@ -53,6 +56,8 @@ struct StoredFont {
     id: String,
     family: String,
     weight: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    weight_range: Option<[u16; 2]>,
     italic: bool,
     file_name: String,
     extension: String,
@@ -74,6 +79,7 @@ pub struct FontStore {
 struct ParsedFace {
     family: String,
     weight: u16,
+    weight_range: Option<[u16; 2]>,
     italic: bool,
     extension: &'static str,
 }
@@ -121,6 +127,7 @@ impl FontStore {
             id: font.id.clone(),
             family: font.family.clone(),
             weight: font.weight,
+            weight_range: font.weight_range,
             italic: font.italic,
             file_name: font.file_name.clone(),
             path: self.font_path(font).to_string_lossy().into_owned(),
@@ -163,9 +170,13 @@ impl FontStore {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut index = self.read_index()?;
-        if let Some(existing) = index.fonts.iter().find(|font| font.id == id) {
-            if self.font_path(existing).is_file() {
-                return Ok(self.to_public(existing));
+        if let Some(pos) = index.fonts.iter().position(|font| font.id == id) {
+            if self.font_path(&index.fonts[pos]).is_file() {
+                if index.fonts[pos].weight_range != face.weight_range {
+                    index.fonts[pos].weight_range = face.weight_range;
+                    self.write_index(&index)?;
+                }
+                return Ok(self.to_public(&index.fonts[pos]));
             }
         }
         index.fonts.retain(|font| font.id != id);
@@ -173,6 +184,7 @@ impl FontStore {
             id,
             family: face.family,
             weight: face.weight,
+            weight_range: face.weight_range,
             italic: face.italic,
             file_name,
             extension: face.extension.to_string(),
@@ -232,9 +244,23 @@ fn parse_face(bytes: &[u8]) -> AppResult<ParsedFace> {
     Ok(ParsedFace {
         family,
         weight: face.weight().to_number().clamp(1, 1000),
+        weight_range: variable_weight_range(&face),
         italic: face.is_italic() || face.is_oblique(),
         extension,
     })
+}
+
+/// If the face is a variable font with a `wght` axis, return its `[min, max]`
+/// range so `@font-face` enables smooth weight interpolation instead of faux bold.
+fn variable_weight_range(face: &ttf_parser::Face) -> Option<[u16; 2]> {
+    const WGHT: ttf_parser::Tag = ttf_parser::Tag::from_bytes(b"wght");
+    let axis = face.variation_axes().into_iter().find(|a| a.tag == WGHT)?;
+    if !axis.min_value.is_finite() || !axis.max_value.is_finite() {
+        return None;
+    }
+    let min = axis.min_value.round().clamp(1.0, 1000.0) as u16;
+    let max = axis.max_value.round().clamp(1.0, 1000.0) as u16;
+    (min < max).then_some([min, max])
 }
 
 /// The typographic family (name ID 16) when present, so a family's weights
@@ -328,6 +354,15 @@ mod tests {
     /// The smallest face `ttf-parser` accepts: `head`, `hhea`, `maxp`, `OS/2`
     /// and a `name` table with the given (name ID, language, family) records.
     fn build_font(names: &[(u16, u16, &str)], weight: u16, italic: bool) -> Vec<u8> {
+        build_font_with_wght_range(names, weight, italic, None)
+    }
+
+    fn build_font_with_wght_range(
+        names: &[(u16, u16, &str)],
+        weight: u16,
+        italic: bool,
+        wght_range: Option<(u16, u16)>,
+    ) -> Vec<u8> {
         let mut head = vec![0u8; 54];
         head[0..4].copy_from_slice(&[0, 1, 0, 0]);
         head[12..16].copy_from_slice(&0x5F0F3CF5u32.to_be_bytes());
@@ -367,13 +402,32 @@ mod tests {
         name.extend_from_slice(&records);
         name.extend_from_slice(&strings);
 
-        let tables: [(&[u8; 4], Vec<u8>); 5] = [
+        let mut tables: Vec<(&[u8; 4], Vec<u8>)> = vec![
             (b"OS/2", os2),
             (b"head", head),
             (b"hhea", hhea),
             (b"maxp", maxp),
             (b"name", name),
         ];
+        if let Some((min_w, max_w)) = wght_range {
+            let mut fvar = Vec::new();
+            fvar.extend_from_slice(&1u16.to_be_bytes()); // majorVersion
+            fvar.extend_from_slice(&0u16.to_be_bytes()); // minorVersion
+            fvar.extend_from_slice(&16u16.to_be_bytes()); // axesArrayOffset
+            fvar.extend_from_slice(&2u16.to_be_bytes()); // reserved
+            fvar.extend_from_slice(&1u16.to_be_bytes()); // axisCount
+            fvar.extend_from_slice(&20u16.to_be_bytes()); // axisSize
+            fvar.extend_from_slice(&0u16.to_be_bytes()); // instanceCount
+            fvar.extend_from_slice(&0u16.to_be_bytes()); // instanceSize
+            fvar.extend_from_slice(b"wght");
+            fvar.extend_from_slice(&((min_w as i32) << 16).to_be_bytes());
+            fvar.extend_from_slice(&((weight as i32) << 16).to_be_bytes());
+            fvar.extend_from_slice(&((max_w as i32) << 16).to_be_bytes());
+            fvar.extend_from_slice(&0u16.to_be_bytes()); // flags
+            fvar.extend_from_slice(&256u16.to_be_bytes()); // axisNameID
+            tables.push((b"fvar", fvar));
+            tables.sort_by_key(|(tag, _)| *tag);
+        }
         let mut font = Vec::new();
         font.extend_from_slice(&[0, 1, 0, 0]);
         font.extend_from_slice(&(tables.len() as u16).to_be_bytes());
@@ -411,9 +465,30 @@ mod tests {
 
         assert_eq!(font.family, "Literata");
         assert_eq!(font.weight, 700);
+        assert_eq!(font.weight_range, None);
         assert!(font.italic);
         assert!(font.path.ends_with(".ttf"));
         assert!(Path::new(&font.path).is_file());
+        assert_eq!(store.list().expect("list"), vec![font]);
+    }
+
+    #[test]
+    fn a_variable_font_records_its_wght_axis_range() {
+        let (_dir, store) = store();
+        let bytes = build_font_with_wght_range(
+            &[(1, 0x0409, "Literata")],
+            400,
+            false,
+            Some((200, 900)),
+        );
+
+        let font = store
+            .import_bytes("Literata-VF.ttf".into(), &bytes)
+            .expect("import");
+
+        assert_eq!(font.family, "Literata");
+        assert_eq!(font.weight, 400);
+        assert_eq!(font.weight_range, Some([200, 900]));
         assert_eq!(store.list().expect("list"), vec![font]);
     }
 
