@@ -19,7 +19,8 @@ use crate::library::{atomic_write, is_valid_font_family, GENERIC_FONT_FAMILIES};
 const INCOMING_DIR: &str = "incoming-fonts";
 const FONTS_DIR: &str = "fonts";
 const INDEX_FILE: &str = "fonts.json";
-const INDEX_SCHEMA_VERSION: u32 = 1;
+/// v2 records `weightRange` for variable fonts; older indexes are backfilled on read.
+const INDEX_SCHEMA_VERSION: u32 = 2;
 /// Full CJK faces run to ~20 MB; anything far past that is not a font.
 const MAX_FONT_BYTES: usize = 64 * 1024 * 1024;
 const TRUETYPE_MAGIC: [&[u8]; 2] = [b"\x00\x01\x00\x00", b"true"];
@@ -115,6 +116,35 @@ impl FontStore {
         }
     }
 
+    fn read_migrated_index(&self) -> AppResult<FontIndex> {
+        let mut index = self.read_index()?;
+        if index.schema_version >= INDEX_SCHEMA_VERSION {
+            return Ok(index);
+        }
+        for font in &mut index.fonts {
+            if font.weight_range.is_some() {
+                continue;
+            }
+            let path = self.font_path(font);
+            let readable = fs::metadata(&path)
+                .map(|meta| meta.is_file() && meta.len() <= MAX_FONT_BYTES as u64)
+                .unwrap_or(false);
+            if !readable {
+                continue;
+            }
+            if let Ok(bytes) = fs::read(&path) {
+                if let Ok(face) = ttf_parser::Face::parse(&bytes, 0) {
+                    font.weight_range = variable_weight_range(&face);
+                }
+            }
+        }
+        index.schema_version = INDEX_SCHEMA_VERSION;
+        if let Err(error) = self.write_index(&index) {
+            eprintln!("[fonts] Failed to persist migrated font index: {error}");
+        }
+        Ok(index)
+    }
+
     fn write_index(&self, index: &FontIndex) -> AppResult<()> {
         let bytes = serde_json::to_vec_pretty(index).map_err(|error| {
             AppError::storage_io(format!("Failed to serialize font index: {error}"))
@@ -139,7 +169,7 @@ impl FontStore {
             .lock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let index = self.read_index()?;
+        let index = self.read_migrated_index()?;
         let mut fonts: Vec<ImportedFont> = index
             .fonts
             .iter()
@@ -169,7 +199,7 @@ impl FontStore {
             .lock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut index = self.read_index()?;
+        let mut index = self.read_migrated_index()?;
         if let Some(pos) = index.fonts.iter().position(|font| font.id == id) {
             if self.font_path(&index.fonts[pos]).is_file() {
                 if index.fonts[pos].weight_range != face.weight_range {
@@ -201,7 +231,7 @@ impl FontStore {
             .lock
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut index = self.read_index()?;
+        let mut index = self.read_migrated_index()?;
         let Some(position) = index.fonts.iter().position(|font| font.id == id) else {
             return Ok(());
         };
@@ -490,6 +520,129 @@ mod tests {
         assert_eq!(font.weight, 400);
         assert_eq!(font.weight_range, Some([200, 900]));
         assert_eq!(store.list().expect("list"), vec![font]);
+    }
+
+    #[test]
+    fn a_v1_index_backfills_variable_weight_range_on_list() {
+        let (_dir, store) = store();
+        let vf_bytes = build_font_with_wght_range(
+            &[(1, 0x0409, "Literata")],
+            400,
+            false,
+            Some((200, 900)),
+        );
+        let static_bytes = build_font(&[(1, 0x0409, "Charter")], 400, false);
+        let vf_id = font_id(&vf_bytes);
+        let static_id = font_id(&static_bytes);
+
+        fs::create_dir_all(&store.dir).expect("fonts dir");
+        fs::write(store.dir.join(format!("{vf_id}.ttf")), &vf_bytes).expect("write vf");
+        fs::write(store.dir.join(format!("{static_id}.ttf")), &static_bytes).expect("write static");
+        fs::write(store.dir.join("corrupt.ttf"), b"not a font").expect("write corrupt");
+        let v1_index = serde_json::json!({
+            "schemaVersion": 1,
+            "fonts": [
+                {
+                    "id": vf_id,
+                    "family": "Literata",
+                    "weight": 400,
+                    "italic": false,
+                    "fileName": "Literata-VF.ttf",
+                    "extension": "ttf"
+                },
+                {
+                    "id": static_id,
+                    "family": "Charter",
+                    "weight": 400,
+                    "italic": false,
+                    "fileName": "Charter.ttf",
+                    "extension": "ttf"
+                },
+                {
+                    "id": "corrupt",
+                    "family": "Corrupt",
+                    "weight": 400,
+                    "italic": false,
+                    "fileName": "Corrupt.ttf",
+                    "extension": "ttf"
+                },
+                {
+                    "id": "missing",
+                    "family": "Missing",
+                    "weight": 400,
+                    "italic": false,
+                    "fileName": "Missing.ttf",
+                    "extension": "ttf"
+                }
+            ]
+        });
+        fs::write(
+            store.index_path(),
+            serde_json::to_vec_pretty(&v1_index).expect("serialize v1"),
+        )
+        .expect("write v1 index");
+
+        let listed = store.list().expect("list migrated");
+        assert_eq!(listed.len(), 3);
+        let literata = listed.iter().find(|f| f.family == "Literata").expect("Literata");
+        let charter = listed.iter().find(|f| f.family == "Charter").expect("Charter");
+        let corrupt = listed.iter().find(|f| f.family == "Corrupt").expect("Corrupt");
+        assert_eq!(literata.weight_range, Some([200, 900]));
+        assert_eq!(charter.weight_range, None);
+        assert_eq!(corrupt.weight_range, None);
+
+        let persisted = store.read_index().expect("read persisted");
+        assert_eq!(persisted.schema_version, INDEX_SCHEMA_VERSION);
+        assert_eq!(
+            persisted
+                .fonts
+                .iter()
+                .find(|f| f.id == vf_id)
+                .and_then(|f| f.weight_range),
+            Some([200, 900])
+        );
+    }
+
+    #[test]
+    fn importing_into_a_v1_index_also_backfills_existing_variable_fonts() {
+        let (_dir, store) = store();
+        let vf_bytes = build_font_with_wght_range(
+            &[(1, 0x0409, "Literata")],
+            400,
+            false,
+            Some((100, 800)),
+        );
+        let vf_id = font_id(&vf_bytes);
+
+        fs::create_dir_all(&store.dir).expect("fonts dir");
+        fs::write(store.dir.join(format!("{vf_id}.ttf")), &vf_bytes).expect("write vf");
+        let v1_index = serde_json::json!({
+            "schemaVersion": 1,
+            "fonts": [
+                {
+                    "id": vf_id,
+                    "family": "Literata",
+                    "weight": 400,
+                    "italic": false,
+                    "fileName": "Literata-VF.ttf",
+                    "extension": "ttf"
+                }
+            ]
+        });
+        fs::write(
+            store.index_path(),
+            serde_json::to_vec_pretty(&v1_index).expect("serialize v1"),
+        )
+        .expect("write v1 index");
+
+        let other_bytes = build_font(&[(1, 0x0409, "Charter")], 400, false);
+        store
+            .import_bytes("Charter.ttf".into(), &other_bytes)
+            .expect("import other");
+
+        let listed = store.list().expect("list");
+        let literata = listed.iter().find(|f| f.family == "Literata").expect("Literata");
+        assert_eq!(literata.weight_range, Some([100, 800]));
     }
 
     #[test]
