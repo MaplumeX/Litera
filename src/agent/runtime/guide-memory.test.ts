@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import {
   formatCompactTocForMemory,
   formatSideQaForMemory,
+  generateBookLedgerOnly,
+  generateChapterMemoryBundle,
   isTrivialChapterForMemory,
   mergeLedgerMilestones,
   parseBookLedgerOnlyOutput,
@@ -242,5 +245,91 @@ describe("guide-memory", () => {
       { chapterIndex: 2, chapterTitle: "Ch 3", runAnchorId: "r3", summary: "Deterministic Ch 3 milestone." },
     ]);
     expect(ledger.inferredFocus).toEqual(["Institutional persistence"]);
+  });
+
+  it("forwards clamped thinkingLevel as reasoning and scales maxTokens for reasoning models", async () => {
+    const reasoningModel: Model<Api> = {
+      id: "reasoner-1",
+      name: "Reasoner 1",
+      api: "openai-responses",
+      provider: "openai",
+      baseUrl: "https://api.openai.com/v1",
+      reasoning: true,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128_000,
+      maxTokens: 32_000,
+    };
+    const nonReasoningModel: Model<Api> = {
+      ...reasoningModel,
+      id: "plain-1",
+      reasoning: false,
+    };
+
+    const captured: Array<SimpleStreamOptions | undefined> = [];
+    const makeStream = (text: string) => ({
+      [Symbol.asyncIterator]: async function* () {},
+      result: async () => ({
+        role: "assistant" as const,
+        content: [{ type: "text" as const, text }],
+        stopReason: "stop" as const,
+      }),
+    });
+
+    const bundleXml = `<chapter_digest><thesis>Core thesis.</thesis><milestone>M1.</milestone><points>- P1</points><anchors>- **A**: B</anchors><quotes></quotes></chapter_digest><book_ledger><arc_summary>Arc.</arc_summary><entities></entities><open_threads></open_threads><inferred_focus></inferred_focus></book_ledger>`;
+    const ledgerXml = `<book_ledger><arc_summary>Fresh arc.</arc_summary><entities></entities><open_threads></open_threads><inferred_focus></inferred_focus></book_ledger>`;
+
+    const streamFn = vi.fn((_model, _ctx, options) => {
+      captured.push(options as SimpleStreamOptions | undefined);
+      const isBundle = captured.length <= 3;
+      return makeStream(isBundle ? bundleXml : ledgerXml) as never;
+    });
+
+    await generateChapterMemoryBundle(
+      { bookTitle: "Book", chapterIndex: 0, retelling: ["Explanation text."] },
+      reasoningModel,
+      "sk-test",
+      undefined,
+      streamFn,
+      "high",
+    );
+    expect(captured[0]?.reasoning).toBe("high");
+    expect(captured[0]?.maxTokens).toBe(16_000);
+
+    await generateChapterMemoryBundle(
+      { bookTitle: "Book", chapterIndex: 0, retelling: ["Explanation text."] },
+      reasoningModel,
+      "sk-test",
+      undefined,
+      streamFn,
+      "off",
+    );
+    expect(captured[1]?.reasoning).toBeUndefined();
+    expect(captured[1]?.maxTokens).toBe(8_000);
+
+    await generateChapterMemoryBundle(
+      { bookTitle: "Book", chapterIndex: 0, retelling: ["Explanation text."] },
+      nonReasoningModel,
+      "sk-test",
+      undefined,
+      streamFn,
+      "high",
+    );
+    expect(captured[2]?.reasoning).toBeUndefined();
+    expect(captured[2]?.maxTokens).toBe(2_800);
+
+    await generateBookLedgerOnly(
+      {
+        bookTitle: "Book",
+        chapters: [{ chapterIndex: 0, retelling: ["Explanation text."] }],
+      },
+      reasoningModel,
+      "sk-test",
+      undefined,
+      streamFn,
+      "low",
+    );
+    expect(captured[3]?.reasoning).toBe("low");
+    expect(captured[3]?.maxTokens).toBe(6_000);
   });
 });

@@ -1017,4 +1017,85 @@ describe("Guided sessions in the runtime",()=>{
     expect(lastMem && lastMem.type==="guide_memory_updated" ? lastMem.guideMemory.generatingChapters : [-1]).toEqual([]);
     expect(lastMem && lastMem.type==="guide_memory_updated" ? lastMem.guideMemory.failedChapters[0] : "").toContain("超时");
   });
+
+  it("uses independent loadMemoryConfig model and thinkingLevel for background chapter memory and ledger refresh", async()=>{
+    const singleToc=[{index:0,label:"Chapter 1",ancestors:[],depth:0,hrefs:["ch1.xhtml"],chars:2000,parts:1,blocks:2,partStarts:[0]}];
+    const singleSnippets:Record<number,string[]>={0:["First paragraph of ch1.","Second paragraph of ch1."]};
+    let current:DecodedPiSession={header:{type:"session",version:3,id:"s1",timestamp:now,cwd:"",kind:"guided"},entries:[],leafId:null};
+    const sessions:SessionPort={
+      list:async()=>[],
+      create:async()=>current,
+      load:async()=>({...current,entries:[...current.entries]}),
+      delete:async()=>{},
+      append:async(_b,_s,_l,entries)=>{current={...current,entries:[...current.entries,...entries],leafId:entries.every(isOffSpineEntry)?current.leafId:(entries.at(-1)?.id??null)};return entries.at(-1)?.id??null;},
+    };
+    const book:BookContentPort={
+      open:async()=>{},
+      metadata:async()=>({title:"T",author:"A",language:"en",totalChapters:1}),
+      toc:async()=>singleToc,
+      readChapter:async()=>({chapterIndex:0,chapterNumber:1,part:0,totalParts:1,fromBlock:0,toBlock:1,totalBlocks:2,text:"chapter"}),
+      guideBlocks:async(chapterIndex)=>(singleSnippets[chapterIndex]??[]).map((snippet)=>({snippet,chars:10,heading:0,part:0})),
+      locateGuideBlock:async()=>null,
+      search:async()=>[],
+      close:()=>{},
+    };
+    const faux=createFauxCore({tokensPerSecond:10_000});
+    const memoryXml=`<chapter_digest><thesis>Mem thesis.</thesis><milestone>Mem milestone.</milestone><points>- Point 1</points><anchors>- **Key**: Value</anchors><quotes></quotes></chapter_digest><book_ledger><arc_summary>Mem arc.</arc_summary><entities></entities><open_threads></open_threads><inferred_focus></inferred_focus></book_ledger>`;
+    const refreshedLedgerXml=`<book_ledger><arc_summary>Refreshed arc.</arc_summary><entities></entities><open_threads></open_threads><inferred_focus></inferred_focus></book_ledger>`;
+    faux.setResponses([
+      takeStep({chapterIndex:0,toBlock:1}),
+      fauxAssistantMessage("Ch1 full explanation"),
+      fauxAssistantMessage("title"),
+    ]);
+
+    const mainConfig:RuntimeConfig={provider:"custom-main",model:"main-model",api:faux.api,baseUrl:"https://main.example/v1",apiKey:"main-key",thinkingLevel:"high",reasoning:true};
+    const memoryConfig:RuntimeConfig={provider:"custom-mem",model:"memory-fast-model",api:faux.api,baseUrl:"https://mem.example/v1",apiKey:"mem-key",thinkingLevel:"low",reasoning:true};
+
+    const memoryCalls:Array<{modelId:string;provider:string;apiKey?:string;reasoning?:string}>=[];
+    const runtime=new LiteraAgentRuntime({
+      sessions,
+      book,
+      loadConfig:async()=>mainConfig,
+      loadMemoryConfig:async()=>memoryConfig,
+      loadStream:async()=>((requestModel,context,options)=>{
+        const serialized=JSON.stringify(context.messages);
+        if(serialized.includes("<chapter_digest>")||serialized.includes("<completed_chapters>")){
+          memoryCalls.push({
+            modelId:requestModel.id,
+            provider:requestModel.provider,
+            apiKey:options?.apiKey,
+            reasoning:(options as {reasoning?:string}|undefined)?.reasoning,
+          });
+          const text=serialized.includes("<completed_chapters>")?refreshedLedgerXml:memoryXml;
+          return {
+            [Symbol.asyncIterator]:async function*(){},
+            result:async()=>({role:"assistant",content:[{type:"text",text}],stopReason:"stop"}),
+          } as unknown as ReturnType<typeof faux.streamSimple>;
+        }
+        return faux.streamSimple(requestModel,context,options);
+      }),
+    });
+
+    await runtime.openBook("book",new ArrayBuffer(1));
+    await runtime.newSession(undefined,"guided");
+    await runtime.prompt("带读第一章",{guideRequest:{}});
+    await runtime.settled();
+
+    expect(memoryCalls).toHaveLength(1);
+    expect(memoryCalls[0]).toEqual({
+      modelId:"memory-fast-model",
+      provider:"custom-mem",
+      apiKey:"mem-key",
+      reasoning:"low",
+    });
+
+    await runtime.refreshBookLedger();
+    expect(memoryCalls).toHaveLength(2);
+    expect(memoryCalls[1]).toEqual({
+      modelId:"memory-fast-model",
+      provider:"custom-mem",
+      apiKey:"mem-key",
+      reasoning:"low",
+    });
+  });
 });
