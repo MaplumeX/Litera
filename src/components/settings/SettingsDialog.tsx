@@ -45,6 +45,7 @@ import { KosyncSettingsForm } from "@/components/settings/KosyncSettingsForm";
 import { TypographyPreview } from "@/components/settings/TypographyPreview";
 import { ImportedFontsSection } from "@/components/settings/ImportedFontsSection";
 import { GuidedStyleSection } from "@/components/settings/GuidedStyleSection";
+import { MemoryConfigSection } from "@/components/settings/MemoryConfigSection";
 import { ReaderFooterSettingsForm } from "@/components/settings/ReaderFooterSettingsForm";
 import { ReadingStatsSettingsForm } from "@/components/settings/ReadingStatsSettingsForm";
 import { UpdateSettings } from "@/components/settings/UpdateSettings";
@@ -1064,6 +1065,9 @@ export function SettingsDialog({
                 <div className="space-y-4">
                   <div className={sectionCardClass}>
                     <AgentConfigForm />
+                  </div>
+                  <div className={sectionCardClass}>
+                    <MemoryConfigSection />
                   </div>
                   <div className={sectionCardClass}>
                     <GuidedStyleSection />

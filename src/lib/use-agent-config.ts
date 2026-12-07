@@ -161,6 +161,31 @@ export function useAgentConfig() {
     await configChanged();
   }, []);
 
+  const saveMemoryConfig = useCallback(
+    async (config: {
+      provider?: string | null;
+      model?: string | null;
+      thinkingLevel?: string | null;
+    }) => {
+      setSaving(true);
+      setError(null);
+      try {
+        await invoke("save_memory_config", {
+          provider: config.provider ?? null,
+          model: config.model ?? null,
+          thinkingLevel: config.thinkingLevel ?? null,
+        });
+        await configChanged();
+      } catch (err) {
+        setError(invokeErrorMessage(err));
+        throw err;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [],
+  );
+
   const [signingIn, setSigningIn] = useState(false);
 
   /** Opens the browser for Sign in with ChatGPT and resolves once tokens are saved. */
@@ -217,6 +242,7 @@ export function useAgentConfig() {
     deleteCustomProvider,
     switchProvider,
     setThinkingLevel,
+    saveMemoryConfig,
     listRemoteModels,
     chatgptLogin,
     chatgptCancelLogin,

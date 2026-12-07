@@ -1,5 +1,12 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { normalizeContext, type Api, type Model } from "@earendil-works/pi-ai";
+import {
+  clampThinkingLevel,
+  normalizeContext,
+  type Api,
+  type Model,
+  type ModelThinkingLevel,
+  type ThinkingLevel,
+} from "@earendil-works/pi-ai";
 import { normalizeFocusKey } from "./guide-memory-format";
 import type { RecapChapters } from "./guide";
 import type {
@@ -17,10 +24,32 @@ const SIDE_QA_MAX_CHARS = 6_000;
 const LEDGER_CHAPTERS_MAX_CHARS = 55_000;
 const MEMORY_MAX_TOKENS = 2_800;
 const MEMORY_REASONING_MAX_TOKENS = 8_000;
+const MEMORY_HIGH_REASONING_MAX_TOKENS = 16_000;
 const DIGEST_ONLY_MAX_TOKENS = 2_000;
 const DIGEST_ONLY_REASONING_MAX_TOKENS = 5_000;
+const DIGEST_ONLY_HIGH_REASONING_MAX_TOKENS = 10_000;
 const LEDGER_ONLY_MAX_TOKENS = 2_400;
 const LEDGER_ONLY_REASONING_MAX_TOKENS = 6_000;
+const LEDGER_ONLY_HIGH_REASONING_MAX_TOKENS = 12_000;
+
+function resolveMemoryStreamParams(
+  model: Model<Api>,
+  thinkingLevel: ModelThinkingLevel | undefined,
+  limits: { base: number; reasoning: number; highReasoning: number },
+): { maxTokens: number; reasoning?: ThinkingLevel } {
+  const clamped = thinkingLevel ? clampThinkingLevel(model, thinkingLevel) : "off";
+  const reasoning: ThinkingLevel | undefined = clamped === "off" ? undefined : clamped;
+  const isHighReasoning = reasoning === "high" || reasoning === "xhigh" || reasoning === "max";
+  const needsReasoningHeadroom =
+    Boolean(reasoning) || model.reasoning || model.provider.startsWith("custom-");
+  const targetMax = isHighReasoning
+    ? limits.highReasoning
+    : needsReasoningHeadroom
+      ? limits.reasoning
+      : limits.base;
+  const maxTokens = model.maxTokens > 0 ? Math.min(targetMax, model.maxTokens) : targetMax;
+  return { maxTokens, ...(reasoning ? { reasoning } : {}) };
+}
 
 /** Chapters below BOTH thresholds skip standalone LLM summarization so short front matter/interludes don't waste calls. */
 export const TRIVIAL_CHAPTER_MAX_CHARS = 600;
@@ -520,6 +549,7 @@ export async function generateChapterMemoryBundle(
   apiKey: string,
   signal: AbortSignal | undefined,
   streamFn: StreamFn,
+  thinkingLevel?: ModelThinkingLevel,
 ): Promise<GeneratedChapterMemoryBundle> {
   const retelling = prepareRetellingForMemory(input.retelling);
   const tocText = formatCompactTocForMemory(input.toc, input);
@@ -544,17 +574,28 @@ export async function generateChapterMemoryBundle(
     systemPrompt: MEMORY_SYSTEM_PROMPT,
     messages: [{ role: "user", content: [{ type: "text", text: blocks.join("\n\n") }], timestamp: Date.now() }],
   });
-  const needsReasoningHeadroom = model.reasoning || model.provider.startsWith("custom-");
-  const targetMax = input.digestOnly
-    ? (needsReasoningHeadroom ? DIGEST_ONLY_REASONING_MAX_TOKENS : DIGEST_ONLY_MAX_TOKENS)
-    : (needsReasoningHeadroom ? MEMORY_REASONING_MAX_TOKENS : MEMORY_MAX_TOKENS);
-  const maxTokens = model.maxTokens > 0 ? Math.min(targetMax, model.maxTokens) : targetMax;
+  const { maxTokens, reasoning } = resolveMemoryStreamParams(
+    model,
+    thinkingLevel,
+    input.digestOnly
+      ? {
+          base: DIGEST_ONLY_MAX_TOKENS,
+          reasoning: DIGEST_ONLY_REASONING_MAX_TOKENS,
+          highReasoning: DIGEST_ONLY_HIGH_REASONING_MAX_TOKENS,
+        }
+      : {
+          base: MEMORY_MAX_TOKENS,
+          reasoning: MEMORY_REASONING_MAX_TOKENS,
+          highReasoning: MEMORY_HIGH_REASONING_MAX_TOKENS,
+        },
+  );
   const stream = await streamFn(model, context, {
     maxTokens,
     signal,
     apiKey,
     cacheRetention: "none",
     sessionId: crypto.randomUUID(),
+    ...(reasoning ? { reasoning } : {}),
   });
   const response = await stream.result();
   if (response.stopReason === "aborted") throw new DOMException("Guide memory aborted", "AbortError");
@@ -742,6 +783,7 @@ export async function generateBookLedgerOnly(
   apiKey: string,
   signal: AbortSignal | undefined,
   streamFn: StreamFn,
+  thinkingLevel?: ModelThinkingLevel,
 ): Promise<GuideBookLedger> {
   const lastChapter = input.chapters[input.chapters.length - 1];
   const tocText = lastChapter ? formatCompactTocForMemory(input.toc, lastChapter) : "";
@@ -796,15 +838,18 @@ Output ONLY this exact XML structure:
     systemPrompt: MEMORY_SYSTEM_PROMPT,
     messages: [{ role: "user", content: [{ type: "text", text: blocks.join("\n\n") }], timestamp: Date.now() }],
   });
-  const needsReasoningHeadroom = model.reasoning || model.provider.startsWith("custom-");
-  const targetMax = needsReasoningHeadroom ? LEDGER_ONLY_REASONING_MAX_TOKENS : LEDGER_ONLY_MAX_TOKENS;
-  const maxTokens = model.maxTokens > 0 ? Math.min(targetMax, model.maxTokens) : targetMax;
+  const { maxTokens, reasoning } = resolveMemoryStreamParams(model, thinkingLevel, {
+    base: LEDGER_ONLY_MAX_TOKENS,
+    reasoning: LEDGER_ONLY_REASONING_MAX_TOKENS,
+    highReasoning: LEDGER_ONLY_HIGH_REASONING_MAX_TOKENS,
+  });
   const stream = await streamFn(model, context, {
     maxTokens,
     signal,
     apiKey,
     cacheRetention: "none",
     sessionId: crypto.randomUUID(),
+    ...(reasoning ? { reasoning } : {}),
   });
   const response = await stream.result();
   if (response.stopReason === "aborted") throw new DOMException("Book ledger refresh aborted", "AbortError");

@@ -171,7 +171,7 @@ function errorAssistant(model:{api:AssistantMessage["api"];provider:string;id:st
 
 export class LiteraAgentRuntime {
   private readonly listeners=new Set<Listener>(); private readonly sessions:SessionPort; private book:BookContentPort;
-  private readonly loadConfig:()=>Promise<RuntimeConfig>; private readonly loadStream:(api:string)=>Promise<StreamFn>;
+  private readonly loadConfig:()=>Promise<RuntimeConfig>; private readonly loadMemoryConfig:()=>Promise<RuntimeConfig>; private readonly loadStream:(api:string)=>Promise<StreamFn>;
   private readonly loadAnnotations:(bookId:string)=>Promise<AnnotationsFile>; private readonly loadGuidedStyle:()=>string|null;
   private readonly fetchOptions?:Omit<NativeFetchOptions,"baseUrl"|"provider">;
   private readonly maintenanceWaitTimeoutMs:number;
@@ -233,7 +233,7 @@ export class LiteraAgentRuntime {
   private activePreferredRevisions(session:DecodedPiSession):ReadonlyMap<string,string>|undefined{
     return this.session?.header.id===session.header.id?this.selectedStepRevisions:undefined;
   }
-  constructor(options?:{sessions?:SessionPort;book?:BookContentPort;loadConfig?:()=>Promise<RuntimeConfig>;loadStream?:(api:string)=>Promise<StreamFn>;loadAnnotations?:(bookId:string)=>Promise<AnnotationsFile>;loadGuidedStyle?:()=>string|null;fetchOptions?:Omit<NativeFetchOptions,"baseUrl"|"provider">;maintenanceWaitTimeoutMs?:number;backgroundMaintenanceTimeoutMs?:number;titleTimeoutMs?:number;memoryTaskTimeoutMs?:number}){this.loadGuidedStyle=options?.loadGuidedStyle??loadGuidedStyle;this.sessions=options?.sessions??tauriSessionPort;this.book=options?.book??new BookWorkerClient();this.loadConfig=options?.loadConfig??(()=>invoke<RuntimeConfig>("get_agent_runtime_config"));this.loadStream=options?.loadStream??streamFor;this.loadAnnotations=options?.loadAnnotations??((bookId)=>invoke<AnnotationsFile>("get_annotations",{bookId}));this.fetchOptions=options?.fetchOptions;this.maintenanceWaitTimeoutMs=options?.maintenanceWaitTimeoutMs??DEFAULT_MAINTENANCE_WAIT_TIMEOUT_MS;this.backgroundMaintenanceTimeoutMs=options?.backgroundMaintenanceTimeoutMs??DEFAULT_BACKGROUND_MAINTENANCE_TIMEOUT_MS;this.titleTimeoutMs=options?.titleTimeoutMs??DEFAULT_TITLE_TIMEOUT_MS;this.memoryTaskTimeoutMs=options?.memoryTaskTimeoutMs??DEFAULT_MEMORY_TASK_TIMEOUT_MS;}
+  constructor(options?:{sessions?:SessionPort;book?:BookContentPort;loadConfig?:()=>Promise<RuntimeConfig>;loadMemoryConfig?:()=>Promise<RuntimeConfig>;loadStream?:(api:string)=>Promise<StreamFn>;loadAnnotations?:(bookId:string)=>Promise<AnnotationsFile>;loadGuidedStyle?:()=>string|null;fetchOptions?:Omit<NativeFetchOptions,"baseUrl"|"provider">;maintenanceWaitTimeoutMs?:number;backgroundMaintenanceTimeoutMs?:number;titleTimeoutMs?:number;memoryTaskTimeoutMs?:number}){this.loadGuidedStyle=options?.loadGuidedStyle??loadGuidedStyle;this.sessions=options?.sessions??tauriSessionPort;this.book=options?.book??new BookWorkerClient();this.loadConfig=options?.loadConfig??(()=>invoke<RuntimeConfig>("get_agent_runtime_config"));this.loadMemoryConfig=options?.loadMemoryConfig??options?.loadConfig??(()=>invoke<RuntimeConfig>("get_memory_runtime_config"));this.loadStream=options?.loadStream??streamFor;this.loadAnnotations=options?.loadAnnotations??((bookId)=>invoke<AnnotationsFile>("get_annotations",{bookId}));this.fetchOptions=options?.fetchOptions;this.maintenanceWaitTimeoutMs=options?.maintenanceWaitTimeoutMs??DEFAULT_MAINTENANCE_WAIT_TIMEOUT_MS;this.backgroundMaintenanceTimeoutMs=options?.backgroundMaintenanceTimeoutMs??DEFAULT_BACKGROUND_MAINTENANCE_TIMEOUT_MS;this.titleTimeoutMs=options?.titleTimeoutMs??DEFAULT_TITLE_TIMEOUT_MS;this.memoryTaskTimeoutMs=options?.memoryTaskTimeoutMs??DEFAULT_MEMORY_TASK_TIMEOUT_MS;}
   subscribe(listener:Listener){this.listeners.add(listener);return()=>{this.listeners.delete(listener);};}
   syncBook(bookId:string){if(this.bookId===bookId)this.emit({type:"book_ready",bookId});}
   private emit(payload:RuntimeEventPayload){const event={version:++this.revision,...payload} as AgentEvent; for(const listener of this.listeners)listener(event);}
@@ -615,22 +615,14 @@ export class LiteraAgentRuntime {
     if(!this.bookId)throw new Error("No book is open");
     const bookId=this.bookId;const session=this.session;
     if(session?.header.kind!=="guided")throw new Error("Not a Guided session");
-    const config=await this.loadConfig();
-    if(this.bookId!==bookId||this.session!==session)return;
-    const agent=await this.ensureAgent(config,session,bookId,sessionConfig(session));
-    if(this.bookId!==bookId||this.session!==session)return;
-    await this.runMemoryTaskForTarget(agent,session,bookId,{mode:"chapter",chapterIndex,runAnchorId,throughChapterIndex});
+    await this.runMemoryTaskForTarget(session,bookId,{mode:"chapter",chapterIndex,runAnchorId,throughChapterIndex});
   }
   /** Rebuild the whole-book rolling memory ledger across all finished chapters without overwriting chapter digests. */
   async refreshBookLedger():Promise<void>{
     if(!this.bookId)throw new Error("No book is open");
     const bookId=this.bookId;const session=this.session;
     if(session?.header.kind!=="guided")throw new Error("Not a Guided session");
-    const config=await this.loadConfig();
-    if(this.bookId!==bookId||this.session!==session)return;
-    const agent=await this.ensureAgent(config,session,bookId,sessionConfig(session));
-    if(this.bookId!==bookId||this.session!==session)return;
-    await this.runMemoryTaskForTarget(agent,session,bookId,{mode:"latest_ledger"});
+    await this.runMemoryTaskForTarget(session,bookId,{mode:"latest_ledger"});
   }
   /** Chapter indices on the active Guided spine whose blocks are 100% covered. */
   async guideFinishedChapters():Promise<number[]>{
@@ -1359,7 +1351,7 @@ export class LiteraAgentRuntime {
         const affectedCovered=affected.find((ch)=>covered.has(ch));
         if(affectedCovered!==undefined){
           const run=guideSpineRuns(session).find((item)=>item.chapterIndex===affectedCovered);
-          this.startChapterMemoryRefresh(agent,session,promptBookId,affectedCovered,run?.anchorEntryId??null);
+          this.startChapterMemoryRefresh(session,promptBookId,affectedCovered,run?.anchorEntryId??null);
         }
       }
     }catch(error){
@@ -1419,8 +1411,16 @@ export class LiteraAgentRuntime {
       const current=await this.loadConfig();if(current.provider!=="chatgpt")throw new Error("ChatGPT is no longer the active provider");return current.apiKey;}:()=>config.apiKey,transport:"sse"});
   }
 
-  private startChapterMemoryRefresh(agent:Agent,session:DecodedPiSession,bookId:string,chapterIndex:number,runAnchorId:string|null){
-    void this.runMemoryTaskForTarget(agent,session,bookId,{mode:"chapter",chapterIndex,runAnchorId});
+  private startChapterMemoryRefresh(session:DecodedPiSession,bookId:string,chapterIndex:number,runAnchorId:string|null){
+    void this.runMemoryTaskForTarget(session,bookId,{mode:"chapter",chapterIndex,runAnchorId});
+  }
+
+  private async resolveMemoryRunner():Promise<{model:Model<Api>;apiKey:string;streamFn:StreamFn;thinkingLevel:ModelThinkingLevel}>{
+    const config=await this.loadMemoryConfig();
+    const model=await resolveRuntimeModel(config);
+    const streamFn=await this.createStreamFn(config,model);
+    const thinkingLevel=clampThinkingLevel(model,config.thinkingLevel as ModelThinkingLevel);
+    return {model,apiKey:config.apiKey,streamFn,thinkingLevel};
   }
 
   private async ensureSideAgent(config:RuntimeConfig,session:DecodedPiSession,bookId:string,sideThreadKey:string,contextEntries:readonly PiSessionEntry[],configured:SessionConfig|null){
@@ -1501,7 +1501,7 @@ export class LiteraAgentRuntime {
     });
     this.maintenance={abort,done};
     if(session.header.kind==="guided"){
-      void this.runMemoryTaskForTarget(agent,session,bookId,{mode:"due"});
+      void this.runMemoryTaskForTarget(session,bookId,{mode:"due"});
     }
   }
 
@@ -1531,7 +1531,6 @@ export class LiteraAgentRuntime {
    * active agent's Prompt Cache prefix.
    */
   private runMemoryTaskForTarget(
-    agent:Agent,
     session:DecodedPiSession,
     bookId:string,
     target:{mode:"due"}|{mode:"chapter";chapterIndex:number;runAnchorId?:string|null;throughChapterIndex?:number}|{mode:"latest_ledger"},
@@ -1658,7 +1657,8 @@ export class LiteraAgentRuntime {
           const focus=latestReaderFocusEntry(session);
           const sideQa=this.collectChapterSideQa(session,runAnchorId);
           const metadata=await this.bookCall(bookId,()=>this.book.metadata());
-          const apiKey=await agent.getApiKey?.(agent.state.model.provider);
+          const runner=await this.resolveMemoryRunner();
+          if(!live())return false;
           const digestOnly=options.mode==="chapter"&&!options.isLatestChapter;
 
           resetTimeout();
@@ -1676,10 +1676,11 @@ export class LiteraAgentRuntime {
               runAnchorId,
               digestOnly,
             },
-            agent.state.model,
-            apiKey??"",
+            runner.model,
+            runner.apiKey,
             abort.signal,
-            agent.streamFunction,
+            runner.streamFn,
+            runner.thinkingLevel,
           );
           if(!live())return false;
           const entry=newEntry(GUIDE_MEMORY,finishAnchorId,{
@@ -1687,8 +1688,9 @@ export class LiteraAgentRuntime {
             digest:generated.digest,
             ...(generated.ledger?{ledger:generated.ledger}:{}),
             meta:{
-              modelId:agent.state.model.id,
-              provider:agent.state.model.provider,
+              modelId:runner.model.id,
+              provider:runner.model.provider,
+              thinkingLevel:runner.thinkingLevel,
               sourceSideQaCount:sideQa.length,
             },
           });
@@ -1785,7 +1787,8 @@ export class LiteraAgentRuntime {
 
           const focus=latestReaderFocusEntry(session);
           const metadata=await this.bookCall(bookId,()=>this.book.metadata());
-          const apiKey=await agent.getApiKey?.(agent.state.model.provider);
+          const runner=await this.resolveMemoryRunner();
+          if(!live())return;
           resetTimeout();
           const rebuiltLedger=await generateBookLedgerOnly(
             {
@@ -1796,18 +1799,20 @@ export class LiteraAgentRuntime {
               pinnedFocus:focus?.items??[],
               dismissedInferred:focus?.dismissedInferred??[],
             },
-            agent.state.model,
-            apiKey??"",
+            runner.model,
+            runner.apiKey,
             abort.signal,
-            agent.streamFunction,
+            runner.streamFn,
+            runner.thinkingLevel,
           );
           if(!live())return;
           const entry=newEntry(GUIDE_MEMORY,latestFinishAnchorId,{
             guideMemory:{kind:"chapter_bundle",anchorId:latestFinishAnchorId,runAnchorId:latestRunAnchorId,...latestChapters},
             ledger:rebuiltLedger,
             meta:{
-              modelId:agent.state.model.id,
-              provider:agent.state.model.provider,
+              modelId:runner.model.id,
+              provider:runner.model.provider,
+              thinkingLevel:runner.thinkingLevel,
               mode:"ledger_only",
               chapterCount:chapterSources.length,
             },
@@ -1911,7 +1916,7 @@ export class LiteraAgentRuntime {
         this.memoryTask=null;
         if(this.memoryDuePending&&!abort.signal.aborted&&this.bookId===bookId&&this.session===session){
           this.memoryDuePending=false;
-          void this.runMemoryTaskForTarget(agent,session,bookId,{mode:"due"});
+          void this.runMemoryTaskForTarget(session,bookId,{mode:"due"});
         }
       }
     });

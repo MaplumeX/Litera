@@ -25,6 +25,62 @@ use crate::chatgpt_auth;
 use crate::error::{AppError, AppResult};
 use crate::library;
 
+/// Optional independent model / thinking-level override for background Reading Memory.
+///
+/// Any `None` field inherits from the main assistant configuration.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryConfigSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<String>,
+}
+
+impl MemoryConfigSnapshot {
+    fn is_empty(&self) -> bool {
+        self.provider.is_none() && self.model.is_none() && self.thinking_level.is_none()
+    }
+}
+
+fn read_memory_config(settings: &Value) -> Option<MemoryConfigSnapshot> {
+    let obj = settings.get("memoryConfig")?.as_object()?;
+    let raw_provider = obj
+        .get("provider")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let raw_model = obj
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    let (provider, model) = match (raw_provider, raw_model) {
+        (Some(p), Some(m)) => (Some(p), Some(m)),
+        _ => (None, None),
+    };
+    let thinking_level = obj
+        .get("thinkingLevel")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|level| VALID_THINKING_LEVELS.contains(level))
+        .map(str::to_string);
+    let snapshot = MemoryConfigSnapshot {
+        provider,
+        model,
+        thinking_level,
+    };
+    if snapshot.is_empty() {
+        None
+    } else {
+        Some(snapshot)
+    }
+}
+
 /// Snapshot of the agent configuration reflected back to the frontend.
 ///
 /// The API key is never returned in plaintext; `has_api_key` is the only signal
@@ -42,6 +98,9 @@ pub struct AgentConfigSnapshot {
     pub thinking_level: String,
     /// The ChatGPT account signed in on this device, if any.
     pub chatgpt_account: Option<chatgpt_auth::ChatgptAccount>,
+    /// Independent background Reading Memory override, when any field is customized.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_config: Option<MemoryConfigSnapshot>,
 }
 
 /// Optional per-model overrides / limits for a single custom model.
@@ -115,6 +174,48 @@ pub async fn get_agent_runtime_config(app: tauri::AppHandle) -> AppResult<AgentR
         .map_err(|error| {
             AppError::storage_io(format!("Agent runtime config worker failed: {error}"))
         })?
+}
+
+#[tauri::command]
+pub async fn get_memory_runtime_config(app: tauri::AppHandle) -> AppResult<AgentRuntimeConfig> {
+    let agent_dir = resolve_agent_dir(&app)?;
+    let settings = read_json_or_empty(&agent_dir.join("settings.json"), "settings.json")?;
+    let effective_provider = read_memory_config(&settings)
+        .and_then(|memory| memory.provider)
+        .or_else(|| {
+            settings
+                .get("defaultProvider")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        });
+    if effective_provider.as_deref() == Some(chatgpt_auth::PROVIDER_ID) {
+        chatgpt_auth::ensure_fresh_token(&agent_dir).await?;
+    }
+    tauri::async_runtime::spawn_blocking(move || read_memory_runtime_config(&agent_dir))
+        .await
+        .map_err(|error| {
+            AppError::storage_io(format!("Memory runtime config worker failed: {error}"))
+        })?
+}
+
+#[tauri::command]
+pub async fn save_memory_config(
+    app: tauri::AppHandle,
+    provider: Option<String>,
+    model: Option<String>,
+    thinking_level: Option<String>,
+) -> AppResult<()> {
+    let agent_dir = resolve_agent_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        save_memory_config_impl(
+            &agent_dir,
+            provider.as_deref(),
+            model.as_deref(),
+            thinking_level.as_deref(),
+        )
+    })
+    .await
+    .map_err(|error| AppError::storage_io(format!("Memory config write worker failed: {error}")))?
 }
 
 #[tauri::command]
@@ -371,6 +472,7 @@ fn read_snapshot(agent_dir: &Path) -> AppResult<AgentConfigSnapshot> {
         })
         .unwrap_or_default();
     let thinking_level = read_thinking_level(&settings);
+    let memory_config = read_memory_config(&settings);
 
     Ok(AgentConfigSnapshot {
         configured,
@@ -381,6 +483,7 @@ fn read_snapshot(agent_dir: &Path) -> AppResult<AgentConfigSnapshot> {
         custom_providers,
         thinking_level,
         chatgpt_account,
+        memory_config,
     })
 }
 
@@ -399,6 +502,50 @@ fn read_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
         .filter(|value| !value.is_empty())
         .ok_or_else(|| AppError::invalid_input("Agent model is not configured"))?
         .to_string();
+    let thinking_level = read_thinking_level(&settings);
+    resolve_runtime_config_for(agent_dir, &auth, provider, model, thinking_level)
+}
+
+fn read_memory_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
+    let settings = read_json_or_empty(&agent_dir.join("settings.json"), "settings.json")?;
+    let auth = read_json_or_empty(&agent_dir.join("auth.json"), "auth.json")?;
+    let memory = read_memory_config(&settings);
+    let (provider, model) = match memory
+        .as_ref()
+        .and_then(|cfg| match (&cfg.provider, &cfg.model) {
+            (Some(p), Some(m)) => Some((p.clone(), m.clone())),
+            _ => None,
+        }) {
+        Some(pair) => pair,
+        None => {
+            let provider = settings
+                .get("defaultProvider")
+                .and_then(|value| value.as_str())
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| AppError::invalid_input("Agent provider is not configured"))?
+                .to_string();
+            let model = settings
+                .get("defaultModel")
+                .and_then(|value| value.as_str())
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| AppError::invalid_input("Agent model is not configured"))?
+                .to_string();
+            (provider, model)
+        }
+    };
+    let thinking_level = memory
+        .and_then(|cfg| cfg.thinking_level)
+        .unwrap_or_else(|| read_thinking_level(&settings));
+    resolve_runtime_config_for(agent_dir, &auth, provider, model, thinking_level)
+}
+
+fn resolve_runtime_config_for(
+    agent_dir: &Path,
+    auth: &Value,
+    provider: String,
+    model: String,
+    thinking_level: String,
+) -> AppResult<AgentRuntimeConfig> {
     let api_key = if provider == chatgpt_auth::PROVIDER_ID {
         chatgpt_auth::access_token(&auth)?
     } else {
@@ -508,7 +655,6 @@ fn read_runtime_config(agent_dir: &Path) -> AppResult<AgentRuntimeConfig> {
             "Provider base URL must use HTTP(S)",
         ));
     }
-    let thinking_level = read_thinking_level(&settings);
     Ok(AgentRuntimeConfig {
         provider,
         model,
@@ -1196,7 +1342,7 @@ fn delete_custom_provider_impl(agent_dir: &Path, provider_id: &str) -> AppResult
         library::atomic_write(&auth_path, &auth_bytes, "auth.json")?;
     }
 
-    // Clear settings.json if this was the active provider.
+    // Clear settings.json if this was the active provider or the Reading Memory provider.
     let settings_path = agent_dir.join("settings.json");
     let mut settings = read_json_or_empty(&settings_path, "settings.json")?;
     if !settings.is_null() {
@@ -1205,10 +1351,21 @@ fn delete_custom_provider_impl(agent_dir: &Path, provider_id: &str) -> AppResult
             .and_then(|value| value.as_str())
             .map(|value| value == provider_id)
             .unwrap_or(false);
-        if is_active {
+        let is_memory_provider = settings
+            .get("memoryConfig")
+            .and_then(|value| value.get("provider"))
+            .and_then(|value| value.as_str())
+            .map(|value| value == provider_id)
+            .unwrap_or(false);
+        if is_active || is_memory_provider {
             if let Some(settings_object) = settings.as_object_mut() {
-                settings_object.remove("defaultProvider");
-                settings_object.remove("defaultModel");
+                if is_active {
+                    settings_object.remove("defaultProvider");
+                    settings_object.remove("defaultModel");
+                }
+                if is_memory_provider {
+                    clear_memory_provider_fields(settings_object);
+                }
             }
             let settings_bytes = serde_json::to_vec_pretty(&settings).map_err(|error| {
                 AppError::storage_io(format!("Failed to serialize settings.json: {error}"))
@@ -1333,6 +1490,27 @@ fn update_custom_provider_with_overrides(
         library::atomic_write(&auth_path, &auth_bytes, "auth.json")?;
     }
 
+    // If Reading Memory points to a model that was removed from this custom provider,
+    // fall back to the main model (preserving any custom thinkingLevel).
+    let settings_path = agent_dir.join("settings.json");
+    let mut settings = read_json_or_empty(&settings_path, "settings.json")?;
+    if let Some(memory_obj) = settings.get("memoryConfig").and_then(Value::as_object) {
+        let same_provider = memory_obj.get("provider").and_then(Value::as_str) == Some(provider_id);
+        let removed_model = memory_obj
+            .get("model")
+            .and_then(Value::as_str)
+            .is_some_and(|model_id| !models.iter().any(|candidate| candidate == model_id));
+        if same_provider && removed_model {
+            if let Some(settings_object) = settings.as_object_mut() {
+                clear_memory_provider_fields(settings_object);
+            }
+            let settings_bytes = serde_json::to_vec_pretty(&settings).map_err(|error| {
+                AppError::storage_io(format!("Failed to serialize settings.json: {error}"))
+            })?;
+            library::atomic_write(&settings_path, &settings_bytes, "settings.json")?;
+        }
+    }
+
     // Compute has_api_key from auth.json after the update.
     // Activation lives on switch_provider / save_agent_config; do not touch settings.json.
     let auth = read_json_or_empty(&agent_dir.join("auth.json"), "auth.json")?;
@@ -1387,6 +1565,99 @@ fn switch_provider_impl(agent_dir: &Path, provider_id: &str, model: &str) -> App
     })?;
     library::atomic_write(&settings_path, &settings_bytes, "settings.json")?;
 
+    Ok(())
+}
+
+fn clear_memory_provider_fields(settings_object: &mut serde_json::Map<String, Value>) {
+    let remove_entire_object = match settings_object
+        .get_mut("memoryConfig")
+        .and_then(Value::as_object_mut)
+    {
+        Some(memory_obj) => {
+            memory_obj.remove("provider");
+            memory_obj.remove("model");
+            memory_obj.is_empty()
+        }
+        None => false,
+    };
+    if remove_entire_object {
+        settings_object.remove("memoryConfig");
+    }
+}
+
+fn save_memory_config_impl(
+    agent_dir: &Path,
+    provider: Option<&str>,
+    model: Option<&str>,
+    thinking_level: Option<&str>,
+) -> AppResult<()> {
+    let provider = provider.map(str::trim).filter(|value| !value.is_empty());
+    let model = model.map(str::trim).filter(|value| !value.is_empty());
+    if provider.is_some() != model.is_some() {
+        return Err(AppError::invalid_input(
+            "Memory provider and model must both be set or both be empty",
+        ));
+    }
+    let thinking_level = thinking_level
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if let Some(level) = thinking_level {
+        if !VALID_THINKING_LEVELS.contains(&level) {
+            return Err(AppError::invalid_input("Invalid thinking level"));
+        }
+    }
+
+    if let (Some(provider_id), Some(model_id)) = (provider, model) {
+        let auth = read_json_or_empty(&agent_dir.join("auth.json"), "auth.json")?;
+        resolve_runtime_config_for(
+            agent_dir,
+            &auth,
+            provider_id.to_string(),
+            model_id.to_string(),
+            thinking_level.unwrap_or("medium").to_string(),
+        )?;
+    }
+
+    let settings_path = agent_dir.join("settings.json");
+    let mut settings = read_json_or_empty(&settings_path, "settings.json")?;
+    if settings.is_null() {
+        settings = serde_json::Value::Object(serde_json::Map::new());
+    }
+    let settings_object = settings.as_object_mut().ok_or_else(|| {
+        AppError::storage_corrupt("settings.json root is not a JSON object".to_string())
+    })?;
+
+    let mut memory_obj = serde_json::Map::new();
+    if let (Some(provider_id), Some(model_id)) = (provider, model) {
+        memory_obj.insert(
+            "provider".to_string(),
+            serde_json::Value::String(provider_id.to_string()),
+        );
+        memory_obj.insert(
+            "model".to_string(),
+            serde_json::Value::String(model_id.to_string()),
+        );
+    }
+    if let Some(level) = thinking_level {
+        memory_obj.insert(
+            "thinkingLevel".to_string(),
+            serde_json::Value::String(level.to_string()),
+        );
+    }
+
+    if memory_obj.is_empty() {
+        settings_object.remove("memoryConfig");
+    } else {
+        settings_object.insert(
+            "memoryConfig".to_string(),
+            serde_json::Value::Object(memory_obj),
+        );
+    }
+
+    let settings_bytes = serde_json::to_vec_pretty(&settings).map_err(|error| {
+        AppError::storage_io(format!("Failed to serialize settings.json: {error}"))
+    })?;
+    library::atomic_write(&settings_path, &settings_bytes, "settings.json")?;
     Ok(())
 }
 
@@ -2962,5 +3233,162 @@ mod tests {
         assert!(!err.message.contains("token=xyz"));
 
         server.await.expect("server");
+    }
+
+    // --- memory config ---
+
+    #[test]
+    fn memory_config_defaults_to_none_and_runtime_falls_back_to_main() {
+        let dir = temp_agent_dir();
+        save_config(dir.path(), "anthropic", "anthropic-key", "claude-opus-4-5")
+            .expect("save main");
+        set_thinking_level_impl(dir.path(), "high").expect("set main thinking");
+
+        let snapshot = read_snapshot(dir.path()).expect("snapshot");
+        assert_eq!(snapshot.memory_config, None);
+
+        let runtime = read_memory_runtime_config(dir.path()).expect("memory runtime");
+        assert_eq!(runtime.provider, "anthropic");
+        assert_eq!(runtime.model, "claude-opus-4-5");
+        assert_eq!(runtime.api_key, "anthropic-key");
+        assert_eq!(runtime.thinking_level, "high");
+    }
+
+    #[test]
+    fn save_memory_config_supports_independent_provider_model_and_thinking() {
+        let dir = temp_agent_dir();
+        save_config(dir.path(), "openai", "openai-key", "gpt-4o").expect("save openai");
+        save_config(dir.path(), "anthropic", "anthropic-key", "claude-opus-4-5")
+            .expect("save main anthropic");
+        set_thinking_level_impl(dir.path(), "high").expect("set main thinking");
+
+        save_memory_config_impl(dir.path(), Some("openai"), Some("gpt-4o-mini"), Some("low"))
+            .expect("save memory config");
+
+        let snapshot = read_snapshot(dir.path()).expect("snapshot");
+        assert_eq!(
+            snapshot.memory_config,
+            Some(MemoryConfigSnapshot {
+                provider: Some("openai".to_string()),
+                model: Some("gpt-4o-mini".to_string()),
+                thinking_level: Some("low".to_string()),
+            })
+        );
+
+        let main_runtime = read_runtime_config(dir.path()).expect("main runtime");
+        assert_eq!(main_runtime.provider, "anthropic");
+        assert_eq!(main_runtime.model, "claude-opus-4-5");
+        assert_eq!(main_runtime.thinking_level, "high");
+
+        let mem_runtime = read_memory_runtime_config(dir.path()).expect("memory runtime");
+        assert_eq!(mem_runtime.provider, "openai");
+        assert_eq!(mem_runtime.model, "gpt-4o-mini");
+        assert_eq!(mem_runtime.api_key, "openai-key");
+        assert_eq!(mem_runtime.thinking_level, "low");
+    }
+
+    #[test]
+    fn save_memory_config_supports_thinking_only_override_with_main_model() {
+        let dir = temp_agent_dir();
+        save_config(dir.path(), "anthropic", "anthropic-key", "claude-opus-4-5")
+            .expect("save main");
+        set_thinking_level_impl(dir.path(), "high").expect("set main thinking");
+
+        save_memory_config_impl(dir.path(), None, None, Some("off"))
+            .expect("save thinking-only memory config");
+
+        let snapshot = read_snapshot(dir.path()).expect("snapshot");
+        assert_eq!(
+            snapshot.memory_config,
+            Some(MemoryConfigSnapshot {
+                provider: None,
+                model: None,
+                thinking_level: Some("off".to_string()),
+            })
+        );
+
+        let mem_runtime = read_memory_runtime_config(dir.path()).expect("memory runtime");
+        assert_eq!(mem_runtime.provider, "anthropic");
+        assert_eq!(mem_runtime.model, "claude-opus-4-5");
+        assert_eq!(mem_runtime.thinking_level, "off");
+
+        // Clearing everything removes memoryConfig from settings.json.
+        save_memory_config_impl(dir.path(), None, None, None).expect("reset memory config");
+        let snapshot = read_snapshot(dir.path()).expect("snapshot after reset");
+        assert_eq!(snapshot.memory_config, None);
+        let settings = read_json_or_empty(&dir.path().join("settings.json"), "settings.json")
+            .expect("read settings");
+        assert!(settings.get("memoryConfig").is_none());
+    }
+
+    #[test]
+    fn save_memory_config_validates_inputs() {
+        let dir = temp_agent_dir();
+        save_config(dir.path(), "anthropic", "anthropic-key", "claude-opus-4-5")
+            .expect("save main");
+
+        let partial = save_memory_config_impl(dir.path(), Some("anthropic"), None, None)
+            .expect_err("reject provider without model");
+        assert_eq!(partial.code, AppErrorCode::InvalidInput);
+
+        let missing_key =
+            save_memory_config_impl(dir.path(), Some("openai"), Some("gpt-4o-mini"), None)
+                .expect_err("reject unconfigured provider");
+        assert_eq!(missing_key.code, AppErrorCode::InvalidInput);
+
+        let bad_thinking = save_memory_config_impl(dir.path(), None, None, Some("ultra"))
+            .expect_err("reject invalid thinking level");
+        assert_eq!(bad_thinking.code, AppErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn memory_config_clears_custom_provider_on_delete_or_model_removal() {
+        let dir = temp_agent_dir();
+        save_config(dir.path(), "anthropic", "anthropic-key", "claude-opus-4-5")
+            .expect("save main");
+        let custom = add_custom_provider_impl(
+            dir.path(),
+            "Local",
+            "http://localhost:11434/v1",
+            "local-key",
+            &ids(&["model-a", "model-b"]),
+            false,
+        )
+        .expect("add custom");
+
+        save_memory_config_impl(dir.path(), Some(&custom.id), Some("model-b"), Some("low"))
+            .expect("save custom memory config");
+        let mem_runtime = read_memory_runtime_config(dir.path()).expect("custom memory runtime");
+        assert_eq!(mem_runtime.provider, custom.id);
+        assert_eq!(mem_runtime.model, "model-b");
+        assert_eq!(mem_runtime.thinking_level, "low");
+
+        // Removing model-b from the custom provider falls back memory provider/model to main while keeping thinkingLevel.
+        update_custom_provider_impl(
+            dir.path(),
+            &custom.id,
+            "Local",
+            "http://localhost:11434/v1",
+            "",
+            &ids(&["model-a"]),
+            false,
+        )
+        .expect("update custom");
+        let snap_after_update = read_snapshot(dir.path()).expect("snapshot after update");
+        assert_eq!(
+            snap_after_update.memory_config,
+            Some(MemoryConfigSnapshot {
+                provider: None,
+                model: None,
+                thinking_level: Some("low".to_string()),
+            })
+        );
+
+        // Re-bind to model-a and delete the custom provider -> clears provider/model again.
+        save_memory_config_impl(dir.path(), Some(&custom.id), Some("model-a"), None)
+            .expect("save custom memory config without thinking");
+        delete_custom_provider_impl(dir.path(), &custom.id).expect("delete custom");
+        let snap_after_delete = read_snapshot(dir.path()).expect("snapshot after delete");
+        assert_eq!(snap_after_delete.memory_config, None);
     }
 }

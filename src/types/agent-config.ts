@@ -28,6 +28,13 @@ export interface ChatgptAccount {
   models: string[];
 }
 
+/** Optional independent model / thinking-level configuration for background Reading Memory. */
+export interface MemoryConfigSnapshot {
+  provider?: string;
+  model?: string;
+  thinkingLevel?: string;
+}
+
 /** Snapshot of the agent configuration returned by `get_agent_config`. */
 export interface AgentConfigSnapshot {
   configured: boolean;
@@ -39,6 +46,7 @@ export interface AgentConfigSnapshot {
   customProviders: CustomProviderEntry[];
   thinkingLevel: string;
   chatgptAccount?: ChatgptAccount | null;
+  memoryConfig?: MemoryConfigSnapshot;
 }
 
 /** Built-in provider backed by Sign in with ChatGPT instead of an API key. */
