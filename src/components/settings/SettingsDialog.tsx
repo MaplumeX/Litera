@@ -430,11 +430,12 @@ function FontFamilyPicker({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="w-[var(--radix-popover-trigger-width)] p-0"
+        collisionPadding={8}
+        className="flex max-h-[min(22rem,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] flex-col overflow-hidden p-0"
       >
-        <Command>
+        <Command className="min-h-0 flex-1">
           <CommandInput placeholder={t("settings.font.search")} />
-          <CommandList>
+          <CommandList className="min-h-0 flex-1 max-h-64">
             <CommandEmpty>{t("settings.font.empty")}</CommandEmpty>
             <CommandGroup>
               {followUi && (

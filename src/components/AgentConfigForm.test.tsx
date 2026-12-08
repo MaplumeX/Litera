@@ -41,6 +41,7 @@ const hook = {
   chatgptLogin: vi.fn(async () => ({ email: "reader@example.com", models: ["gpt-6.1-sol"] })),
   chatgptCancelLogin: vi.fn(async () => {}),
   chatgptLogout: vi.fn(async () => {}),
+  chatgptRefreshModels: vi.fn(async () => ["gpt-6.1-sol", "gpt-6.2"]),
   loading: false,
   saving: false,
   signingIn: false,
@@ -119,6 +120,14 @@ async function openModelCombobox(view: ReturnType<typeof render>) {
   await waitFor(() => view.getByPlaceholderText("搜索模型…"));
 }
 
+async function selectModelOption(view: ReturnType<typeof render>, id: string) {
+  await openModelCombobox(view);
+  const option = await waitFor(() => view.getByRole("option", { name: id }));
+  act(() => {
+    option.click();
+  });
+}
+
 async function typeNewModelId(view: ReturnType<typeof render>, id: string) {
   await openModelCombobox(view);
   fireEvent.change(view.getByPlaceholderText("搜索模型…"), { target: { value: id } });
@@ -141,6 +150,8 @@ beforeEach(() => {
   hook.listRemoteModels.mockResolvedValue(["qwen-2.5"]);
   hook.chatgptLogin.mockClear();
   hook.chatgptLogout.mockClear();
+  hook.chatgptRefreshModels.mockClear();
+  hook.chatgptRefreshModels.mockResolvedValue(["gpt-6.1-sol", "gpt-6.2"]);
   hook.signingIn = false;
 });
 
@@ -167,9 +178,7 @@ describe("AgentConfigForm", () => {
     await chooseProvider(view, "Anthropic");
 
     expect(view.getByPlaceholderText("已配置，留空保持不变")).toBeTruthy();
-    fireEvent.change(view.getByPlaceholderText("claude-opus-4-5"), {
-      target: { value: "claude-opus-4-5" },
-    });
+    await selectModelOption(view, "claude-opus-4-5");
     await act(async () => {
       view.getByRole("button", { name: "保存并应用" }).click();
     });
@@ -180,9 +189,7 @@ describe("AgentConfigForm", () => {
   it("requires a key for a built-in provider without one", async () => {
     const view = renderForm(builtinSnapshot);
     await chooseProvider(view, "DeepSeek");
-    fireEvent.change(view.getByPlaceholderText("deepseek-v4-pro"), {
-      target: { value: "deepseek-v4-pro" },
-    });
+    await selectModelOption(view, "deepseek-v4-pro");
 
     expect(view.getByPlaceholderText("输入 API Key")).toBeTruthy();
     expect(
@@ -239,8 +246,7 @@ describe("AgentConfigForm", () => {
 
   it("applies a built-in provider through save", async () => {
     const view = renderForm(builtinSnapshot);
-    const model = view.getByPlaceholderText("gpt-4o");
-    fireEvent.change(model, { target: { value: "gpt-4.1" } });
+    await selectModelOption(view, "gpt-4.1");
 
     await act(async () => {
       view.getByRole("button", { name: "保存并应用" }).click();
@@ -667,5 +673,65 @@ describe("AgentConfigForm", () => {
       view.getByRole("button", { name: "退出登录" }).click();
     });
     expect(hook.chatgptLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes ChatGPT plan models when signed in", async () => {
+    hook.chatgptRefreshModels.mockResolvedValueOnce(["gpt-6.2", "gpt-6.3"]);
+    const view = renderForm({
+      ...builtinSnapshot,
+      provider: "chatgpt",
+      model: "gpt-6.1-sol",
+      chatgptAccount: { email: "reader@example.com", models: ["gpt-6.1-sol"] },
+    });
+
+    await act(async () => {
+      view.getByRole("button", { name: "刷新模型" }).click();
+    });
+
+    expect(hook.chatgptRefreshModels).toHaveBeenCalledTimes(1);
+    expect(view.getByRole("combobox", { name: "Model" }).textContent).toBe("gpt-6.2");
+  });
+
+  it("allows refreshing a local custom provider before entering an API key", async () => {
+    hook.listRemoteModels.mockResolvedValueOnce(["llama3.2", "qwen2.5"]);
+    const view = renderForm(builtinSnapshot);
+    await chooseProvider(view, "添加自定义提供商…");
+    fireEvent.change(view.getByPlaceholderText("如：本地 Ollama"), {
+      target: { value: "Local Ollama" },
+    });
+    fireEvent.change(view.getByPlaceholderText("如：http://localhost:11434/v1"), {
+      target: { value: "http://localhost:11434" },
+    });
+
+    const refreshBtn = view.getByRole("button", { name: "刷新模型" }) as HTMLButtonElement;
+    expect(refreshBtn.disabled).toBe(false);
+
+    await act(async () => {
+      refreshBtn.click();
+    });
+
+    expect(hook.listRemoteModels).toHaveBeenCalledWith("http://localhost:11434", "", undefined);
+    expect(view.getByRole("combobox", { name: "Model" }).textContent).toBe("llama3.2");
+  });
+
+  it("renders provider select as a popper and places refresh errors below the combobox row", async () => {
+    hook.listRemoteModels.mockRejectedValueOnce({
+      code: "InvalidInput",
+      message: "Models endpoint returned HTTP 404",
+    });
+    const view = renderForm(customSnapshot);
+
+    await openProviderSelect(view);
+    const listbox = view.getByRole("listbox");
+    expect(listbox.getAttribute("data-side")).toBeTruthy();
+    fireEvent.keyDown(listbox, { key: "Escape" });
+
+    await act(async () => {
+      view.getByRole("button", { name: "刷新模型" }).click();
+    });
+
+    const errorEl = view.getByText("Models endpoint returned HTTP 404");
+    const refreshButton = view.getByRole("button", { name: "刷新模型" });
+    expect(refreshButton.parentElement?.contains(errorEl)).toBe(false);
   });
 });

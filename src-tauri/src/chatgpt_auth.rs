@@ -111,6 +111,27 @@ pub async fn chatgpt_logout(app: tauri::AppHandle) -> AppResult<()> {
     })
 }
 
+#[tauri::command]
+pub async fn chatgpt_refresh_models(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+    let agent_dir = crate::agent_config::resolve_agent_dir(&app)?;
+    ensure_fresh_token(&agent_dir).await?;
+    let access = access_token(&read_auth(&agent_dir)?)?;
+    let models = fetch_models(&access).await?;
+    if models.is_empty() {
+        return Err(AppError::invalid_input("no models returned"));
+    }
+    let _guard = REFRESH_LOCK.lock().await;
+    let updated = models.clone();
+    update_entry(&agent_dir, |entry| {
+        let Some(Value::Object(object)) = entry else {
+            return Err(not_signed_in());
+        };
+        object.insert("models".to_string(), json!(updated));
+        Ok(())
+    })?;
+    Ok(models)
+}
+
 /// Refreshes the saved access token when it is close to expiry.
 pub async fn ensure_fresh_token(agent_dir: &Path) -> AppResult<()> {
     let _guard = REFRESH_LOCK.lock().await;

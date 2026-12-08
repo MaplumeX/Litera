@@ -183,6 +183,7 @@ pub fn run() {
             chatgpt_auth::chatgpt_login,
             chatgpt_auth::chatgpt_cancel_login,
             chatgpt_auth::chatgpt_logout,
+            chatgpt_auth::chatgpt_refresh_models,
             preferences::get_preferences,
             preferences::save_preferences,
             preferences::get_ui_preferences,

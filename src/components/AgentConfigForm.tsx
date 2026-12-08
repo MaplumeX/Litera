@@ -154,7 +154,7 @@ function sameModelOverrides(
 }
 
 function isLocalBaseUrl(url: string) {
-  return /localhost|127\.0\.0\.1/.test(url);
+  return /(?:localhost|127\.0\.0\.1|\[::1\])/i.test(url);
 }
 
 /** Select value for the "add a custom provider" entry; never persisted. */
@@ -174,6 +174,7 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
     chatgptLogin,
     chatgptCancelLogin,
     chatgptLogout,
+    chatgptRefreshModels,
     loading,
     saving,
     signingIn,
@@ -266,15 +267,18 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
       : !isNewCustom && (snapshot?.providersWithKey.includes(provider) ?? false);
 
   useEffect(() => {
-    if (!isChatgpt) return;
+    if (isCustom || !provider) {
+      setCatalogModels([]);
+      return;
+    }
     let cancelled = false;
-    void listBuiltinModelIds(CHATGPT_PROVIDER_ID).then((ids) => {
+    void listBuiltinModelIds(provider).then((ids) => {
       if (!cancelled) setCatalogModels(ids);
     });
     return () => {
       cancelled = true;
     };
-  }, [isChatgpt]);
+  }, [isCustom, provider]);
   useEffect(() => {
     if (!isCustom || !model.trim()) {
       setCatalogLimitHint(null);
@@ -381,8 +385,24 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
   };
 
   const handleRefresh = async () => {
+    if (isChatgpt) {
+      if (!chatgptAccount) return;
+      setRefreshing(true);
+      setRefreshError(null);
+      try {
+        const ids = await chatgptRefreshModels();
+        if (ids.length > 0 && !ids.includes(model)) {
+          setModel(ids[0]);
+        }
+      } catch (err) {
+        setRefreshError(invokeErrorMessage(err) || t("agent.refreshFailed"));
+      } finally {
+        setRefreshing(false);
+      }
+      return;
+    }
     if (!customBaseUrl.trim()) return;
-    if (!apiKey.trim() && !hasExistingKey) return;
+    if (!apiKey.trim() && !hasExistingKey && !isLocalBaseUrl(customBaseUrl)) return;
     setRefreshing(true);
     setRefreshError(null);
     try {
@@ -487,8 +507,11 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
     }
   };
 
-  const canRefresh =
-    isCustom && customBaseUrl.trim() !== "" && (apiKey.trim() !== "" || hasExistingKey);
+  const canRefresh = isChatgpt
+    ? chatgptAccount !== null
+    : isCustom &&
+      customBaseUrl.trim() !== "" &&
+      (apiKey.trim() !== "" || hasExistingKey || isLocalBaseUrl(customBaseUrl));
 
   return (
     <>
@@ -502,11 +525,11 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
             <SelectTrigger className="w-full" disabled={saving}>
               <SelectValue placeholder={t("agent.selectProvider")} />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="w-[var(--radix-select-trigger-width)]">
               <SelectGroup>
                 {AGENT_PROVIDERS.map((entry) => (
                   <SelectItem key={entry.id} value={entry.id}>
-                    {entry.label}
+                    <span className="truncate">{entry.label}</span>
                   </SelectItem>
                 ))}
               </SelectGroup>
@@ -517,7 +540,9 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
                     <SelectLabel>{t("agent.custom")}</SelectLabel>
                     {snapshot.customProviders.map((entry) => (
                       <SelectItem key={entry.id} value={entry.id}>
-                        {t("agent.customSuffix", { name: entry.name })}
+                        <span className="truncate">
+                          {t("agent.customSuffix", { name: entry.name })}
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectGroup>
@@ -621,37 +646,58 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
 
         <Field label={t("agent.model")}>
           {isCustom ? (
-            <div className="flex items-start gap-2">
-              <div className="min-w-0 flex-1">
-                <ModelCombobox
-                  models={customModels}
-                  value={model}
-                  disabled={saving}
-                  onSelect={selectCatalogModel}
-                />
+            <div>
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <ModelCombobox
+                    models={customModels}
+                    value={model}
+                    disabled={saving}
+                    onSelect={selectCatalogModel}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9 shrink-0"
+                  onClick={() => void handleRefresh()}
+                  disabled={saving || refreshing || !canRefresh}
+                >
+                  {refreshing ? t("agent.refreshing") : t("agent.refreshModels")}
+                </Button>
               </div>
-              <RefreshRow
-                disabled={saving || refreshing || !canRefresh}
-                refreshing={refreshing}
-                error={refreshError}
-                onRefresh={() => void handleRefresh()}
-                t={t}
-              />
+              {refreshError && <p className="mt-1 text-xs text-destructive">{refreshError}</p>}
             </div>
           ) : isChatgpt ? (
-            <ModelCombobox
-              models={chatgptModels}
-              value={model}
-              disabled={saving || !chatgptAccount}
-              onSelect={setModel}
-            />
+            <div>
+              <div className="flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <ModelCombobox
+                    models={chatgptModels}
+                    value={model}
+                    disabled={saving || !chatgptAccount}
+                    onSelect={setModel}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9 shrink-0"
+                  onClick={() => void handleRefresh()}
+                  disabled={saving || refreshing || !canRefresh}
+                >
+                  {refreshing ? t("agent.refreshing") : t("agent.refreshModels")}
+                </Button>
+              </div>
+              {refreshError && <p className="mt-1 text-xs text-destructive">{refreshError}</p>}
+            </div>
           ) : (
-            <Input
-              type="text"
+            <ModelCombobox
+              models={catalogModels}
               value={model}
-              onChange={(event) => setModel(event.target.value)}
               placeholder={findProviderExample(provider) || t("agent.enterModelId")}
-              className="w-full"
+              disabled={saving}
+              onSelect={setModel}
             />
           )}
         </Field>
@@ -805,11 +851,13 @@ function Field({
 function ModelCombobox({
   models,
   value,
+  placeholder,
   onSelect,
   disabled = false,
 }: {
   models: string[];
   value: string;
+  placeholder?: string;
   onSelect: (id: string) => void;
   disabled?: boolean;
 }) {
@@ -817,7 +865,8 @@ function ModelCombobox({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const trimmed = query.trim();
-  const canCreate = trimmed !== "" && !models.includes(trimmed);
+  const listModels = value && !models.includes(value) ? [value, ...models] : models;
+  const canCreate = trimmed !== "" && !listModels.includes(trimmed);
 
   const pick = (id: string) => {
     onSelect(id);
@@ -840,30 +889,33 @@ function ModelCombobox({
         <Button
           type="button"
           variant="outline"
-          size="sm"
           role="combobox"
           aria-expanded={open}
           aria-label={t("agent.model")}
           disabled={disabled}
-          className="w-full justify-between font-normal"
+          className="h-9 w-full justify-between px-3 font-normal"
         >
           <span className={cn("min-w-0 truncate", !value && "text-muted-foreground")}>
-            {value || t("agent.enterModelId")}
+            {value || placeholder || t("agent.enterModelId")}
           </span>
           <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-0">
-        <Command>
+      <PopoverContent
+        align="start"
+        collisionPadding={8}
+        className="flex max-h-[min(22rem,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] flex-col overflow-hidden p-0"
+      >
+        <Command className="min-h-0 flex-1">
           <CommandInput
             placeholder={t("agent.modelSearch")}
             value={query}
             onValueChange={setQuery}
           />
-          <CommandList>
+          <CommandList className="min-h-0 flex-1 max-h-64">
             <CommandEmpty>{t("agent.modelEmpty")}</CommandEmpty>
             <CommandGroup>
-              {models.map((id) => (
+              {listModels.map((id) => (
                 <CommandItem key={id} value={id} onSelect={() => pick(id)}>
                   <CheckIcon
                     className={cn("size-4", value === id ? "opacity-100" : "opacity-0")}
@@ -885,28 +937,5 @@ function ModelCombobox({
         </Command>
       </PopoverContent>
     </Popover>
-  );
-}
-
-function RefreshRow({
-  disabled,
-  refreshing,
-  error,
-  onRefresh,
-  t,
-}: {
-  disabled: boolean;
-  refreshing: boolean;
-  error: string | null;
-  onRefresh: () => void;
-  t: (key: MessageKey) => string;
-}) {
-  return (
-    <div className="space-y-1">
-      <Button type="button" size="sm" variant="outline" onClick={onRefresh} disabled={disabled}>
-        {refreshing ? t("agent.refreshing") : t("agent.refreshModels")}
-      </Button>
-      {error && <p className="text-xs text-destructive">{error}</p>}
-    </div>
   );
 }
