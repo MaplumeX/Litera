@@ -227,12 +227,14 @@ export function MemoryConfigSection() {
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="w-[var(--radix-select-trigger-width)]">
               <SelectGroup>
                 <SelectItem value={FOLLOW_MAIN}>
-                  {mainModelSummary
-                    ? t("settings.memoryConfig.followMainWithModel", { model: mainModelSummary })
-                    : t("settings.memoryConfig.followMain")}
+                  <span className="truncate">
+                    {mainModelSummary
+                      ? t("settings.memoryConfig.followMainWithModel", { model: mainModelSummary })
+                      : t("settings.memoryConfig.followMain")}
+                  </span>
                 </SelectItem>
               </SelectGroup>
               {providerUnavailable && (
@@ -240,9 +242,11 @@ export function MemoryConfigSection() {
                   <SelectSeparator />
                   <SelectGroup>
                     <SelectItem value={provider}>
-                      {t("settings.memoryConfig.providerUnavailable", {
-                        provider: unavailableProviderLabel,
-                      })}
+                      <span className="truncate">
+                        {t("settings.memoryConfig.providerUnavailable", {
+                          provider: unavailableProviderLabel,
+                        })}
+                      </span>
                     </SelectItem>
                   </SelectGroup>
                 </>
@@ -253,7 +257,7 @@ export function MemoryConfigSection() {
                   <SelectGroup>
                     {configuredBuiltinProviders.map((entry) => (
                       <SelectItem key={entry.id} value={entry.id}>
-                        {entry.label}
+                        <span className="truncate">{entry.label}</span>
                       </SelectItem>
                     ))}
                   </SelectGroup>
@@ -266,7 +270,9 @@ export function MemoryConfigSection() {
                     <SelectLabel>{t("agent.custom")}</SelectLabel>
                     {configuredCustomProviders.map((entry) => (
                       <SelectItem key={entry.id} value={entry.id}>
-                        {t("agent.customSuffix", { name: entry.name })}
+                        <span className="truncate">
+                          {t("agent.customSuffix", { name: entry.name })}
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectGroup>
@@ -323,9 +329,11 @@ export function MemoryConfigSection() {
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="w-[var(--radix-select-trigger-width)]">
               <SelectItem value={FOLLOW_MAIN}>
-                {t("settings.memoryConfig.followMainThinking", { level: mainThinkingLevel })}
+                <span className="truncate">
+                  {t("settings.memoryConfig.followMainThinking", { level: mainThinkingLevel })}
+                </span>
               </SelectItem>
               <SelectSeparator />
               {thinkingOptions.map((level) => (
@@ -399,12 +407,11 @@ function MemoryModelCombobox({
         <Button
           type="button"
           variant="outline"
-          size="sm"
           role="combobox"
           aria-expanded={open}
           aria-label={ariaLabel}
           disabled={disabled}
-          className="w-full justify-between font-normal"
+          className="h-9 w-full justify-between px-3 font-normal"
         >
           <span className={cn("min-w-0 truncate font-mono text-xs", !value && "font-sans text-muted-foreground")}>
             {value || t("agent.enterModelId")}
@@ -412,14 +419,18 @@ function MemoryModelCombobox({
           <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-0">
-        <Command>
+      <PopoverContent
+        align="start"
+        collisionPadding={8}
+        className="flex max-h-[min(22rem,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] flex-col overflow-hidden p-0"
+      >
+        <Command className="min-h-0 flex-1">
           <CommandInput
             placeholder={t("agent.modelSearch")}
             value={query}
             onValueChange={setQuery}
           />
-          <CommandList>
+          <CommandList className="min-h-0 flex-1 max-h-64">
             <CommandEmpty>{t("agent.modelEmpty")}</CommandEmpty>
             <CommandGroup>
               {listModels.map((id) => (

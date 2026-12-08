@@ -222,6 +222,12 @@ export function useAgentConfig() {
     }
   }, [load]);
 
+  const chatgptRefreshModels = useCallback(async () => {
+    const models = await invoke<string[]>("chatgpt_refresh_models");
+    await configChanged();
+    return models;
+  }, []);
+
   const listRemoteModels = useCallback(
     async (baseUrl: string, apiKey: string, providerId?: string) => {
       return invoke<string[]>("list_remote_models", {
@@ -247,6 +253,7 @@ export function useAgentConfig() {
     chatgptLogin,
     chatgptCancelLogin,
     chatgptLogout,
+    chatgptRefreshModels,
     loading,
     saving,
     signingIn,

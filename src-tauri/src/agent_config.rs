@@ -363,23 +363,28 @@ pub async fn list_remote_models(
     api_key: String,
     provider_id: Option<String>,
 ) -> AppResult<Vec<String>> {
-    let url = models_endpoint_url(&base_url)?;
+    let candidates = models_endpoint_candidates(&base_url)?;
     let api_key = api_key.trim().to_string();
     let key = if !api_key.is_empty() {
         api_key
     } else {
         let provider_id = provider_id.unwrap_or_default();
         let agent_dir = resolve_agent_dir(&app)?;
-        tauri::async_runtime::spawn_blocking(move || {
+        let resolved = tauri::async_runtime::spawn_blocking(move || {
             resolve_list_models_key(&agent_dir, "", Some(provider_id.as_str()))
         })
         .await
         .map_err(|error| {
             AppError::storage_io(format!("Agent config read worker failed: {error}"))
-        })??
+        })?;
+        match resolved {
+            Ok(stored) => stored,
+            Err(_) if is_local_base_url(&base_url) => String::new(),
+            Err(error) => return Err(error),
+        }
     };
 
-    fetch_remote_models(&url, &key).await
+    fetch_remote_models_with_fallbacks(&candidates, &key).await
 }
 
 #[tauri::command]
@@ -916,12 +921,93 @@ fn filter_limits_for_models(
         .collect()
 }
 
-fn models_endpoint_url(base_url: &str) -> AppResult<String> {
+fn is_local_base_url(base_url: &str) -> bool {
+    reqwest::Url::parse(base_url.trim())
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|host| matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1" | "[::1]"))
+}
+
+fn path_ends_with_version_segment(path: &str) -> bool {
+    let Some(last) = path.rsplit('/').find(|seg| !seg.is_empty()) else {
+        return false;
+    };
+    let lower = last.to_ascii_lowercase();
+    if lower == "openai" || lower == "tags" {
+        return true;
+    }
+    lower
+        .strip_prefix('v')
+        .is_some_and(|rest| rest.chars().next().is_some_and(|c| c.is_ascii_digit()))
+}
+
+fn normalize_base_url_for_models(base_url: &str) -> AppResult<(reqwest::Url, String, bool)> {
     let trimmed = base_url.trim();
     if trimmed.is_empty() {
         return Err(AppError::invalid_input("base_url is required"));
     }
-    Ok(format!("{}/models", trimmed.trim_end_matches('/')))
+    let url = reqwest::Url::parse(trimmed)
+        .map_err(|_| AppError::invalid_input("Provider base URL is invalid"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(AppError::invalid_input(
+            "Provider base URL must use HTTP(S)",
+        ));
+    }
+
+    let mut path = url.path().trim_end_matches('/').to_string();
+    let mut explicitly_models = false;
+    let lower = path.to_ascii_lowercase();
+    for suffix in ["/chat/completions", "/completions", "/responses", "/messages", "/models"] {
+        if lower.ends_with(suffix) {
+            path.truncate(path.len() - suffix.len());
+            path = path.trim_end_matches('/').to_string();
+            if suffix == "/models" {
+                explicitly_models = true;
+            }
+            break;
+        }
+    }
+
+    Ok((url, path, explicitly_models))
+}
+
+fn with_url_path(base: &reqwest::Url, path: &str) -> String {
+    let mut url = base.clone();
+    url.set_path(path);
+    url.into()
+}
+
+fn models_endpoint_url(base_url: &str) -> AppResult<String> {
+    let (url, path, _) = normalize_base_url_for_models(base_url)?;
+    Ok(with_url_path(&url, &format!("{path}/models")))
+}
+
+fn models_endpoint_candidates(base_url: &str) -> AppResult<Vec<String>> {
+    let (url, path, explicitly_models) = normalize_base_url_for_models(base_url)?;
+    let mut candidates = Vec::new();
+    let mut push_unique = |candidate: String| {
+        if !candidates.contains(&candidate) {
+            candidates.push(candidate);
+        }
+    };
+
+    push_unique(with_url_path(&url, &format!("{path}/models")));
+
+    if !explicitly_models && !path_ends_with_version_segment(&path) {
+        push_unique(with_url_path(&url, &format!("{path}/v1/models")));
+    }
+
+    if is_local_base_url(base_url) && !path.to_ascii_lowercase().ends_with("/api/tags") {
+        let lower = path.to_ascii_lowercase();
+        let root_path = if lower.ends_with("/v1") {
+            &path[..path.len() - 3]
+        } else {
+            path.as_str()
+        };
+        push_unique(with_url_path(&url, &format!("{root_path}/api/tags")));
+    }
+
+    Ok(candidates)
 }
 
 fn resolve_list_models_key(
@@ -949,8 +1035,58 @@ fn resolve_list_models_key(
         .ok_or_else(|| AppError::invalid_input("API key is required"))
 }
 
+fn strip_utf8_bom(body: &[u8]) -> &[u8] {
+    body.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(body)
+}
+
+fn extract_model_entries(value: &Value) -> Option<&Vec<Value>> {
+    value
+        .get("data")
+        .and_then(Value::as_array)
+        .or_else(|| {
+            value
+                .get("data")
+                .and_then(|data| data.get("data"))
+                .and_then(Value::as_array)
+        })
+        .or_else(|| {
+            value
+                .get("data")
+                .and_then(|data| data.get("models"))
+                .and_then(Value::as_array)
+        })
+        .or_else(|| value.get("models").and_then(Value::as_array))
+        .or_else(|| value.get("result").and_then(Value::as_array))
+        .or_else(|| value.as_array())
+}
+
+fn extract_model_id(entry: &Value) -> Option<&str> {
+    if let Some(id) = entry.as_str() {
+        return Some(id);
+    }
+    let object = entry.as_object()?;
+    if object
+        .get("visibility")
+        .and_then(Value::as_str)
+        .is_some_and(|visibility| visibility != "list")
+    {
+        return None;
+    }
+    object
+        .get("id")
+        .and_then(Value::as_str)
+        .or_else(|| object.get("slug").and_then(Value::as_str))
+        .or_else(|| object.get("model").and_then(Value::as_str))
+        .or_else(|| {
+            object
+                .get("name")
+                .and_then(Value::as_str)
+                .map(|name| name.strip_prefix("models/").unwrap_or(name))
+        })
+}
+
 fn parse_openai_model_ids(body: &[u8]) -> AppResult<Vec<String>> {
-    let value: serde_json::Value = serde_json::from_slice(body).map_err(|error| {
+    let value: serde_json::Value = serde_json::from_slice(strip_utf8_bom(body)).map_err(|error| {
         AppError::invalid_input(format!("Failed to parse models response: {error}"))
     })?;
 
@@ -964,15 +1100,9 @@ fn parse_openai_model_ids(body: &[u8]) -> AppResult<Vec<String>> {
         ids.push(id.to_string());
     };
 
-    if let Some(data) = value.get("data").and_then(|value| value.as_array()) {
-        for entry in data {
-            if let Some(id) = entry.get("id").and_then(|value| value.as_str()) {
-                push(id);
-            }
-        }
-    } else if let Some(array) = value.as_array() {
-        for entry in array {
-            if let Some(id) = entry.as_str() {
+    if let Some(entries) = extract_model_entries(&value) {
+        for entry in entries {
+            if let Some(id) = extract_model_id(entry) {
                 push(id);
             }
         }
@@ -984,7 +1114,7 @@ fn parse_openai_model_ids(body: &[u8]) -> AppResult<Vec<String>> {
     Ok(ids)
 }
 
-const MAX_MODELS_BODY: usize = 1024 * 1024;
+const MAX_MODELS_BODY: usize = 10 * 1024 * 1024;
 const MAX_MODELS_REDIRECTS: usize = 3;
 const APP_USER_AGENT: &str = concat!("Litera/", env!("CARGO_PKG_VERSION"));
 
@@ -1007,7 +1137,10 @@ fn is_allowed_models_redirect(origin: &reqwest::Url, target: &reqwest::Url) -> b
         && origin.port() == target.port()
 }
 
-pub(crate) async fn fetch_models_body(url: &str, api_key: &str) -> AppResult<Vec<u8>> {
+async fn fetch_models_body_with_headers(
+    url: &str,
+    extra_headers: &[(&str, &str)],
+) -> AppResult<Vec<u8>> {
     let parsed_origin = reqwest::Url::parse(url)
         .map_err(|_| AppError::invalid_input("Provider base URL is invalid"))?;
     if !matches!(parsed_origin.scheme(), "http" | "https") {
@@ -1029,16 +1162,21 @@ pub(crate) async fn fetch_models_body(url: &str, api_key: &str) -> AppResult<Vec
 
     let client = reqwest::Client::builder()
         .user_agent(APP_USER_AGENT)
-        .connect_timeout(std::time::Duration::from_secs(5))
-        .timeout(std::time::Duration::from_secs(10))
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(30))
         .redirect(redirect_policy)
         .build()
         .map_err(|_| AppError::invalid_input("Failed to initialize model discovery"))?;
 
-    let mut response = client
+    let mut request = client
         .get(parsed_origin)
-        .header(reqwest::header::AUTHORIZATION, format!("Bearer {api_key}"))
         .header(reqwest::header::ACCEPT, "application/json")
+        .header(reqwest::header::ACCEPT_ENCODING, "identity");
+    for (name, value) in extra_headers {
+        request = request.header(*name, *value);
+    }
+
+    let mut response = request
         .send()
         .await
         // reqwest errors may echo the full user-controlled URL. That URL can
@@ -1049,6 +1187,8 @@ pub(crate) async fn fetch_models_body(url: &str, api_key: &str) -> AppResult<Vec
                 AppError::invalid_input("Models request timed out")
             } else if error.is_redirect() {
                 AppError::invalid_input("Models endpoint returned a disallowed redirect")
+            } else if error.is_connect() {
+                AppError::invalid_input("Failed to connect to models endpoint")
             } else {
                 AppError::invalid_input("Failed to fetch models")
             }
@@ -1069,16 +1209,87 @@ pub(crate) async fn fetch_models_body(url: &str, api_key: &str) -> AppResult<Vec
         .map_err(|_| AppError::invalid_input("Failed to read models response"))?
     {
         if body.len().saturating_add(chunk.len()) > MAX_MODELS_BODY {
-            return Err(AppError::invalid_input("Models response exceeded 1 MiB"));
+            return Err(AppError::invalid_input("Models response exceeded 10 MiB"));
         }
         body.extend_from_slice(&chunk);
     }
     Ok(body)
 }
 
-async fn fetch_remote_models(url: &str, api_key: &str) -> AppResult<Vec<String>> {
-    let body = fetch_models_body(url, api_key).await?;
-    parse_openai_model_ids(&body)
+pub(crate) async fn fetch_models_body(url: &str, api_key: &str) -> AppResult<Vec<u8>> {
+    let trimmed = api_key.trim();
+    if trimmed.is_empty() {
+        fetch_models_body_with_headers(url, &[]).await
+    } else {
+        let bearer = format!("Bearer {trimmed}");
+        fetch_models_body_with_headers(url, &[("authorization", bearer.as_str())]).await
+    }
+}
+
+fn is_auth_status_error(error: &AppError) -> bool {
+    error.message == "Models endpoint returned HTTP 401"
+        || error.message == "Models endpoint returned HTTP 403"
+}
+
+fn should_try_fallback_candidate(error: &AppError) -> bool {
+    error.message == "Models endpoint returned HTTP 404"
+        || error.message == "Models endpoint returned HTTP 405"
+        || error.message == "Models endpoint returned HTTP 501"
+        || error.message.starts_with("Failed to parse models response:")
+        || error.message == "no models returned"
+}
+
+async fn fetch_models_body_with_auth_fallback(url: &str, api_key: &str) -> AppResult<Vec<u8>> {
+    let primary = fetch_models_body(url, api_key).await;
+    let Err(first_error) = primary else {
+        return primary;
+    };
+    let trimmed = api_key.trim();
+    if trimmed.is_empty() || !is_auth_status_error(&first_error) {
+        return Err(first_error);
+    }
+
+    let lower = url.to_ascii_lowercase();
+    let looks_google = lower.contains("googleapis.com")
+        || lower.contains("/v1beta/")
+        || lower.contains("/v1alpha/");
+    let retry = if looks_google {
+        fetch_models_body_with_headers(url, &[("x-goog-api-key", trimmed)]).await
+    } else {
+        fetch_models_body_with_headers(
+            url,
+            &[("x-api-key", trimmed), ("anthropic-version", "2023-06-01")],
+        )
+        .await
+    };
+    retry.or(Err(first_error))
+}
+
+async fn fetch_remote_models_with_fallbacks(
+    candidates: &[String],
+    api_key: &str,
+) -> AppResult<Vec<String>> {
+    let mut first_error: Option<AppError> = None;
+    for (index, url) in candidates.iter().enumerate() {
+        let attempt = match fetch_models_body_with_auth_fallback(url, api_key).await {
+            Ok(body) => parse_openai_model_ids(&body),
+            Err(error) => Err(error),
+        };
+        match attempt {
+            Ok(ids) => return Ok(ids),
+            Err(error) => {
+                let can_fallback =
+                    index + 1 < candidates.len() && should_try_fallback_candidate(&error);
+                if first_error.is_none() {
+                    first_error = Some(error.clone());
+                }
+                if !can_fallback {
+                    return Err(first_error.unwrap_or(error));
+                }
+            }
+        }
+    }
+    Err(first_error.unwrap_or_else(|| AppError::invalid_input("Failed to fetch models")))
 }
 
 /// Extract context window and max output tokens for `model_id` from a `/models`
@@ -1086,19 +1297,15 @@ async fn fetch_remote_models(url: &str, api_key: &str) -> AppResult<Vec<String>>
 /// Gemini-style metadata fields. Bare `max_tokens` is only trusted when strictly
 /// smaller than the probed context window (some relays confuse the two).
 fn parse_probed_model_limits(body: &[u8], model_id: &str) -> ModelLimits {
-    let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) else {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(strip_utf8_bom(body)) else {
         return ModelLimits::default();
     };
-    let Some(entries) = value
-        .get("data")
-        .and_then(Value::as_array)
-        .or_else(|| value.as_array())
-    else {
+    let Some(entries) = extract_model_entries(&value) else {
         return ModelLimits::default();
     };
     let Some(entry) = entries
         .iter()
-        .find(|entry| entry.get("id").and_then(Value::as_str) == Some(model_id))
+        .find(|entry| extract_model_id(entry) == Some(model_id))
     else {
         return ModelLimits::default();
     };
@@ -3390,5 +3597,207 @@ mod tests {
         delete_custom_provider_impl(dir.path(), &custom.id).expect("delete custom");
         let snap_after_delete = read_snapshot(dir.path()).expect("snapshot after delete");
         assert_eq!(snap_after_delete.memory_config, None);
+    }
+
+    #[test]
+    fn parse_openai_model_ids_supports_relay_and_provider_shapes() {
+        // Together-style top-level array of objects
+        assert_eq!(
+            parse_openai_model_ids(
+                br#"[{"id":"meta-llama/Llama-3.3-70B"},{"id":"Qwen/Qwen2.5-72B"}]"#
+            )
+            .expect("top-level objects"),
+            ids(&["meta-llama/Llama-3.3-70B", "Qwen/Qwen2.5-72B"])
+        );
+
+        // Google Gemini style: models[].name with "models/" prefix
+        assert_eq!(
+            parse_openai_model_ids(
+                br#"{"models":[{"name":"models/gemini-2.5-pro"},{"name":"models/gemini-2.5-flash"}]}"#
+            )
+            .expect("gemini models"),
+            ids(&["gemini-2.5-pro", "gemini-2.5-flash"])
+        );
+
+        // Ollama /api/tags style: models[].model / models[].name
+        assert_eq!(
+            parse_openai_model_ids(
+                br#"{"models":[{"name":"llama3.2:latest","model":"llama3.2:latest"}]}"#
+            )
+            .expect("ollama tags"),
+            ids(&["llama3.2:latest"])
+        );
+
+        // ChatGPT / Codex style: models[].slug respecting visibility
+        assert_eq!(
+            parse_openai_model_ids(
+                br#"{"models":[{"slug":"gpt-6.1-sol","visibility":"list"},{"slug":"hidden","visibility":"hide"}]}"#
+            )
+            .expect("slug models"),
+            ids(&["gpt-6.1-sol"])
+        );
+
+        // Wrapped relay responses and string data arrays
+        assert_eq!(
+            parse_openai_model_ids(br#"{"data":["alpha","beta"]}"#).expect("data strings"),
+            ids(&["alpha", "beta"])
+        );
+        assert_eq!(
+            parse_openai_model_ids(br#"{"code":0,"data":{"data":[{"id":"nested-1"}]}}"#)
+                .expect("nested data.data"),
+            ids(&["nested-1"])
+        );
+        assert_eq!(
+            parse_openai_model_ids(br#"{"data":{"models":[{"id":"nested-2"}]}}"#)
+                .expect("nested data.models"),
+            ids(&["nested-2"])
+        );
+
+        // UTF-8 BOM prefixed JSON
+        let mut with_bom = b"\xEF\xBB\xBF".to_vec();
+        with_bom.extend_from_slice(br#"{"data":[{"id":"bom-model"}]}"#);
+        assert_eq!(
+            parse_openai_model_ids(&with_bom).expect("bom"),
+            ids(&["bom-model"])
+        );
+    }
+
+    #[test]
+    fn models_endpoint_url_normalizes_suffixes_and_candidates_add_fallbacks() {
+        assert_eq!(
+            models_endpoint_url("https://relay.example/v1/models").expect("already models"),
+            "https://relay.example/v1/models"
+        );
+        assert_eq!(
+            models_endpoint_url("https://relay.example/v1/chat/completions").expect("chat suffix"),
+            "https://relay.example/v1/models"
+        );
+        assert_eq!(
+            models_endpoint_url("https://relay.example/v1?api-version=2024-06-01")
+                .expect("preserve query"),
+            "https://relay.example/v1/models?api-version=2024-06-01"
+        );
+
+        assert_eq!(
+            models_endpoint_candidates("https://relay.example").expect("bare host"),
+            vec![
+                "https://relay.example/models",
+                "https://relay.example/v1/models",
+            ]
+        );
+        assert_eq!(
+            models_endpoint_candidates("https://relay.example/v1").expect("versioned host"),
+            vec!["https://relay.example/v1/models"]
+        );
+        assert_eq!(
+            models_endpoint_candidates("http://localhost:11434").expect("local ollama"),
+            vec![
+                "http://localhost:11434/models",
+                "http://localhost:11434/v1/models",
+                "http://localhost:11434/api/tags",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_remote_models_falls_back_to_v1_models_and_alternate_auth() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+
+        let server = tokio::spawn(async move {
+            let mut requests = Vec::new();
+            for _ in 0..3 {
+                let (mut stream, _) = listener.accept().await.expect("accept");
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).await.expect("read");
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let first_line = req.lines().next().unwrap_or_default().to_string();
+                let lower = req.to_ascii_lowercase();
+                requests.push(req);
+
+                let (status, content_type, body) = if first_line.starts_with("GET /models ") {
+                    ("404 Not Found", "text/html", "<html>not found</html>")
+                } else if first_line.starts_with("GET /v1/models ")
+                    && !lower.contains("x-api-key: sk-relay")
+                {
+                    ("401 Unauthorized", "application/json", r#"{"error":"use x-api-key"}"#)
+                } else {
+                    ("200 OK", "application/json", r#"{"data":[{"id":"claude-sonnet-4-5"}]}"#)
+                };
+
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(resp.as_bytes()).await.expect("write");
+            }
+            requests
+        });
+
+        let candidates =
+            models_endpoint_candidates(&format!("http://{addr}")).expect("candidates");
+        let models = fetch_remote_models_with_fallbacks(&candidates, "sk-relay")
+            .await
+            .expect("fallback fetch");
+        assert_eq!(models, vec!["claude-sonnet-4-5"]);
+
+        let requests = server.await.expect("server");
+        assert_eq!(requests.len(), 3);
+        assert!(requests[2].to_ascii_lowercase().contains("x-api-key: sk-relay"));
+        assert!(requests[2]
+            .to_ascii_lowercase()
+            .contains("anthropic-version: 2023-06-01"));
+    }
+
+    #[tokio::test]
+    async fn fetch_models_body_omits_auth_when_empty_and_accepts_large_payload() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("local_addr");
+
+        // Build a > 1.2 MiB OpenRouter-sized JSON payload.
+        let mut items = Vec::with_capacity(1500);
+        let pad = "x".repeat(800);
+        for i in 0..1500 {
+            items.push(format!(r#"{{"id":"vendor/model-{i}","description":"{pad}"}}"#));
+        }
+        let large_body = format!(r#"{{"data":[{}]}}"#, items.join(","));
+        assert!(large_body.len() > 1024 * 1024);
+
+        let body_for_server = large_body.clone();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).await.expect("read");
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body_for_server.len(),
+                body_for_server
+            );
+            stream.write_all(resp.as_bytes()).await.expect("write");
+            req
+        });
+
+        let url = format!("http://{addr}/v1/models");
+        let body = fetch_models_body(&url, "").await.expect("large keyless fetch");
+        let ids = parse_openai_model_ids(&body).expect("parse large");
+        assert_eq!(ids.len(), 1500);
+        assert_eq!(ids[0], "vendor/model-0");
+
+        let raw_request = server.await.expect("server").to_ascii_lowercase();
+        assert!(
+            !raw_request.contains("\r\nauthorization:"),
+            "unexpected Authorization header for empty key:\n{raw_request}"
+        );
+        assert!(
+            raw_request.contains("accept-encoding: identity"),
+            "expected accept-encoding: identity:\n{raw_request}"
+        );
     }
 }
