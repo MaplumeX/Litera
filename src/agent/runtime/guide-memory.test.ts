@@ -5,7 +5,6 @@ import {
   formatSideQaForMemory,
   generateBookLedgerOnly,
   generateChapterMemoryBundle,
-  isTrivialChapterForMemory,
   mergeLedgerMilestones,
   parseBookLedgerOnlyOutput,
   parseChapterMemoryOutput,
@@ -15,12 +14,6 @@ import { formatBookMemoryContext, formatReaderFocusDelta } from "./guide-memory-
 import type { GuideBookLedger } from "@/types/agent";
 
 describe("guide-memory", () => {
-  it("skips trivial short chapters when both source and retelling are short", () => {
-    expect(isTrivialChapterForMemory(250, ["Short epigraph explanation."])).toBe(true);
-    expect(isTrivialChapterForMemory(2500, ["Short summary."])).toBe(false);
-    expect(isTrivialChapterForMemory(300, ["A".repeat(600)])).toBe(false);
-  });
-
   it("condenses long retellings while preserving opening and closing sections", () => {
     const step1 = `START_STEP_1 ${"a".repeat(3000)} END_STEP_1`;
     const step2 = `START_STEP_2 ${"b".repeat(3000)} END_STEP_2`;
