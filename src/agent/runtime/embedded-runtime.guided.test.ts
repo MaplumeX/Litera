@@ -1098,4 +1098,65 @@ describe("Guided sessions in the runtime",()=>{
       reasoning:"low",
     });
   });
+
+  it("generates automatic chapter digest even for brief chapters with short retelling", async()=>{
+    const shortToc=[{index:0,label:"序言",ancestors:[],depth:0,hrefs:["preface.xhtml"],chars:250,parts:1,blocks:1,partStarts:[0]}];
+    const shortSnippets:Record<number,string[]>={0:["一段简短的中文序言。"]};
+    let current:DecodedPiSession={header:{type:"session",version:3,id:"s1",timestamp:now,cwd:"",kind:"guided"},entries:[],leafId:null};
+    const sessions:SessionPort={
+      list:async()=>[],
+      create:async()=>current,
+      load:async()=>({...current,entries:[...current.entries]}),
+      delete:async()=>{},
+      append:async(_b,_s,_l,entries)=>{current={...current,entries:[...current.entries,...entries],leafId:entries.every(isOffSpineEntry)?current.leafId:(entries.at(-1)?.id??null)};return entries.at(-1)?.id??null;},
+    };
+    const book:BookContentPort={
+      open:async()=>{},
+      metadata:async()=>({title:"短书",author:"作者",language:"zh",totalChapters:1}),
+      toc:async()=>shortToc,
+      readChapter:async()=>({chapterIndex:0,chapterNumber:1,part:0,totalParts:1,fromBlock:0,toBlock:0,totalBlocks:1,text:"一段简短的中文序言。"}),
+      guideBlocks:async(chapterIndex)=>(shortSnippets[chapterIndex]??[]).map((snippet)=>({snippet,chars:10,heading:0,part:0})),
+      locateGuideBlock:async()=>null,
+      search:async()=>[],
+      close:()=>{},
+    };
+    const faux=createFauxCore({tokensPerSecond:10_000});
+    const memoryXml=`<chapter_digest><thesis>序言点明了全书主旨。</thesis><milestone>序言交代写作缘起。</milestone><points>- 交代写作背景</points><anchors></anchors><quotes></quotes></chapter_digest><book_ledger><arc_summary>序言引入全书主题。</arc_summary><entities></entities><open_threads></open_threads><inferred_focus></inferred_focus></book_ledger>`;
+    faux.setResponses([
+      takeStep({chapterIndex:0,toBlock:0}),
+      fauxAssistantMessage("这是一段不到五百字的精简带读讲解。"),
+      fauxAssistantMessage("title"),
+    ]);
+    const config:RuntimeConfig={provider:"custom-test",model:"model",api:faux.api,baseUrl:"https://example.test/v1",apiKey:"secret",thinkingLevel:"off"};
+    const events:AgentEvent[]=[];
+    const runtime=new LiteraAgentRuntime({
+      sessions,
+      book,
+      loadConfig:async()=>config,
+      loadStream:async()=>((requestModel,context,options)=>{
+        const serialized=JSON.stringify(context.messages);
+        if(serialized.includes("<chapter_digest>")){
+          return {
+            [Symbol.asyncIterator]:async function*(){},
+            result:async()=>({role:"assistant",content:[{type:"text",text:memoryXml}],stopReason:"stop"}),
+          } as unknown as ReturnType<typeof faux.streamSimple>;
+        }
+        return faux.streamSimple(requestModel,context,options);
+      }),
+    });
+    runtime.subscribe((e)=>events.push(e));
+
+    await runtime.openBook("book",new ArrayBuffer(1));
+    await runtime.newSession(undefined,"guided");
+    await runtime.prompt("带读序言",{guideRequest:{}});
+    await runtime.settled();
+
+    const memoryEntries=current.entries.filter((entry)=>entry.type==="guide_memory");
+    expect(memoryEntries).toHaveLength(1);
+    expect((memoryEntries[0].guideMemory as {skipped?:boolean}|undefined)?.skipped).toBeUndefined();
+    const lastMem=[...events].reverse().find((e)=>e.type==="guide_memory_updated");
+    const digests=lastMem && lastMem.type==="guide_memory_updated" ? Object.values(lastMem.guideMemory.digests) : [];
+    expect(digests).toHaveLength(1);
+    expect(digests[0]?.digest.thesis).toBe("序言点明了全书主旨。");
+  });
 });

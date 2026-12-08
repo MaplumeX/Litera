@@ -51,10 +51,6 @@ function resolveMemoryStreamParams(
   return { maxTokens, ...(reasoning ? { reasoning } : {}) };
 }
 
-/** Chapters below BOTH thresholds skip standalone LLM summarization so short front matter/interludes don't waste calls. */
-export const TRIVIAL_CHAPTER_MAX_CHARS = 600;
-export const TRIVIAL_RETELLING_MAX_CHARS = 500;
-
 const MAX_POINTS = 6;
 const MAX_ANCHORS = 8;
 const MAX_QUOTES = 2;
@@ -100,12 +96,6 @@ export interface ChapterMemoryBundleInput extends RecapChapters {
 export interface GeneratedChapterMemoryBundle {
   digest: GuideChapterDigest;
   ledger?: GuideBookLedger;
-}
-
-/** Whether a finished chapter (or multi-chapter range) is too brief to justify a standalone LLM memory call. */
-export function isTrivialChapterForMemory(chapterChars: number, retelling: readonly string[]): boolean {
-  const retellingChars = retelling.reduce((sum, part) => sum + part.trim().length, 0);
-  return chapterChars > 0 && chapterChars < TRIVIAL_CHAPTER_MAX_CHARS && retellingChars < TRIVIAL_RETELLING_MAX_CHARS;
 }
 
 function chapterLabel(chapterIndex: number, chapterTitle?: string): string {
@@ -239,8 +229,8 @@ function buildMemoryPrompt(input: ChapterMemoryBundleInput): string {
   * Technical / textbook: core models/abstractions/formulas, prerequisites, key examples/counterexamples.
 - <thesis>: 1 sharp sentence stating what this chapter accomplishes and how it advances the book (using <toc> and <previous_ledger> when available).
 - <milestone>: 1 compact sentence (<= 45 words / 80 CJK chars) for the whole-book timeline index.
-- <points>: 3 to ${MAX_POINTS} substantive, ordered bullet points (\`- ...\`). Skip fluff and meta-commentary.
-- <anchors>: 2 to ${MAX_ANCHORS} high-signal retrieval anchors (\`- **Term**: concise explanation\`) naming key concepts, characters, terms, places, or mechanisms so the reader can review and the assistant can search later.
+- <points>: 1 to ${MAX_POINTS} substantive, ordered bullet points (\`- ...\`); keep brief chapters concise instead of padding. Skip fluff and meta-commentary.
+- <anchors>: 0 to ${MAX_ANCHORS} high-signal retrieval anchors (\`- **Term**: concise explanation\`) naming key concepts, characters, terms, places, or mechanisms so the reader can review and the assistant can search later. Leave empty if the chapter introduces none.
 - <quotes>: 0 to ${MAX_QUOTES} truly pivotal verbatim sentences as \`- [exact quote](cite:CHAPTER_INDEX)\` links, copied from <retelling>. Leave empty if none is genuinely essential. ${citeRule}`;
 
   if (input.digestOnly) {

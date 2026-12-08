@@ -8,7 +8,7 @@ import { contextBudget, estimateBranchTokens, generateSummary, guideContextToken
 import { acquireScopedGlobalFetch, createGuardedNativeFetch, type NativeFetchOptions } from "@/agent/transport/native-fetch";
 import { validateMindmapParams } from "@/agent/runtime/mindmap";
 import { GUIDE_INLINE_MAX_PARTS, collectStepImages, dueRecap, findableGuideBlock, guideBlockPage, guideChapterEntry, guideCursor, guideReadingState, guideRequestContext, guidedPrompt, guidedRevisionPrompt, guideOutlinePlan, guidePageMarkPlan, guideRevisionUserMessage, guideSpanTo, guideStepContext, guideTocProgress, isNonAdjacentChapterJump, locateGuideStep, nearbySectionBreaks, nextGuideSpan, recappedChapters, recordGuideSpan, requestedGuideSpan, searchGuideHistoryRecords, skipChapterSpan, spanReadRanges, stepChapters, type GuideChapterProgress, type GuideOutline, type GuidePoint, type GuideSpan, type GuideStepRequest, type RecapChapters } from "@/agent/runtime/guide";
-import { generateBookLedgerOnly, generateChapterMemoryBundle, isTrivialChapterForMemory, type BookLedgerChapterSource, type ChapterSideQa } from "@/agent/runtime/guide-memory";
+import { generateBookLedgerOnly, generateChapterMemoryBundle, type BookLedgerChapterSource, type ChapterSideQa } from "@/agent/runtime/guide-memory";
 import { formatReaderFocusDelta } from "@/agent/runtime/guide-memory-format";
 import { resolveRuntimeModel } from "@/agent/runtime/model-resolution";
 import { classifyPromptError } from "@/agent/runtime/prompt-error";
@@ -1628,18 +1628,6 @@ export class LiteraAgentRuntime {
             ? spineRuns.find((r)=>r.anchorEntryId===options.preferredRunAnchorId)??[...spineRuns].reverse().find((r)=>r.chapterIndex===first)
             : [...spineRuns].reverse().find((r)=>r.chapterIndex===first);
           const runAnchorId=matchedRun?.anchorEntryId??null;
-
-          const chapterChars=due.reduce((sum,ch)=>sum+(toc.find((e)=>e.index===ch)?.chars??0),0);
-          if(options.mode==="due"&&isTrivialChapterForMemory(chapterChars,retelling)){
-            const skipEntry=newEntry(GUIDE_MEMORY,finishAnchorId,{
-              guideMemory:{kind:"chapter_bundle",anchorId:finishAnchorId,runAnchorId,...chapters,skipped:true},
-            });
-            await this.sessions.append(bookId,session.header.id,finishAnchorId,[skipEntry]);
-            if(!live())return false;
-            session.entries.push(skipEntry);
-            emitMemory();
-            return true;
-          }
 
           const markSet=new Set<number>([...due,...(options.extraMarkChapters??[])]);
           for(const ch of markSet){
