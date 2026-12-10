@@ -879,9 +879,10 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
                 }}
                 className={cn(
                   message.role === "user" && "scroll-mt-3",
-                  // The last two stay laid out so following the bottom never
-                  // lands on a size estimate.
-                  index < state.messages.length - 2 && "chat-message-offscreen",
+                  // Keep content-visibility stable on settled messages so prior turns
+                  // already have a remembered height when a new streaming reply mounts.
+                  !(message.role === "assistant" && isStreaming && index === lastChatIndex) &&
+                    "chat-message-offscreen",
                 ) || undefined}
                 data-user-message-index={message.role === "user" ? index : undefined}
               >

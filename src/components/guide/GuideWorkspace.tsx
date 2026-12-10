@@ -19,6 +19,7 @@ import { EmptyState } from "@/components/chat/EmptyState";
 import { guideStepLabel } from "@/components/chat/GuideBar";
 import { GuideRangePicker } from "@/components/chat/GuideRangePicker";
 import { GuideStepMarkerPlaceholder } from "@/components/chat/GuideStepMarker";
+import { HoldHeight } from "@/components/chat/HoldHeight";
 import { ModelSwitcher } from "@/components/chat/ModelSwitcher";
 import { SessionConfigDialog, type SessionConfigTarget } from "@/components/chat/SessionConfigDialog";
 import { TypingIndicator } from "@/components/chat/TypingIndicator";
@@ -1347,6 +1348,15 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       document.pendingSteps.length === 0 &&
       document.incompleteSteps.length === 0 &&
       !error;
+    const showLeadingIncomplete = (!activeRun || isFirstRun) && leadingIncompleteSteps.length > 0;
+    const showPendingSteps = (!activeRun || isLatestRun) && document.pendingSteps.length > 0;
+    const showSpineTyping =
+      (!activeRun || isLatestRun) &&
+      !state.activeSideThreadKey &&
+      !state.activeRevisionTarget &&
+      isStreaming &&
+      (!lastChatMessage || lastChatMessage.role === "user");
+    const hasRunBody = showLeadingIncomplete || Boolean(activeRun) || showPendingSteps || showSpineTyping;
 
     return (
       <CitationContext.Provider value={citationActions}>
@@ -1511,97 +1521,106 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                   />
                 )}
 
-                {(!activeRun || isFirstRun) &&
-                  leadingIncompleteSteps.map((attempt) => (
-                    <GuideIncompleteStepCard
-                      key={attempt.id}
-                      node={attempt}
-                      defaultExpanded={attempt.id === activeTailIncompleteId}
-                      isTail={attempt.id === activeTailIncompleteId}
-                      bookReady={bookReady}
-                      isStreaming={isStreaming}
-                      readOnly={isViewingArchived}
-                      mobile={mobile}
-                      availableModels={availableModels}
-                      currentModel={activeModel}
-                      onRegenerate={(idx) => void handleRegenerate(idx)}
-                      onRetryWithModel={(model, idx) => void handleRetryIncompleteWithModel(model, idx)}
-                      onDismiss={() => void handleDismissIncompleteTail()}
-                      registerItem={scroll.registerItem}
-                    />
-                  ))}
+                {hasRunBody && (
+                  <HoldHeight
+                    key={activeRun?.id ?? "__initial__"}
+                    active={
+                      isStreaming &&
+                      (!activeRun || isLatestRun) &&
+                      !state.activeSideThreadKey &&
+                      !state.activeRevisionTarget
+                    }
+                    className="space-y-6"
+                  >
+                    {showLeadingIncomplete &&
+                      leadingIncompleteSteps.map((attempt) => (
+                        <GuideIncompleteStepCard
+                          key={attempt.id}
+                          node={attempt}
+                          defaultExpanded={attempt.id === activeTailIncompleteId}
+                          isTail={attempt.id === activeTailIncompleteId}
+                          bookReady={bookReady}
+                          isStreaming={isStreaming}
+                          readOnly={isViewingArchived}
+                          mobile={mobile}
+                          availableModels={availableModels}
+                          currentModel={activeModel}
+                          onRegenerate={(idx) => void handleRegenerate(idx)}
+                          onRetryWithModel={(model, idx) => void handleRetryIncompleteWithModel(model, idx)}
+                          onDismiss={() => void handleDismissIncompleteTail()}
+                          registerItem={scroll.registerItem}
+                        />
+                      ))}
 
-                {activeRun && (
-                  <GuideChapterGroup
-                    key={activeRun.id}
-                    run={activeRun}
-                    isLatestRun={isLatestRun}
-                    chapterCompleted={finishedChapterSet.has(activeRun.chapterIndex)}
-                    subsequentRunsCount={Math.max(0, document.runs.length - 1 - activeRunIndex)}
-                    markersByAfterStep={markersByAfterStep}
-                    incompleteStepsByAfterStep={incompleteStepsByAfterStep}
-                    activeTailIncompleteId={activeTailIncompleteId}
-                    expandedQuestionIndex={expandedQuestionIndex}
-                    bookReady={bookReady}
-                    isStreaming={isStreaming}
-                    readOnly={isViewingArchived}
-                    mobile={mobile}
-                    canOpenStep={Boolean(onOpenQuote)}
-                    availableModels={availableModels}
-                    currentModel={activeModel}
-                    onOpenStep={openGuideStep}
-                    loadStepImages={guideStepImages}
-                    loadStepImageUrl={readStepImageUrl}
-                    onRegenerateMessage={(idx) => void handleRegenerate(idx)}
-                    onRetryIncompleteWithModel={(model, idx) =>
-                      void handleRetryIncompleteWithModel(model, idx)
-                    }
-                    onDismissIncompleteTail={() => void handleDismissIncompleteTail()}
-                    onReviseStep={(anchorId, opts) => void handleReviseStep(anchorId, opts)}
-                    onSelectRevision={(anchorId, revId) => void handleSelectRevision(anchorId, revId)}
-                    onUndoLatestStep={() => void handleUndoLatestStep()}
-                    onRereadChapter={(run) => void handleRereadChapter(run)}
-                    onRollbackChapter={(run) => void handleRollbackChapter(run)}
-                    onRegenerateChapterMemory={
-                      regenerateChapterMemory
-                        ? (chapterIndex, runAnchorId, throughChapterIndex) => {
-                            setInvokeError(null);
-                            void regenerateChapterMemory(
-                              chapterIndex,
-                              runAnchorId,
-                              throughChapterIndex,
-                            ).catch((err) => setInvokeError(String(err)));
-                          }
-                        : undefined
-                    }
-                    onSwitchBranch={(anchorId, dir) => void handleSwitchBranch(anchorId, dir)}
-                    editingQaId={editingQa?.id ?? null}
-                    editDraft={editDraft}
-                    onDraftChange={setEditDraft}
-                    onStartEditQa={handleStartEditQa}
-                    onSaveEdit={() => void handleSaveEdit()}
-                    onCancelEdit={handleCancelEdit}
-                    onRegenerateQa={(qa) => void handleRegenerateQa(qa)}
-                    onSwitchQaBranch={(qa, anchorId, dir) => void handleSwitchQaBranch(qa, anchorId, dir)}
-                    registerItem={scroll.registerItem}
-                    extraActions={extraStepActions}
-                  />
+                    {activeRun && (
+                      <GuideChapterGroup
+                        key={activeRun.id}
+                        run={activeRun}
+                        isLatestRun={isLatestRun}
+                        chapterCompleted={finishedChapterSet.has(activeRun.chapterIndex)}
+                        subsequentRunsCount={Math.max(0, document.runs.length - 1 - activeRunIndex)}
+                        markersByAfterStep={markersByAfterStep}
+                        incompleteStepsByAfterStep={incompleteStepsByAfterStep}
+                        activeTailIncompleteId={activeTailIncompleteId}
+                        expandedQuestionIndex={expandedQuestionIndex}
+                        bookReady={bookReady}
+                        isStreaming={isStreaming}
+                        readOnly={isViewingArchived}
+                        mobile={mobile}
+                        canOpenStep={Boolean(onOpenQuote)}
+                        availableModels={availableModels}
+                        currentModel={activeModel}
+                        onOpenStep={openGuideStep}
+                        loadStepImages={guideStepImages}
+                        loadStepImageUrl={readStepImageUrl}
+                        onRegenerateMessage={(idx) => void handleRegenerate(idx)}
+                        onRetryIncompleteWithModel={(model, idx) =>
+                          void handleRetryIncompleteWithModel(model, idx)
+                        }
+                        onDismissIncompleteTail={() => void handleDismissIncompleteTail()}
+                        onReviseStep={(anchorId, opts) => void handleReviseStep(anchorId, opts)}
+                        onSelectRevision={(anchorId, revId) => void handleSelectRevision(anchorId, revId)}
+                        onUndoLatestStep={() => void handleUndoLatestStep()}
+                        onRereadChapter={(run) => void handleRereadChapter(run)}
+                        onRollbackChapter={(run) => void handleRollbackChapter(run)}
+                        onRegenerateChapterMemory={
+                          regenerateChapterMemory
+                            ? (chapterIndex, runAnchorId, throughChapterIndex) => {
+                                setInvokeError(null);
+                                void regenerateChapterMemory(
+                                  chapterIndex,
+                                  runAnchorId,
+                                  throughChapterIndex,
+                                ).catch((err) => setInvokeError(String(err)));
+                              }
+                            : undefined
+                        }
+                        onSwitchBranch={(anchorId, dir) => void handleSwitchBranch(anchorId, dir)}
+                        editingQaId={editingQa?.id ?? null}
+                        editDraft={editDraft}
+                        onDraftChange={setEditDraft}
+                        onStartEditQa={handleStartEditQa}
+                        onSaveEdit={() => void handleSaveEdit()}
+                        onCancelEdit={handleCancelEdit}
+                        onRegenerateQa={(qa) => void handleRegenerateQa(qa)}
+                        onSwitchQaBranch={(qa, anchorId, dir) => void handleSwitchQaBranch(qa, anchorId, dir)}
+                        registerItem={scroll.registerItem}
+                        extraActions={extraStepActions}
+                      />
+                    )}
+
+                    {showPendingSteps &&
+                      document.pendingSteps.map((pending) => (
+                        <GuideStepMarkerPlaceholder key={pending.id} />
+                      ))}
+
+                    {showSpineTyping && (
+                      <div className="flex gap-2">
+                        <TypingIndicator />
+                      </div>
+                    )}
+                  </HoldHeight>
                 )}
-
-                {(!activeRun || isLatestRun) &&
-                  document.pendingSteps.map((pending) => (
-                    <GuideStepMarkerPlaceholder key={pending.id} />
-                  ))}
-
-                {(!activeRun || isLatestRun) &&
-                  !state.activeSideThreadKey &&
-                  !state.activeRevisionTarget &&
-                  isStreaming &&
-                  (!lastChatMessage || lastChatMessage.role === "user") && (
-                    <div className="flex gap-2">
-                      <TypingIndicator />
-                    </div>
-                  )}
 
                 {error && (
                   <div className="flex items-center gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-2 py-1 text-xs text-destructive">
