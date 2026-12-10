@@ -512,7 +512,7 @@ export const zhCN = {
   "guide.memory.inferredFocus": "从侧边追问中提炼",
   "guide.memory.pinInferred": "固定为我的关注点",
   "guide.memory.dismissInferred": "忽略这条提炼",
-  "guide.memory.syncedThrough": "已同步至第 {chapter} 章",
+  "guide.memory.syncedThrough": "已同步至「{chapter}」",
   "guide.memory.contextSection": "当前上下文窗口",
   "guide.memory.focusCount": "已固定 {count} 条关注点",
   "guide.memory.jumpToChapter": "跳转到「{title}」",

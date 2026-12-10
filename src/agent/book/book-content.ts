@@ -99,8 +99,8 @@ export function hrefMatches(leftHref: string, rightHref: string): boolean {
   return left === right || left.endsWith(`/${right}`) || right.endsWith(`/${left}`);
 }
 
-function chapterTitle(entry: BookTocEntry): string {
-  return [...entry.ancestors, entry.label].filter(Boolean).join(" › ");
+export function chapterPath(entry: Pick<BookTocEntry, "ancestors" | "label">): string {
+  return [...entry.ancestors, entry.label].map((part) => part.trim()).filter(Boolean).join(" › ");
 }
 
 function sameFragmentHref(left: string, right: string): boolean {
@@ -117,7 +117,7 @@ export function chapterForHref(toc: readonly BookTocEntry[], href: string | unde
 export function chapterAside(toc: readonly BookTocEntry[], href: string | undefined): string | undefined {
   const chapter = chapterForHref(toc, href);
   if (!chapter) return undefined;
-  const title = chapterTitle(chapter).trim();
+  const title = chapterPath(chapter);
   return title
     ? `Current chapter: ${title} (chapterIndex ${chapter.index})`
     : `Current chapterIndex: ${chapter.index}`;
@@ -126,26 +126,43 @@ export function chapterAside(toc: readonly BookTocEntry[], href: string | undefi
 export function formatBookSnapshot(metadata: BookMetadata, toc: readonly BookTocEntry[]): string {
   const lines: string[] = [];
   let chars = 0;
+  let entriesShown = 0;
+  let activePath: string[] = [];
   for (const entry of toc) {
-    if (lines.length >= BOOK_SNAPSHOT_MAX_TOC_ENTRIES) break;
+    if (entriesShown >= BOOK_SNAPSHOT_MAX_TOC_ENTRIES) break;
+    const ancestors = entry.ancestors.map((item) => item.trim()).filter(Boolean);
+    const label = entry.label.trim();
     const parts = entry.parts > 1 ? ` (${entry.parts} parts)` : "";
-    const line = `${"  ".repeat(entry.depth)}${entry.index + 1} [index ${entry.index}]: ${entry.label}${parts}`;
-    const next = chars === 0 ? line.length : chars + 1 + line.length;
-    if (next > BOOK_SNAPSHOT_MAX_TOC_CHARS) break;
-    lines.push(line);
-    chars = next;
+    const pending: string[] = [];
+    let common = 0;
+    while (common < activePath.length && common < ancestors.length && activePath[common] === ancestors[common]) {
+      common += 1;
+    }
+    const baseDepth = Math.max(0, entry.depth - ancestors.length);
+    for (let index = common; index < ancestors.length; index += 1) {
+      pending.push(`${"  ".repeat(baseDepth + index)}${ancestors[index]}`);
+    }
+    const title = label ? ` ${label}` : "";
+    pending.push(`${"  ".repeat(entry.depth)}[chapterIndex ${entry.index}]${title}${parts}`);
+    const addedChars = pending.reduce((sum, line) => sum + line.length, 0) + (chars === 0 ? pending.length - 1 : pending.length);
+    if (chars + addedChars > BOOK_SNAPSHOT_MAX_TOC_CHARS) break;
+    lines.push(...pending);
+    chars += addedChars;
+    entriesShown += 1;
+    activePath = label ? [...ancestors, label] : ancestors;
   }
   const parts = [
     "Book snapshot (already provided; do not call get_book_metadata or get_toc unless the TOC is truncated):",
     `Title: ${metadata.title}`,
     `Author: ${metadata.author}`,
     `Language: ${metadata.language}`,
-    `Total chapters: ${metadata.totalChapters}`,
+    `Total TOC entries: ${metadata.totalChapters}`,
+    "Note: chapterIndex is a 0-based internal TOC entry ID (front matter, part dividers, and subsections each occupy their own chapterIndex), NOT the book's chapter number.",
     "",
-    `Table of Contents (${lines.length} of ${toc.length} entries):`,
+    `Table of Contents (${entriesShown} of ${toc.length} entries):`,
   ];
   if (lines.length) parts.push(lines.join("\n"));
-  if (lines.length < toc.length) parts.push("[TOC truncated. Call get_toc for the full list.]");
+  if (entriesShown < toc.length) parts.push("[TOC truncated. Call get_toc for the full list.]");
   return parts.join("\n");
 }
 

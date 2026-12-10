@@ -419,8 +419,8 @@ describe("LiteraAgentRuntime",()=>{
     expect(text).toBeTruthy();
     const payload=JSON.parse(text!);
     expect(payload).toEqual([
-      {chapterIndex:0,chapterNumber:1,title:"第一卷 出走",path:["第一卷 出走"],depth:0,chars:100},
-      {chapterIndex:1,chapterNumber:2,title:"第二章 母亲的信",path:["第一卷 出走","第二章 母亲的信"],depth:1,chars:7200},
+      {chapterIndex:0,title:"第一卷 出走",path:["第一卷 出走"],depth:0,chars:100},
+      {chapterIndex:1,title:"第二章 母亲的信",path:["第一卷 出走","第二章 母亲的信"],depth:1,chars:7200},
     ]);
     expect(text).not.toContain("xhtml");
     expect(text).not.toContain("hrefs");

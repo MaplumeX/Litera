@@ -148,15 +148,32 @@ describe("skips and picks", () => {
 describe("guideStepContext", () => {
   it("names a whole part and its reads", () => {
     const text = guideStepContext(toc, part(2, 1));
-    expect(text).toContain("chapterIndex 2 (\"Chapter 3\"), part 1 of 0 to 2 (blocks 3 to 5)");
+    expect(text).toContain('"Chapter 3" (chapterIndex 2), part 2 of 3 (blocks 3 to 5 of 0 to 8)');
+    expect(text).toContain('preceded in TOC by "Chapter 1" (chapterIndex 0)');
+    expect(text).toContain("chapterIndex is an internal TOC ID, not a chapter number");
     expect(text).toContain("chapterIndex 2, fromBlock 3, toBlock 5");
   });
 
   it("names every read of a range, split at part ends and skipping chapters without text", () => {
     const text = guideStepContext(toc, span([0, 2], [2, 4]));
-    expect(text).toContain("chapterIndex 0 (\"Chapter 1\") block 2 through chapterIndex 2 (\"Chapter 3\") block 4");
+    expect(text).toContain('"Chapter 1" (chapterIndex 0) block 2 through "Chapter 3" (chapterIndex 2) block 4');
     expect(text).toContain("chapterIndex 0, fromBlock 2, toBlock 2; chapterIndex 0, fromBlock 3, toBlock 5; chapterIndex 2, fromBlock 0, toBlock 2; chapterIndex 2, fromBlock 3, toBlock 4");
     expect(text).not.toContain("chapterIndex 1,");
+  });
+
+  it("preserves hierarchical ancestor paths and labels nested entries as sections rather than whole chapters", () => {
+    const nestedToc: BookTocEntry[] = [
+      { index: 0, label: "序言", ancestors: [], depth: 0, hrefs: ["p.xhtml"], chars: 500, parts: 1, blocks: 2, partStarts: [0] },
+      { index: 1, label: "第一节 背景", ancestors: ["第一部", "第一章 起源"], depth: 2, hrefs: ["c1.xhtml#s1"], chars: 1200, parts: 1, blocks: 3, partStarts: [0] },
+    ];
+    const nestedSpan: GuideSpan = { from: { entry: nestedToc[1], block: 0 }, to: { entry: nestedToc[1], block: 2 } };
+    const text = guideStepContext(nestedToc, nestedSpan, [
+      { range: { chapterIndex: 1, fromBlock: 0, toBlock: 2 }, text: "正文" },
+    ]);
+    expect(text).toContain('"第一部 › 第一章 起源 › 第一节 背景" (chapterIndex 1), the whole section (blocks 0 to 2 of 0 to 2)');
+    expect(text).toContain('preceded in TOC by "序言" (chapterIndex 0)');
+    expect(text).toContain('--- "第一部 › 第一章 起源 › 第一节 背景" (chapterIndex 1), blocks 0–2 ---');
+    expect(text).not.toContain("the whole chapter");
   });
 });
 
@@ -394,6 +411,12 @@ describe("guidedPrompt", () => {
     expect(prompt).toContain("never raw HTML tags such as <blockquote>");
   });
 
+  it("includes explicit location accuracy guidance against fabricating chapter numbers", () => {
+    const prompt = guidedPrompt();
+    expect(prompt).toContain("NEVER the book's chapter number");
+    expect(prompt).toContain("Never invent, compute, or guess a chapter number");
+  });
+
   it("keeps the mechanics when the reader's style replaces the default", () => {
     const prompt = guidedPrompt("Use a table.");
     expect(prompt).toContain("guide_step is how the guide moves on");
@@ -406,8 +429,24 @@ describe("guidedPrompt", () => {
 describe("guideReadingState", () => {
   it("says how far the guide has got and what Continue would read", () => {
     const text = guideReadingState(at(2, 2), nextGuideSpan(toc, at(2, 2)));
-    expect(text).toContain("reached chapterIndex 2 (\"Chapter 3\"), block 2 of 0 to 8 (the furthest it has been)");
-    expect(text).toContain("default next step: chapterIndex 2 (\"Chapter 3\"), part 1 of 0 to 2 (blocks 3 to 5)");
+    expect(text).toContain('reached "Chapter 3" (chapterIndex 2), block 2 of 0 to 8 (the furthest it has been)');
+    expect(text).toContain('default next step: "Chapter 3" (chapterIndex 2), part 2 of 3 (blocks 3 to 5 of 0 to 8)');
+  });
+
+  it("includes full ancestor path in reading state for nested subsections", () => {
+    const nested: BookTocEntry = {
+      index: 5,
+      label: "家族秘史",
+      ancestors: ["第一部 认知革命", "第一章 人类"],
+      depth: 2,
+      hrefs: ["c1.xhtml#s1"],
+      chars: 800,
+      parts: 1,
+      blocks: 4,
+      partStarts: [0],
+    };
+    const text = guideReadingState({ entry: nested, block: 1 }, { from: { entry: nested, block: 2 }, to: { entry: nested, block: 3 } });
+    expect(text).toContain('"第一部 认知革命 › 第一章 人类 › 家族秘史" (chapterIndex 5)');
   });
 
   it("says when the guide has not started or has reached the end", () => {

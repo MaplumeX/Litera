@@ -514,7 +514,7 @@ export const en: { [K in MessageKey]: string } = {
   "guide.memory.inferredFocus": "Distilled from your questions",
   "guide.memory.pinInferred": "Pin to my focus",
   "guide.memory.dismissInferred": "Dismiss inferred focus",
-  "guide.memory.syncedThrough": "Synced through Ch.{chapter}",
+  "guide.memory.syncedThrough": "Synced through {chapter}",
   "guide.memory.contextSection": "Active context window",
   "guide.memory.focusCount": "{count} pinned focus notes",
   "guide.memory.jumpToChapter": "Jump to “{title}”",

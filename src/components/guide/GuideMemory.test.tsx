@@ -239,4 +239,40 @@ describe("GuideMemoryPanel", () => {
     expect(refreshBtn.disabled).toBe(true);
     expect(screen.getByTestId("guide-memory-ledger-error").textContent).toContain("账本生成超时");
   });
+
+  it("displays real chapter titles instead of fabricated Ch.(chapterIndex+1) labels when front matter offsets indices", () => {
+    render(
+      <TooltipProvider>
+        <GuideMemoryPanel
+          open
+          onOpenChange={vi.fn()}
+          memory={{
+            ...sampleMemory,
+            ledger: {
+              entryId: "mem-4",
+              timestamp: "2026-08-14T00:00:00Z",
+              anchorId: "step-4",
+              chapterIndex: 4,
+              chapterTitle: "第一部 › 第一章 起源",
+              ledger: {
+                arcSummary: "第一章展开起源分析。",
+                milestones: [
+                  { chapterIndex: 4, chapterTitle: "第一部 › 第一章 起源", runAnchorId: "run-4", summary: "阐明制度起源。" },
+                ],
+                entities: [],
+                openThreads: [],
+                inferredFocus: [],
+              },
+            },
+          }}
+          bookReady
+          isStreaming={false}
+        />
+      </TooltipProvider>,
+    );
+
+    expect(screen.getAllByText(/第一部 › 第一章 起源/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/Ch\.5/)).toBeNull();
+    expect(screen.queryByText(/第 5 章/)).toBeNull();
+  });
 });

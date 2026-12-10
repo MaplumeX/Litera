@@ -75,16 +75,40 @@ describe("book prompt projection", () => {
     ];
     const snapshot = formatBookSnapshot({ title: "T", author: "A", language: "en", totalChapters: 2 }, toc);
     expect(snapshot).toContain("Table of Contents (2 of 2 entries)");
-    expect(snapshot).toContain("1 [index 0]: 第一卷 出走");
-    expect(snapshot).toContain("  2 [index 1]: 第一章 火车站");
+    expect(snapshot).toContain("[chapterIndex 0] 第一卷 出走");
+    expect(snapshot).toContain("  [chapterIndex 1] 第一章 火车站");
+    expect(snapshot).toContain("NOT the book's chapter number");
+    expect(snapshot).not.toContain("1 [index 0]");
     expect(snapshot).not.toContain("xhtml");
+  });
+
+  it("emits collapsed ancestor headings in the TOC snapshot without duplicating shared parents", () => {
+    const toc = [
+      entry({ index: 0, label: "前言", depth: 0 }),
+      entry({ index: 1, label: "第一节 背景", ancestors: ["第一部 理论", "第一章 起源"], depth: 2 }),
+      entry({ index: 2, label: "第二节 演变", ancestors: ["第一部 理论", "第一章 起源"], depth: 2 }),
+      entry({ index: 3, label: "第一节 早期", ancestors: ["第一部 理论", "第二章 发展"], depth: 2 }),
+    ];
+    const snapshot = formatBookSnapshot({ title: "T", author: "A", language: "zh", totalChapters: 4 }, toc);
+    expect(snapshot).toContain("Table of Contents (4 of 4 entries)");
+    expect(snapshot).toContain(
+      [
+        "[chapterIndex 0] 前言",
+        "第一部 理论",
+        "  第一章 起源",
+        "    [chapterIndex 1] 第一节 背景",
+        "    [chapterIndex 2] 第二节 演变",
+        "  第二章 发展",
+        "    [chapterIndex 3] 第一节 早期",
+      ].join("\n"),
+    );
   });
 
   it("marks multi-part chapters so the model can read every part in one turn", () => {
     const toc = [entry({ index: 0, label: "序" }), entry({ index: 1, label: "长章", parts: 3 })];
     const snapshot = formatBookSnapshot({ title: "T", author: "A", language: "en", totalChapters: 2 }, toc);
-    expect(snapshot).toContain("1 [index 0]: 序\n");
-    expect(snapshot).toContain("2 [index 1]: 长章 (3 parts)");
+    expect(snapshot).toContain("[chapterIndex 0] 序\n");
+    expect(snapshot).toContain("[chapterIndex 1] 长章 (3 parts)");
   });
 
   it("truncates deep TOCs and points to get_toc", () => {
@@ -94,6 +118,6 @@ describe("book prompt projection", () => {
     const snapshot = formatBookSnapshot({ title: "T", author: "A", language: "en", totalChapters: 250 }, toc);
     expect(snapshot).toContain("Table of Contents (200 of 250 entries)");
     expect(snapshot).toContain("[TOC truncated.");
-    expect(snapshot).not.toContain("201 [index 200]");
+    expect(snapshot).not.toContain("[chapterIndex 200]");
   });
 });

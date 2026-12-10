@@ -64,6 +64,7 @@ const MEMORY_SYSTEM_PROMPT =
 export interface CompactTocItem {
   index: number;
   label: string;
+  ancestors?: readonly string[];
   depth?: number;
   chars?: number;
 }
@@ -99,7 +100,8 @@ export interface GeneratedChapterMemoryBundle {
 }
 
 function chapterLabel(chapterIndex: number, chapterTitle?: string): string {
-  return chapterTitle ? `chapterIndex ${chapterIndex} ("${chapterTitle}")` : `chapterIndex ${chapterIndex}`;
+  const title = chapterTitle?.trim();
+  return title ? `"${title}" (chapterIndex ${chapterIndex})` : `untitled TOC entry (chapterIndex ${chapterIndex})`;
 }
 
 function rangeLabel(chapters: RecapChapters): string {
@@ -135,13 +137,26 @@ export function formatCompactTocForMemory(
     });
   }
 
-  return selected
-    .map((entry) => {
-      const indent = "  ".repeat(Math.min(2, Math.max(0, entry.depth ?? 0)));
-      const mark = entry.index >= start && entry.index <= end ? "  <-- JUST FINISHED" : "";
-      return `${indent}- [Ch.${entry.index + 1} | chapterIndex ${entry.index}] ${entry.label.trim() || `Chapter ${entry.index + 1}`}${mark}`;
-    })
-    .join("\n");
+  const lines: string[] = [];
+  let activePath: string[] = [];
+  for (const entry of selected) {
+    const ancestors = (entry.ancestors ?? []).map((item) => item.trim()).filter(Boolean);
+    const label = entry.label.trim();
+    let common = 0;
+    while (common < activePath.length && common < ancestors.length && activePath[common] === ancestors[common]) {
+      common += 1;
+    }
+    const depth = Math.max(0, entry.depth ?? ancestors.length);
+    const baseDepth = Math.max(0, depth - ancestors.length);
+    for (let index = common; index < ancestors.length; index += 1) {
+      lines.push(`${"  ".repeat(Math.min(2, baseDepth + index))}- ${ancestors[index]}`);
+    }
+    const indent = "  ".repeat(Math.min(2, depth));
+    const mark = entry.index >= start && entry.index <= end ? "  <-- JUST FINISHED" : "";
+    lines.push(`${indent}- [chapterIndex ${entry.index}] ${label || "(untitled)"}${mark}`);
+    activePath = label ? [...ancestors, label] : ancestors;
+  }
+  return lines.join("\n");
 }
 
 /** Chunk-safe retelling condenser: preserves opening, step transitions, and ending even for very long chapters. */
@@ -191,7 +206,7 @@ function formatPreviousLedgerInput(ledger: GuideBookLedger | null | undefined): 
   if (ledger.milestones.length > 0) {
     parts.push(
       `Existing chapter milestones (preserved automatically by code — do NOT repeat them):\n${ledger.milestones
-        .map((m) => `- [Ch.${m.chapterIndex + 1}${m.chapterTitle ? ` ${m.chapterTitle}` : ""}] ${m.summary}`)
+        .map((m) => `- [${m.chapterTitle ? `${m.chapterTitle}, ` : ""}chapterIndex ${m.chapterIndex}] ${m.summary}`)
         .join("\n")}`,
     );
   }
@@ -220,8 +235,10 @@ function buildMemoryPrompt(input: ChapterMemoryBundleInput): string {
     ? `Use cite:${input.chapterIndex} for verbatim quotes from this chapter.`
     : `Use the exact chapterIndex each quote came from (as in the retelling's own [quote](cite:N) links).`;
 
+  const sectionExample = input.chapterTitle?.trim() || "Section title";
   const digestInstructions = `Write <chapter_digest> for the finished chapter(s):
 - Write in the same language as <retelling>.
+- Location accuracy: chapterIndex is an internal 0-based TOC entry ID (front matter, part dividers, and subsections each occupy their own chapterIndex), NOT the book's chapter number. Never invent or compute a chapter number from chapterIndex; refer to chapters/sections strictly by their actual title from <toc> or <chapter>.
 - Adapt naturally to the book's genre — do NOT force an academic template onto fiction or technical books:
   * Non-fiction / philosophy / social science: thesis, argument progression, definitions/concepts, debates/interlocutors.
   * Fiction / narrative / drama: key plot turns, character state & relationship shifts, motifs, foreshadowing.
@@ -256,8 +273,8 @@ Output ONLY this XML structure:
 
 Then write <book_ledger> updating the compact whole-book long-term memory (merging <previous_ledger> with this chapter):
 - <arc_summary>: 2 to 3 concise sentences synthesizing the book's overarching trajectory up through this chapter.
-- <entities>: Up to ${MAX_ENTITIES} most important concepts, characters, or mechanisms across the book so far (\`- **Name** (Ch.X→Ch.Y): current evolved definition/status\`). UPDATE existing entries in place when refined or transformed; merge duplicates; drop minor one-off mentions.
-- <open_threads>: Up to ${MAX_OPEN_THREADS} unresolved questions, promised later arguments, or narrative foreshadowing (\`- [Ch.X] ...\`). REMOVE threads that this chapter resolved. Leave empty if none.
+- <entities>: Up to ${MAX_ENTITIES} most important concepts, characters, or mechanisms across the book so far (\`- **Name** (chapter/section title from <toc>): current evolved definition/status\`). UPDATE existing entries in place when refined or transformed; merge duplicates; drop minor one-off mentions.
+- <open_threads>: Up to ${MAX_OPEN_THREADS} unresolved questions, promised later arguments, or narrative foreshadowing (\`- [chapter/section title from <toc>] ...\`). REMOVE threads that this chapter resolved. Leave empty if none.
 - <inferred_focus>: Up to ${MAX_INFERRED_FOCUS} concise bullets capturing themes, questions, or confusions the reader actively probed in <reader_questions> (preserving still-relevant items from <previous_ledger>). Do NOT repeat items already in <pinned_reader_focus> or <dismissed_focus>. Leave empty if none.
 - Do NOT output a chapter milestone list inside <book_ledger>; code merges <milestone> deterministically.
 
@@ -279,10 +296,10 @@ Output ONLY this exact XML structure:
 <book_ledger>
 <arc_summary>...</arc_summary>
 <entities>
-- **Name** (Ch.1→Ch.${input.chapterIndex + 1}): ...
+- **Name** (${sectionExample}): ...
 </entities>
 <open_threads>
-- [Ch.${input.chapterIndex + 1}] ...
+- [${sectionExample}] ...
 </open_threads>
 <inferred_focus>
 - ...
@@ -628,12 +645,17 @@ function hasStructuredDigest(digest: GuideChapterDigest | null | undefined): dig
 }
 
 function chapterGroupHeading(chapter: RecapChapters): string {
-  const start = `Ch.${chapter.chapterIndex + 1}${chapter.chapterTitle ? ` ${chapter.chapterTitle}` : ""}`;
+  const start = chapter.chapterTitle?.trim();
   if (chapter.throughChapterIndex === undefined || chapter.throughChapterIndex <= chapter.chapterIndex) {
-    return `[${start} | chapterIndex ${chapter.chapterIndex}]`;
+    return start
+      ? `[${start} | chapterIndex ${chapter.chapterIndex}]`
+      : `[chapterIndex ${chapter.chapterIndex}]`;
   }
-  const end = `Ch.${chapter.throughChapterIndex + 1}${chapter.throughChapterTitle ? ` ${chapter.throughChapterTitle}` : ""}`;
-  return `[${start}–${end} | chapterIndex ${chapter.chapterIndex}..${chapter.throughChapterIndex}]`;
+  const end = chapter.throughChapterTitle?.trim();
+  const range = start || end
+    ? `${start || `chapterIndex ${chapter.chapterIndex}`}–${end || `chapterIndex ${chapter.throughChapterIndex}`} | `
+    : "";
+  return `[${range}chapterIndex ${chapter.chapterIndex}..${chapter.throughChapterIndex}]`;
 }
 
 function formatCompletedChaptersForLedger(chapters: readonly BookLedgerChapterSource[]): string {
@@ -669,6 +691,15 @@ function parseMissingMilestones(block: string | null): Map<number, string> {
   const result = new Map<number, string>();
   if (!block) return result;
   for (const line of parseBulletLines(block, 200)) {
+    const idxMatch = /^\[chapterIndex\s+(\d+)[^\]]*\]\s*[:：-]?\s*(.+)$/i.exec(line);
+    if (idxMatch) {
+      const chapterIndex = Number.parseInt(idxMatch[1], 10);
+      const summary = idxMatch[2].trim();
+      if (Number.isInteger(chapterIndex) && chapterIndex >= 0 && summary) {
+        result.set(chapterIndex, summary);
+      }
+      continue;
+    }
     const chMatch = /^\[(?:Ch\.?\s*)?(\d+)[^\]]*\]\s*[:：-]?\s*(.+)$/i.exec(line);
     if (chMatch) {
       const chapterNumber = Number.parseInt(chMatch[1], 10);
@@ -782,18 +813,20 @@ export async function generateBookLedgerOnly(
   const dismissedText = (input.dismissedInferred ?? []).map((item) => `- ${item.trim()}`).filter(Boolean).join("\n");
   const chaptersNeedingMilestone = input.chapters.filter((ch) => !hasStructuredDigest(ch.digest));
   const missingList = chaptersNeedingMilestone
-    .map((ch) => `Ch.${ch.chapterIndex + 1}${ch.chapterTitle ? ` (${ch.chapterTitle})` : ""}`)
+    .map((ch) => `[chapterIndex ${ch.chapterIndex}]${ch.chapterTitle ? ` (${ch.chapterTitle})` : ""}`)
     .join(", ");
+  const sampleTitle = lastChapter?.throughChapterTitle?.trim() || lastChapter?.chapterTitle?.trim() || "Section title";
 
   const prompt = `Synthesize a fresh whole-book <book_ledger> across ALL chapters in <completed_chapters>:
 - Write in the same language as <completed_chapters>.
+- Location accuracy: chapterIndex is an internal 0-based TOC entry ID (front matter, part dividers, and subsections each occupy their own chapterIndex), NOT the book's chapter number. Never invent or compute a chapter number from chapterIndex; refer to chapters/sections strictly by their actual title from <toc> or <completed_chapters>.
 - Adapt naturally to the book's genre.
 - <arc_summary>: 2 to 3 concise sentences synthesizing the book's overarching trajectory across all completed chapters.
-- <entities>: Up to ${MAX_ENTITIES} most important concepts, characters, or mechanisms across the book so far (\`- **Name** (Ch.X→Ch.Y): current evolved definition/status\`). Merge duplicates and reflect the latest state.
-- <open_threads>: Up to ${MAX_OPEN_THREADS} still-unresolved questions, promised later arguments, or narrative foreshadowing (\`- [Ch.X] ...\`). Omit threads already resolved by later chapters. Leave empty if none.
+- <entities>: Up to ${MAX_ENTITIES} most important concepts, characters, or mechanisms across the book so far (\`- **Name** (chapter/section title from <toc>): current evolved definition/status\`). Merge duplicates and reflect the latest state.
+- <open_threads>: Up to ${MAX_OPEN_THREADS} still-unresolved questions, promised later arguments, or narrative foreshadowing (\`- [chapter/section title from <toc>] ...\`). Omit threads already resolved by later chapters. Leave empty if none.
 - <inferred_focus>: Up to ${MAX_INFERRED_FOCUS} concise bullets capturing themes, questions, or confusions the reader actively probed across all chapters' reader questions. Do NOT repeat items already in <pinned_reader_focus> or <dismissed_focus>. Leave empty if none.${
     chaptersNeedingMilestone.length > 0
-      ? `\n- <missing_milestones>: Write 1 compact sentence (<= 45 words / 80 CJK chars) for EACH of these chapters lacking a structured milestone (${missingList}), formatted as \`- [Ch.N] summary\`.`
+      ? `\n- <missing_milestones>: Write 1 compact sentence (<= 45 words / 80 CJK chars) for EACH of these entries lacking a structured milestone (${missingList}), formatted as \`- [chapterIndex N] summary\`.`
       : "\n- Do NOT output a chapter milestone list; code assembles milestones deterministically."
   }
 
@@ -801,16 +834,16 @@ Output ONLY this exact XML structure:
 <book_ledger>
 <arc_summary>...</arc_summary>
 <entities>
-- **Name** (Ch.1→Ch.${(lastChapter?.throughChapterIndex ?? lastChapter?.chapterIndex ?? 0) + 1}): ...
+- **Name** (${sampleTitle}): ...
 </entities>
 <open_threads>
-- [Ch.1] ...
+- [${sampleTitle}] ...
 </open_threads>
 <inferred_focus>
 - ...
 </inferred_focus>${
     chaptersNeedingMilestone.length > 0
-      ? `\n<missing_milestones>\n- [Ch.${chaptersNeedingMilestone[0].chapterIndex + 1}] ...\n</missing_milestones>`
+      ? `\n<missing_milestones>\n- [chapterIndex ${chaptersNeedingMilestone[0].chapterIndex}] ...\n</missing_milestones>`
       : ""
   }
 </book_ledger>`;
