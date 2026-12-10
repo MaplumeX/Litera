@@ -1,4 +1,4 @@
-import { chapterForHref, guideParagraphsBefore, isGuideParagraph, type BookTocEntry, type GuideBlock, type GuideBlockImage } from "@/agent/book/book-content";
+import { chapterForHref, chapterPath, guideParagraphsBefore, isGuideParagraph, type BookTocEntry, type GuideBlock, type GuideBlockImage } from "@/agent/book/book-content";
 import { isLegacyGuideStep, type GuidePosition, type GuideStep, type GuideStepOptions, type LegacyGuideStep, type RecordedGuideStep } from "@/types/agent";
 
 /**
@@ -68,6 +68,8 @@ ${style.trim() || DEFAULT_GUIDED_STYLE}
 
 Start each step directly, with no preamble, and do not ask whether to continue; the reader has a Continue button. Stay strictly within what has been read — never preview or spoil unread passages. Write in the reader's language.
 
+Location accuracy: chapterIndex is an internal 0-based TOC entry ID (front matter, part dividers, and subsections each occupy their own chapterIndex), NEVER the book's chapter number. Never invent, compute, or guess a chapter number (e.g. "第X章" or "Chapter X") from chapterIndex, TOC order, or guided step count — identify the current location strictly by the TOC path/title provided by guide_step or headings in the book text itself (if a passage has no explicit chapter number, refer to it by its title).
+
 When earlier chapters slide out of the active window, a compact <book_memory> block preserves the book's arc, chapter milestones, evolving concepts/characters, open threads, and reader focus notes. Use it to connect back naturally when a concept, character, or earlier reader interest recurs (without announcing that you checked their notes) — and call search_guide_history (using terms or chapter milestones from <book_memory>) whenever you need exact wording, arguments, or earlier Q&As that the ledger summarizes.
 </guided_reading>`;
 }
@@ -87,7 +89,7 @@ This is an in-place revision of a single Guided step in a Guided session. The ex
 ${style.trim() || DEFAULT_GUIDED_STYLE}
 </style>
 
-Start the step directly, with no preamble or apology, and do not ask whether to continue. Write in the reader's language.
+Start the step directly, with no preamble or apology, and do not ask whether to continue. Write in the reader's language. Never invent or guess a chapter number from chapterIndex or TOC order — refer to the current location strictly by the TOC path/title in <step_source> or headings in the book text itself.
 </guided_reading_revision>`;
 }
 
@@ -152,8 +154,8 @@ export function guideChapterEntry(
 ): BookTocEntry | undefined {
   const atIndex = toc.find((entry) => entry.index === chapter.chapterIndex);
   const title = chapter.chapterTitle?.trim();
-  if (!title || atIndex?.label.trim() === title) return atIndex;
-  const titled = toc.filter((entry) => entry.label.trim() === title);
+  if (!title || atIndex?.label.trim() === title || (atIndex && chapterPath(atIndex) === title)) return atIndex;
+  const titled = toc.filter((entry) => entry.label.trim() === title || chapterPath(entry) === title);
   return titled.length === 1 ? titled[0] : atIndex;
 }
 
@@ -411,8 +413,16 @@ export function stepChapters(toc: readonly BookTocEntry[], span: GuideSpan | nul
 }
 
 function chapterName(entry: BookTocEntry): string {
-  const title = entry.label.trim();
-  return title ? `chapterIndex ${entry.index} ("${title}")` : `chapterIndex ${entry.index}`;
+  const title = chapterPath(entry);
+  return title ? `"${title}" (chapterIndex ${entry.index})` : `untitled TOC entry (chapterIndex ${entry.index})`;
+}
+
+function precedingChapter(toc: readonly BookTocEntry[], beforeIndex: number): BookTocEntry | undefined {
+  for (let index = toc.length - 1; index >= 0; index -= 1) {
+    const entry = toc[index];
+    if (entry.index < beforeIndex && entry.chars > 0) return entry;
+  }
+  return undefined;
 }
 
 /** Maximum read_chapter chunks `guide_step` inlines directly to avoid an extra round-trip. */
@@ -445,10 +455,12 @@ function formatReadRange(range: GuideReadRange): string {
 function spanWhere(span: GuideSpan): string {
   const { from, to } = span;
   if (from.entry.index !== to.entry.index) return `${chapterName(from.entry)} block ${from.block} through ${chapterName(to.entry)} block ${to.block}`;
-  const blocks = `blocks ${from.block} to ${to.block}`;
+  const lastBlock = blockCount(from.entry) - 1;
+  const blocks = `blocks ${from.block} to ${to.block} of 0 to ${lastBlock}`;
   const part = wholePart(span);
-  if (!part || part.total === 1) return `${chapterName(from.entry)}, ${part && from.block === 0 ? `the whole chapter (${blocks})` : blocks}`;
-  return `${chapterName(from.entry)}, part ${part.index} of 0 to ${part.total - 1} (${blocks})`;
+  const wholeLabel = from.entry.depth > 0 ? "the whole section" : "the whole chapter";
+  if (!part || part.total === 1) return `${chapterName(from.entry)}, ${part && from.block === 0 ? `${wholeLabel} (${blocks})` : blocks}`;
+  return `${chapterName(from.entry)}, part ${part.index + 1} of ${part.total} (${blocks})`;
 }
 
 export interface InlinedStepChunk {
@@ -492,7 +504,11 @@ export function guideStepContext(
   vision = false,
 ): string {
   const where = spanWhere(span);
-  const task = `Guided step: ${where}`;
+  const prevEntry = precedingChapter(toc, span.from.entry.index);
+  const locationNote = prevEntry
+    ? ` (preceded in TOC by ${chapterName(prevEntry)}; chapterIndex is an internal TOC ID, not a chapter number)`
+    : " (chapterIndex is an internal TOC ID, not a chapter number)";
+  const task = `Guided step: ${where}${locationNote}`;
   const ranges = spanReadRanges(toc, span);
   const figureNote = images && images.length > 0
     ? vision
@@ -500,15 +516,17 @@ export function guideStepContext(
       : `\n\nFigures in this step (${images.length}): ${images.map((img) => `${img.src}${img.caption || img.alt ? ` ("${img.caption || img.alt}")` : ""}`).join("; ")}. You cannot inspect images directly; rely on captions and text without guessing visual details.`
     : "";
   if (!inlined?.length) {
-    return `${task} (blocks are a chapter's paragraphs, numbered from 0). Call read_chapter with each of these in the same turn: ${ranges.map(formatReadRange).join("; ")}. Cover exactly this step.${figureNote}`;
+    return `${task}. Blocks are a chapter's paragraphs, numbered from 0. Call read_chapter with each of these in the same turn: ${ranges.map(formatReadRange).join("; ")}. Cover exactly this step.${figureNote}`;
   }
   const remaining = ranges.slice(inlined.length);
   const header = remaining.length
     ? `${task}. The first ${inlined.length} part(s) are below; call read_chapter ONLY for the remaining part(s): ${remaining.map(formatReadRange).join("; ")}. Cover exactly this step.${figureNote}`
     : `${task}. The complete text for this step is below — do NOT call read_chapter for it; write the guided step directly. Cover exactly this step.${figureNote}`;
   const body = inlined.map(({ range, chapterTitle, text }) => {
-    const label = chapterTitle
-      ? `chapterIndex ${range.chapterIndex} ("${chapterTitle}"), blocks ${range.fromBlock}–${range.toBlock}`
+    const fallbackEntry = toc.find((entry) => entry.index === range.chapterIndex);
+    const resolvedTitle = chapterTitle?.trim() || (fallbackEntry ? chapterPath(fallbackEntry) : "");
+    const label = resolvedTitle
+      ? `"${resolvedTitle}" (chapterIndex ${range.chapterIndex}), blocks ${range.fromBlock}–${range.toBlock}`
       : `chapterIndex ${range.chapterIndex}, blocks ${range.fromBlock}–${range.toBlock}`;
     return `--- ${label} ---\n${text}`;
   }).join("\n\n");
@@ -881,7 +899,7 @@ export function guideBlockPage(
 ): GuideBlockPage {
   const start = Math.max(0, Math.floor(fromBlock));
   const end = Math.min(blocks.length, start + size);
-  const title = entry.label.trim();
+  const title = chapterPath(entry);
   let paragraph = guideParagraphsBefore(blocks, start);
   return {
     chapterIndex: entry.index,

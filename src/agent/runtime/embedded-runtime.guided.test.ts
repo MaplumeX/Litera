@@ -52,8 +52,8 @@ describe("guide_step in the runtime",()=>{
     const [taken]=guideStepResults(batches);
     expect(taken).toMatchObject({isError:false,guide:{from:{chapterIndex:0,block:0,snippet:"a",paragraph:1},to:{chapterIndex:0,block:2,snippet:"c",paragraph:3}}});
     expect(taken.text).toContain("do NOT call read_chapter");
-    expect(taken.text).toContain("chapterIndex 0, blocks 0–1");
-    expect(taken.text).toContain("chapterIndex 0, blocks 2–2");
+    expect(taken.text).toContain('"One" (chapterIndex 0), blocks 0–1');
+    expect(taken.text).toContain('"One" (chapterIndex 0), blocks 2–2');
     expect(taken.text).toContain("chapter");
     const user=batches.flat().find((entry)=>entry.type==="message"&&(entry.message as {role?:string}).role==="user");
     expect(user).not.toHaveProperty("guide");
@@ -198,8 +198,8 @@ describe("Guided sessions in the runtime",()=>{
     await runtime.prompt("继续带读",{guideRequest:{}});
     await runtime.prompt("继续带读",{guideRequest:{}});
     const continued=readingContexts(batches)[1];
-    expect(continued).toContain("The guide has reached chapterIndex 0 (\"One\"), block 1 of 0 to 3 (the furthest it has been).");
-    expect(continued).toContain("The default next step: chapterIndex 0 (\"One\"), part 1 of 0 to 1 (blocks 2 to 3).");
+    expect(continued).toContain('The guide has reached "One" (chapterIndex 0), block 1 of 0 to 3 (the furthest it has been).');
+    expect(continued).toContain('The default next step: "One" (chapterIndex 0), part 2 of 2 (blocks 2 to 3 of 0 to 3).');
     expect(continued).toContain("The reader pressed Continue");
     expect(guideStepResults(batches)[1].guide).toMatchObject({from:{chapterIndex:0,block:2},to:{chapterIndex:1,block:1}});
   });
@@ -359,7 +359,7 @@ describe("Guided sessions in the runtime",()=>{
     const memoryRequest=requests.at(-1)!;
     expect(memoryRequest).toContain("one retold");
     expect(memoryRequest).toContain("rest retold");
-    expect(memoryRequest).toContain("through chapterIndex 1");
+    expect(memoryRequest).toContain('through \\"Two\\" (chapterIndex 1)');
     const bundles=batches.flat().filter((entry)=>entry.type==="guide_memory");
     expect(bundles).toHaveLength(1);
     expect(bundles[0]).toMatchObject({

@@ -419,9 +419,13 @@ function dedupeRecapEntries(entries: readonly PiSessionEntry[]): PiSessionEntry[
 
 function prunedPlaceholder(toolName: string, args: Record<string, unknown> | undefined, guide: RecordedGuideStep | null): string {
   if (toolName === "guide_step" && guide) {
+    const labelOf = (pos: { chapterIndex: number; chapterTitle?: string }) =>
+      pos.chapterTitle ? `"${pos.chapterTitle}" (chapterIndex ${pos.chapterIndex})` : `chapterIndex ${pos.chapterIndex}`;
     const where = "from" in guide
-      ? `chapterIndex ${guide.from.chapterIndex} block ${guide.from.block} through chapterIndex ${guide.to.chapterIndex} block ${guide.to.block}`
-      : `chapterIndex ${guide.chapterIndex} part ${guide.part}`;
+      ? guide.from.chapterIndex === guide.to.chapterIndex
+        ? `${labelOf(guide.from)}, blocks ${guide.from.block} to ${guide.to.block}`
+        : `${labelOf(guide.from)} block ${guide.from.block} through ${labelOf(guide.to)} block ${guide.to.block}`
+      : `${labelOf(guide)}, part ${guide.part + 1} of ${guide.totalParts}`;
     return `[Guided step source text (${where}) was cleared to save context. Call read_chapter if you need the source text again.]`;
   }
   const call = `${toolName}(${Object.entries(args ?? {}).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(", ")})`;

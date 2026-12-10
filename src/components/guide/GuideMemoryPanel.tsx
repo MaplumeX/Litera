@@ -162,11 +162,18 @@ export function GuideMemoryPanel({
       </Button>
     ) : null;
 
+  const syncedTitle = ledgerRecord
+    ? positionTitle({
+        chapterIndex: ledgerRecord.throughChapterIndex ?? ledgerRecord.chapterIndex,
+        chapterTitle: ledgerRecord.throughChapterTitle ?? ledgerRecord.chapterTitle,
+      })
+    : "";
   const syncedBadge = ledgerRecord ? (
-    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground">
-      {t("guide.memory.syncedThrough", {
-        chapter: (ledgerRecord.throughChapterIndex ?? ledgerRecord.chapterIndex) + 1,
-      })}
+    <span
+      className="max-w-44 shrink-0 truncate rounded-full bg-muted px-2 py-0.5 text-2xs font-medium text-muted-foreground"
+      title={t("guide.memory.syncedThrough", { chapter: syncedTitle })}
+    >
+      {t("guide.memory.syncedThrough", { chapter: syncedTitle })}
     </span>
   ) : null;
 
@@ -344,9 +351,6 @@ export function GuideMemoryPanel({
                             mobile ? "min-h-10 py-2" : "py-1.5",
                           )}
                         >
-                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-2xs font-medium text-muted-foreground">
-                            Ch.{item.chapterIndex + 1}
-                          </span>
                           <span className="min-w-0 flex-1 leading-relaxed text-foreground/85">
                             <span className="mr-1.5 font-medium text-foreground">{title}</span>
                             <span className="text-muted-foreground">{item.summary}</span>

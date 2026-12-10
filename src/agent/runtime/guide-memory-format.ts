@@ -14,16 +14,18 @@ function milestoneRangeLabel(
   throughChapterIndex?: number,
   throughChapterTitle?: string,
 ): string {
-  const start = chapterTitle
-    ? `Ch.${chapterIndex + 1} (${chapterTitle}, chapterIndex ${chapterIndex})`
-    : `Ch.${chapterIndex + 1} (chapterIndex ${chapterIndex})`;
+  const startTitle = chapterTitle?.trim();
+  const start = startTitle
+    ? `${startTitle} (chapterIndex ${chapterIndex})`
+    : `TOC entry (chapterIndex ${chapterIndex})`;
   if (throughChapterIndex === undefined || throughChapterIndex <= chapterIndex) {
     return start;
   }
-  const end = throughChapterTitle
-    ? `Ch.${throughChapterIndex + 1} (${throughChapterTitle}, chapterIndex ${throughChapterIndex})`
-    : `Ch.${throughChapterIndex + 1} (chapterIndex ${throughChapterIndex})`;
-  return `${start}–${end}`;
+  const endTitle = throughChapterTitle?.trim();
+  const end = endTitle
+    ? `${endTitle} (chapterIndex ${throughChapterIndex})`
+    : `TOC entry (chapterIndex ${throughChapterIndex})`;
+  return `${start} – ${end}`;
 }
 
 /**
@@ -100,7 +102,7 @@ export function formatBookMemoryContext(options: {
   }
 
   if (sections.length === 0) return "";
-  return `<book_memory>\nLong-term companion memory for earlier chapters that slid out of the active working window:\n\n${sections.join("\n\n")}\n</book_memory>`;
+  return `<book_memory>\nLong-term companion memory for earlier chapters that slid out of the active working window (chapterIndex is an internal 0-based TOC entry ID, not the book's chapter number):\n\n${sections.join("\n\n")}\n</book_memory>`;
 }
 
 /**

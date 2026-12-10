@@ -25,11 +25,35 @@ describe("guide-memory", () => {
     expect(condensed).toContain("[...middle omitted...]");
   });
 
-  it("formats compact TOC marking the finished chapter", () => {
-    const toc = Array.from({ length: 5 }, (_, index) => ({ index, label: `Chapter ${index + 1}`, chars: 2000 }));
-    const formatted = formatCompactTocForMemory(toc, { chapterIndex: 2, chapterTitle: "Chapter 3" });
-    expect(formatted).toContain("[Ch.3 | chapterIndex 2] Chapter 3  <-- JUST FINISHED");
-    expect(formatted).not.toContain("Chapter 2  <-- JUST FINISHED");
+  it("formats compact TOC marking the finished chapter without fabricated Ch.N numbering and preserving collapsed ancestors", () => {
+    const toc = [
+      { index: 0, label: "序言", ancestors: [], depth: 0, chars: 1000 },
+      { index: 1, label: "第一节 背景", ancestors: ["第一部", "第一章 起源"], depth: 2, chars: 2000 },
+      { index: 2, label: "第二节 演变", ancestors: ["第一部", "第一章 起源"], depth: 2, chars: 2000 },
+    ];
+    const formatted = formatCompactTocForMemory(toc, { chapterIndex: 2, chapterTitle: "第一部 › 第一章 起源 › 第二节 演变" });
+    expect(formatted).toContain("- 第一部");
+    expect(formatted).toContain("  - 第一章 起源");
+    expect(formatted).toContain("    - [chapterIndex 2] 第二节 演变  <-- JUST FINISHED");
+    expect(formatted).not.toContain("Ch.3");
+    expect(formatted).not.toContain("第一节 背景  <-- JUST FINISHED");
+  });
+
+  it("formats <book_memory> milestones using real titles rather than fabricated Ch.(index+1)", () => {
+    const formatted = formatBookMemoryContext({
+      ledger: {
+        arcSummary: "序言提出全书核心问题，第一章展开起源分析。",
+        milestones: [
+          { chapterIndex: 4, chapterTitle: "第一部 › 第一章 起源", summary: "阐明制度起源的核心机制。" },
+        ],
+        entities: [],
+        openThreads: [],
+        inferredFocus: [],
+      },
+    });
+    expect(formatted).toContain("[第一部 › 第一章 起源 (chapterIndex 4)]");
+    expect(formatted).not.toContain("Ch.5");
+    expect(formatted).toContain("chapterIndex is an internal 0-based TOC entry ID, not the book's chapter number");
   });
 
   it("parses XML-tagged digest and ledger, merges milestones deterministically, and filters pinned/dismissed focus", () => {
@@ -190,7 +214,7 @@ describe("guide-memory", () => {
 - Pinned focus topic
 </inferred_focus>
 <missing_milestones>
-- [Ch.2] Legacy chapter two contrasts colonial trajectories.
+- [chapterIndex 1] Legacy chapter two contrasts colonial trajectories.
 </missing_milestones>
 </book_ledger>`;
 
