@@ -606,7 +606,11 @@ export const ChatWorkspace = forwardRef<ChatWorkspaceHandle, ChatWorkspaceProps>
                     className={
                       cn(
                         message.role === "user" && "scroll-mt-3",
-                        index < state.messages.length - 2 && "chat-message-offscreen",
+                        // Keep content-visibility stable on settled messages so the browser
+                        // remembers each message's real height while it is onscreen instead of
+                        // toggling offscreen containment onto prior turns when a reply begins.
+                        !(message.role === "assistant" && isStreaming && index === lastChatIndex) &&
+                          "chat-message-offscreen",
                       ) || undefined
                     }
                     data-user-message-index={message.role === "user" ? index : undefined}

@@ -51,5 +51,33 @@ describe("HoldHeight", () => {
   it("holds nothing when never active", () => {
     const view = render(<HoldHeight active={false}>内容</HoldHeight>);
     expect(block(view).style.minHeight).toBe("");
+    expect(block(view).style.overflowAnchor).toBe("");
+  });
+
+  it("captures initial rendered height and disables scroll anchoring while active", () => {
+    const getRect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: 200,
+        bottom: 84,
+        width: 200,
+        height: 84,
+        toJSON: () => ({}),
+      });
+    const view = render(<HoldHeight active>内容</HoldHeight>);
+    expect(block(view).style.minHeight).toBe("84px");
+    expect(block(view).style.overflowAnchor).toBe("none");
+
+    report(40);
+    expect(block(view).style.minHeight).toBe("84px");
+
+    view.rerender(<HoldHeight active={false}>内容</HoldHeight>);
+    expect(block(view).style.minHeight).toBe("");
+    expect(block(view).style.overflowAnchor).toBe("");
+    getRect.mockRestore();
   });
 });
