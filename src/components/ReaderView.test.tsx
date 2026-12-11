@@ -621,3 +621,25 @@ describe("ReaderView copy button", () => {
     expect(writeText).toHaveBeenCalledWith("取 $\\frac{1}{2}$ 即可。");
   });
 });
+
+describe("ReaderView section tagging on load", () => {
+  it("tags boxes, box titles, and aligned paragraphs when a chapter loads", () => {
+    renderReader();
+    const doc = document.implementation.createHTMLDocument("chapter");
+    doc.body.innerHTML = `
+      <div class="box">
+        <p class="box-title">专栏 1</p>
+        <p>框内正文。</p>
+      </div>
+      <p align="center">题词</p>
+      <aside epub:type="footnote"><p>脚注不应被标为框。</p></aside>
+    `;
+    act(() => {
+      viewEl().dispatchEvent(new CustomEvent("load", { detail: { doc } }));
+    });
+    expect(doc.querySelector(".box")!.getAttribute("data-litera-box")).toBe("block");
+    expect(doc.querySelector(".box-title")!.getAttribute("data-litera-box")).toBe("title");
+    expect(doc.querySelector('p[align="center"]')!.getAttribute("data-litera-align")).toBe("center");
+    expect(doc.querySelector("aside")!.getAttribute("data-litera-box")).toBeNull();
+  });
+});

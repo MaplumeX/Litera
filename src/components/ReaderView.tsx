@@ -27,6 +27,7 @@ import {
 } from "@/lib/reader-paging";
 import type { ReaderFlow } from "@/lib/reader-flow";
 import { hideUntilFontsReady } from "@/lib/reader-font-gate";
+import { markReaderBoxes, markReaderAlignments } from "@/lib/reader-boxes";
 import { markReaderFigures } from "@/lib/reader-figures";
 import { opensImageViewer, readerImageAt, type ReaderImage } from "@/lib/reader-images";
 import { styleBookScrollbar } from "@/lib/reader-scrollbar";
@@ -850,6 +851,8 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
         if (!doc) return;
         styleBookScrollbar(doc);
         markReaderFigures(doc);
+        markReaderBoxes(doc);
+        markReaderAlignments(doc);
         markGuidedDoc(el, doc, detail.index, guideMarksRef.current);
         void hideUntilFontsReady(doc);
         const unbindPointer = bindPointerPaging(
@@ -1052,6 +1055,8 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
           if (doc) {
             styleBookScrollbar(doc);
             markReaderFigures(doc);
+            markReaderBoxes(doc);
+            markReaderAlignments(doc);
           }
           // No SelectionToolbar in the footnote: keep the native menu there.
           doc?.addEventListener("pointerdown", () => {
