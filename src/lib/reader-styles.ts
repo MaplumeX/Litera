@@ -326,10 +326,16 @@ const NOTEREF_ACCENT_DARK = "#7c93f5";
  *  combinators keep sibling note-body markers (`<a id></a><sup>①</sup>`) unstyled. */
 const EPUB_NAMESPACE = '@namespace epub url("http://www.idpf.org/2007/ops");';
 function noterefCss(accent: string): string {
-  return `a[epub\\:type~="noteref"], a[epub|type~="noteref"], sup > a[href^="#"] { font-size: 0.83em !important; vertical-align: super !important; line-height: 1 !important; text-decoration: none !important; color: ${accent} !important; }
-a[href] > sup { font-size: 0.83em !important; vertical-align: super !important; line-height: 1 !important; color: ${accent} !important; }
+  return `a[epub\\:type~="noteref"], a[epub|type~="noteref"], sup > a[href^="#"] { font-size: 0.83em !important; vertical-align: super !important; line-height: 0 !important; text-decoration: none !important; color: ${accent} !important; }
+a[href] > sup { font-size: 0.83em !important; vertical-align: super !important; line-height: 0 !important; color: ${accent} !important; }
 a[href]:has(> sup) { text-decoration: none !important; color: ${accent} !important; }`;
 }
+
+const NON_BOX_ASIDE_EXCLUDES =
+  '[epub|type~="footnote"], [epub|type~="endnote"], [epub|type~="rearnote"], [epub|type~="note"], [epub|type~="pagebreak"], [epub|type~="toc"], [epub|type~="landmarks"], [epub\\:type~="footnote"], [epub\\:type~="endnote"], [epub\\:type~="rearnote"], [epub\\:type~="note"], [epub\\:type~="pagebreak"], [epub\\:type~="toc"], [epub\\:type~="landmarks"], [role="doc-footnote"], [role="doc-endnote"], [role="doc-rearnote"], [role="doc-pagebreak"], [data-litera-figure]';
+
+const BOX_SELECTOR =
+  `aside:not(${NON_BOX_ASIDE_EXCLUDES}), [epub|type~="sidebar"], [epub\\:type~="sidebar"], [epub|type~="tip"], [epub\\:type~="tip"], [epub|type~="notice"], [epub\\:type~="notice"], [epub|type~="warning"], [epub\\:type~="warning"], [epub|type~="case-study"], [epub\\:type~="case-study"], [data-litera-box="block"]`;
 
 /** The page stays transparent in both themes so the surface hosting the Book
  *  (the reader pane, or Agent mode's floating card) supplies its color.
@@ -340,11 +346,61 @@ const THEME_CSS: Record<string, string> = {
   light: "html, body { background: transparent !important; color: #18181b !important; }",
   dark: `html, body { background: transparent !important; color: #cfcfd4 !important; }
 a { color: #7c93f5 !important; }
-img { filter: brightness(0.8) !important; }`,
+img { filter: brightness(0.8) !important; }
+:is(${BOX_SELECTOR}) { background-color: color-mix(in srgb, currentColor 6%, transparent) !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: inherit !important; }
+:is(${BOX_SELECTOR}) :is(p, li, dt, dd, h1, h2, h3, h4, h5, h6):not([data-litera-figure="caption"], [data-litera-figure="note"]) { color: inherit !important; }
+[data-litera-box="title"] { background-color: transparent !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: inherit !important; }
+pre { background-color: color-mix(in srgb, currentColor 5%, transparent) !important; border-color: color-mix(in srgb, currentColor 14%, transparent) !important; color: inherit !important; }`,
 };
 
 /** Pictures open in the viewer on click (see `opensImageViewer`); links keep their pointer. */
 const IMAGE_CURSOR_CSS = "img, svg image { cursor: zoom-in; } a[href] img, a[href] image { cursor: pointer; }";
+
+/** Keep inline superscripts and subscripts from inflating the height of their line box. */
+const SUP_SUB_CSS = ":where(sup, sub) { line-height: 0; }";
+
+/** Prevent orphaned headings at column/page bottoms, balance multi-line titles,
+ *  and clear forced paragraph rules inside headings that wrap a `<p>`. */
+const HEADING_CSS = `:where(h1, h2, h3, h4, h5, h6) { line-height: 1.35; text-wrap: balance; break-after: avoid; page-break-after: avoid; }
+:where(h1, h2, h3, h4, h5, h6) p { text-indent: 0 !important; margin-block-end: 0 !important; }`;
+
+/** Clean list and definition-list fallbacks plus defensive overrides against
+ *  forced paragraph first-line indent and redundant trailing paragraph spacing. */
+const LIST_CSS = `:where(ul, ol) { margin-block: 0.75em; padding-inline-start: 1.6em; }
+:where(ul, ol) :where(ul, ol) { margin-block: 0.25em; }
+:where(li) { margin-block: 0.25em; }
+:where(dl) { margin-block: 1em; }
+:where(dt) { font-weight: 600; margin-block-start: 0.75em; break-after: avoid; page-break-after: avoid; }
+:where(dl > dt:first-child) { margin-block-start: 0; }
+:where(dd) { margin-inline-start: 1.5em; margin-block: 0.25em 0.5em; }
+:where(li, dt, dd) p { text-indent: 0 !important; }
+:where(li, dt, dd) > p:last-child { margin-block-end: 0 !important; }`;
+
+/** Code block and inline code styling. `pre` forces wrapping so long lines
+ *  never clip inside paginated columns; aesthetic defaults stay in `:where()`
+ *  so publisher styling wins. */
+const CODE_CSS = `pre { white-space: pre-wrap !important; overflow-wrap: anywhere; max-width: 100%; box-sizing: border-box; }
+:where(pre) { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; line-height: 1.5; margin-block: 1em; padding: 0.75em 1em; border-radius: 4px; background: color-mix(in srgb, currentColor 5%, transparent); border: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+:where(code, kbd, samp) { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
+:where(:not(pre) > code) { padding: 0.1em 0.3em; border-radius: 3px; background: color-mix(in srgb, currentColor 6%, transparent); }
+:where(pre code) { font-size: inherit; background: none; padding: 0; border-radius: 0; }
+:where(kbd) { padding: 0.1em 0.35em; border-radius: 3px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); background: color-mix(in srgb, currentColor 5%, transparent); }
+:where(pre) p { text-indent: 0 !important; margin-block-end: 0 !important; }`;
+
+/** Fallback editorial card styling for sidebars, callouts, and framed boxes.
+ *  Aesthetic defaults stay in `:where()` (zero specificity) so publisher
+ *  styling wins in light mode; defensive rules keep box titles unindented
+ *  and drop trailing paragraph spacing so bottom padding stays balanced. */
+const BOX_CSS = `:where(${BOX_SELECTOR}) { display: block; box-sizing: border-box; margin-block: 1.25em; padding: 0.9em 1.1em; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 4px; background: color-mix(in srgb, currentColor 4%, transparent); }
+:where(${BOX_SELECTOR}) > :where(:first-child) { margin-block-start: 0; }
+:where(${BOX_SELECTOR}) > :where(h1, h2, h3, h4, h5, h6):first-child, :where([data-litera-box="title"]) { font-weight: 600; line-height: 1.4; margin-block: 0 0.5em; break-after: avoid; page-break-after: avoid; }
+[data-litera-box="title"], [data-litera-box="title"] p, :where(${BOX_SELECTOR}) > :where(header) p { text-indent: 0 !important; }
+[data-litera-box="title"]:not(:last-child) { margin-block-end: 0.5em !important; }
+:where(${BOX_SELECTOR}) > :is(p, ul, ol, dl, pre, blockquote):last-child, :where(${BOX_SELECTOR}) > :where(div):only-child > :is(p, ul, ol, dl, pre, blockquote):last-child { margin-block-end: 0 !important; }`;
+
+/** Centered and right-aligned paragraphs (epigraphs, dates, signatures) must
+ *  never receive forced first-line indentation, which visibly shifts them off axis. */
+const ALIGN_CSS = `p:is([align="center"], [align="right"], [style*="text-align: center" i], [style*="text-align:center" i], [style*="text-align: right" i], [style*="text-align:right" i], [data-litera-align="center"], [data-litera-align="right"]) { text-indent: 0 !important; }`;
 
 /** Fallback grid for data tables: browsers draw none, so unstyled books show bare
  *  floating text. Wrapped in `:where()` (zero specificity) so any table styling
@@ -401,16 +457,26 @@ function figureCss(paragraphSpacing: number): string {
 export function generateStylesCss(state: ReaderStyleState, fontFaces = ""): string {
   let fontCss = `html, body { font-family: ${cssFontFamily(state.fontFamily)}; font-size: ${state.fontSize}px !important; font-weight: ${state.fontWeight} !important; line-height: ${state.lineHeight}; letter-spacing: ${state.letterSpacing}em; max-width: ${state.contentWidth}em; margin-inline: auto; padding-inline: ${state.pagePadding}rem; text-align: ${state.textAlign}; }
 p { margin-block-end: ${state.paragraphSpacing}em !important; text-indent: ${state.firstLineIndent}em !important; }
+${ALIGN_CSS}
+${SUP_SUB_CSS}
+${HEADING_CSS}
+${LIST_CSS}
+${CODE_CSS}
 ${TABLE_CSS}
 ${BLOCKQUOTE_CSS}
+${BOX_CSS}
 ${figureCss(state.paragraphSpacing)}
 ${IMAGE_CURSOR_CSS}`;
   if (state.overrideFont) {
-    fontCss += `\nhtml, body, p, div, span, li, blockquote, td, th, a, figcaption, caption, h1, h2, h3, h4, h5, h6 { font-family: ${cssFontFamily(state.fontFamily)} !important; }
+    fontCss += `\nhtml, body, p, div, span, li, blockquote, aside, dt, dd, td, th, a, figcaption, caption, h1, h2, h3, h4, h5, h6 { font-family: ${cssFontFamily(state.fontFamily)} !important; }
 code, kbd, pre, samp { font-family: monospace !important; }`;
   }
   if (state.overrideLayout) {
-    fontCss += `\nhtml, body, p, div, li, blockquote { font-size: ${state.fontSize}px !important; line-height: ${state.lineHeight} !important; letter-spacing: ${state.letterSpacing}em !important; text-align: ${state.textAlign} !important; }
+    fontCss += `\nhtml, body, p, div, li, blockquote, aside, dd { font-size: ${state.fontSize}px !important; line-height: ${state.lineHeight} !important; letter-spacing: ${state.letterSpacing}em !important; text-align: ${state.textAlign} !important; }
+[align="center"], [data-litera-align="center"] { text-align: center !important; }
+[align="right"], [data-litera-align="right"] { text-align: right !important; }
+pre { font-size: 0.88em !important; line-height: 1.5 !important; letter-spacing: 0 !important; text-align: start !important; }
+pre :is(p, div) { font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; text-align: inherit !important; }
 figure, [data-litera-figure="block"], [data-litera-figure="media"], [data-litera-figure="plate"] { text-align: center !important; }
 figcaption, figcaption p, table caption, [data-litera-figure="caption"] { font-size: 0.86rem !important; line-height: 1.5 !important; letter-spacing: 0.01em !important; text-align: center !important; }
 [data-litera-figure="note"] { font-size: 0.8rem !important; line-height: 1.48 !important; letter-spacing: 0.01em !important; text-align: center !important; }`;
