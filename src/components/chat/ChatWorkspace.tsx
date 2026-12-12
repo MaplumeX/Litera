@@ -24,6 +24,7 @@ import { BranchSwitcher } from "./BranchSwitcher";
 import { AssistantMessage } from "./AssistantMessage";
 import { ChatInput } from "./ChatInput";
 import { CitationContext } from "./Citation";
+import { BookImageContext } from "./BookImage";
 import { ModelSwitcher } from "./ModelSwitcher";
 import { EmptyState } from "./EmptyState";
 import { SessionConfigDialog, type SessionConfigTarget } from "./SessionConfigDialog";
@@ -95,6 +96,7 @@ export const ChatWorkspace = forwardRef<ChatWorkspaceHandle, ChatWorkspaceProps>
       updateSessionConfig,
       switchBranchAtAnchor,
       locateQuote,
+      readBookImageUrl,
     } = bridge;
 
     const citationActions = useCitationActions(bookId, locateQuote, onOpenQuote);
@@ -514,7 +516,8 @@ export const ChatWorkspace = forwardRef<ChatWorkspaceHandle, ChatWorkspaceProps>
 
     return (
       <CitationContext.Provider value={citationActions}>
-        <div
+        <BookImageContext.Provider value={bookReady ? readBookImageUrl : undefined}>
+          <div
           data-testid="chat-panel"
           className={cn("relative flex h-full min-h-0", !isWorkspace && "bg-card")}
         >
@@ -805,7 +808,8 @@ export const ChatWorkspace = forwardRef<ChatWorkspaceHandle, ChatWorkspaceProps>
               onSave={(p) => void handleSaveSessionConfig(p)}
             />
           </div>
-        </div>
+          </div>
+        </BookImageContext.Provider>
       </CitationContext.Provider>
     );
   },

@@ -133,4 +133,18 @@ describe("guide-export", () => {
       color: "blue",
     });
   });
+
+  it("cleans inline book-image markdown out of exported Markdown and plain text", () => {
+    expect(
+      cleanGuideCitations("如图：\n\n![图 1 财政曲线](book-image:OPS/images/fig1.png)\n\n继续说明。"),
+    ).toBe("如图：\n\n[图 1 财政曲线]\n\n继续说明。");
+
+    const note = buildGuideStepNote({
+      label: "第一章",
+      explanation: "见下图：\n\n![图 1 财政曲线](book-image:OPS/images/fig1.png)\n\n结论成立。",
+    });
+    expect(note.note).toBe("见下图：\n\n[图 1 财政曲线]\n\n结论成立。");
+    expect(note.note).not.toContain("book-image:");
+    expect(note.note).not.toContain("!");
+  });
 });

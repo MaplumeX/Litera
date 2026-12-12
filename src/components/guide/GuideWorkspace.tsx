@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { AgentConfigDialog } from "@/components/AgentConfigDialog";
 import { ChatOutlineRail, userMessagePreview, type ChatOutlineItem } from "@/components/chat/ChatOutlineRail";
 import { CitationContext } from "@/components/chat/Citation";
+import { BookImageContext } from "@/components/chat/BookImage";
 import { CompactionStatus } from "@/components/chat/CompactionNotice";
 import { EmptyState } from "@/components/chat/EmptyState";
 import { guideStepLabel } from "@/components/chat/GuideBar";
@@ -1360,8 +1361,9 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
 
     return (
       <CitationContext.Provider value={citationActions}>
-        <div
-          data-testid="guide-workspace"
+        <BookImageContext.Provider value={bookReady ? readStepImageUrl : undefined}>
+          <div
+            data-testid="guide-workspace"
           className={cn("relative flex h-full min-h-0", !isWorkspace && "bg-card")}
         >
           {hasInlineNavRail && (
@@ -1800,7 +1802,8 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
               }
             />
           </div>
-        </div>
+          </div>
+        </BookImageContext.Provider>
       </CitationContext.Provider>
     );
   },

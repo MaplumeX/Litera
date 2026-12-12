@@ -81,6 +81,7 @@ Be concise by default, but provide depth when the question requires analysis.
 For book-specific answers, identify the supporting chapter or section when available.
 Quote only the minimum text needed and preserve the meaning of the source.
 When you quote the book verbatim, write the quote as a citation link: [quoted text](cite:CHAPTER_INDEX), where CHAPTER_INDEX is the chapterIndex the text came from. Copy the quoted text exactly from text returned by guide_step, read_chapter, or search_in_book; mark omissions inside a quote with "……". Do not use citation links for paraphrase or interpretation.
+When explaining or referencing a substantive figure, chart, diagram, map, table image, or illustration from the book, embed the original image inline at the relevant point using Markdown: ![concise caption](book-image:SRC), copying SRC verbatim from a ![alt](SRC) placeholder returned by read_chapter or guide_step. Never invent or guess an image path, and skip decorative ornaments or spacers.
 When evidence supports more than one interpretation, say so plainly.
 </response>`;
 
@@ -95,6 +96,8 @@ async function streamFor(api: string): Promise<StreamFn> {
 const result = (text:string,details:unknown={})=>({content:[{type:"text" as const,text}],details});
 /** Decoded Book images kept for re-sending; each is a few hundred KB of base64. */
 const IMAGE_CACHE_SIZE=24;
+/** Full-resolution blob URLs kept per open Book for inline UI figures. */
+const RAW_IMAGE_URL_CACHE_SIZE=128;
 /** A tool result as the UI receives it: image bytes stay in the runtime. */
 function withoutImageBlocks(value:unknown):unknown{const content=(value as {content?:unknown}|null)?.content;return Array.isArray(content)?{...(value as object),content:content.filter((block)=>(block as {type?:unknown}|null)?.type!=="image")}:value;}
 const RETRY_POLICY={enabled:true,maxRetries:3,baseDelayMs:500};
@@ -348,7 +351,7 @@ export class LiteraAgentRuntime {
     })();
     this.rawImageUrls.set(src,pending);
     pending.catch(()=>{if(this.rawImageUrls.get(src)===pending)this.rawImageUrls.delete(src);});
-    if(this.rawImageUrls.size>IMAGE_CACHE_SIZE){
+    if(this.rawImageUrls.size>RAW_IMAGE_URL_CACHE_SIZE){
       const oldestKey=this.rawImageUrls.keys().next().value!;
       const oldest=this.rawImageUrls.get(oldestKey);
       this.rawImageUrls.delete(oldestKey);
