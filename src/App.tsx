@@ -516,6 +516,7 @@ function App() {
 
   const {
     tocProgress: guideProgress,
+    bookToc: guideBookToc,
     pageMarks: guideMarks,
     cards: guideCards,
     hasGuide,
@@ -1233,6 +1234,7 @@ function App() {
                 renderNavRail={(ctx) => (
                   <GuideNavRail
                     toc={toc}
+                    bookToc={guideBookToc}
                     tocProgress={guideProgress}
                     document={ctx.document}
                     activeChapterIndex={ctx.activeChapterIndex}

@@ -68,6 +68,16 @@ describe("book prompt projection", () => {
     expect(chapterAside(toc, "text/vol2.xhtml#unmatched")).toBe("Current chapter: 第四章 (chapterIndex 2)");
   });
 
+  it("matches percent-encoded non-ASCII fragments against decoded TOC anchors", () => {
+    const toc = [
+      entry({ index: 0, label: "AAA", ancestors: ["第二章"], depth: 1, hrefs: ["OPS/text/ch2.xhtml#小结"] }),
+      entry({ index: 1, label: "AAA", ancestors: ["第四章"], depth: 1, hrefs: ["OPS/text/ch4.xhtml#小结"] }),
+    ];
+    expect(chapterAside(toc, "text/ch4.xhtml#%E5%B0%8F%E7%BB%93")).toBe(
+      "Current chapter: 第四章 › AAA (chapterIndex 1)",
+    );
+  });
+
   it("caps the persisted TOC snapshot and renders hierarchy indentation (AC6)", () => {
     const toc = [
       entry({ index: 0, label: "第一卷 出走" }),

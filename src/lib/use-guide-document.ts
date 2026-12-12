@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { chapterForHref, type BookTocEntry } from "@/agent/book/book-content";
 import { embeddedAgentRuntime, type CanonicalGuideSnapshot } from "@/agent/runtime/embedded-runtime";
 import type { GuideChapterProgress } from "@/agent/runtime/guide";
 import type { TocItem } from "@/components/ReaderView";
@@ -13,6 +14,7 @@ export interface UseGuideDocumentResult {
   steps: RecordedGuideStep[];
   cards: GuideStepCardData[];
   tocProgress: Record<string, GuideChapterProgress> | undefined;
+  bookToc: readonly BookTocEntry[];
   pageMarks: GuidePageMarks | null;
   canonicalSessionId: string | null;
   hasGuide: boolean;
@@ -46,16 +48,32 @@ export function useGuideDocument(bookId: string, toc: TocItem[]): UseGuideDocume
   const [snapshot, setSnapshot] = useState<CanonicalGuideSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [tocProgress, setTocProgress] = useState<Record<string, GuideChapterProgress> | undefined>(undefined);
+  const [bookToc, setBookToc] = useState<BookTocEntry[]>([]);
   const [pageMarks, setPageMarks] = useState<GuidePageMarks | null>(null);
 
   useEffect(() => {
     if (!bookId) {
       setSnapshot(null);
+      setBookToc([]);
       setLoading(false);
       return;
     }
     let disposed = false;
     let requestSeq = 0;
+    let tocSeq = 0;
+    setBookToc([]);
+
+    const refreshBookToc = () => {
+      if (typeof embeddedAgentRuntime.bookToc !== "function") return;
+      const seq = ++tocSeq;
+      void embeddedAgentRuntime
+        .bookToc(bookId)
+        .then((entries) => {
+          if (disposed || seq !== tocSeq) return;
+          setBookToc(entries);
+        })
+        .catch(() => {});
+    };
 
     const refresh = () => {
       const seq = ++requestSeq;
@@ -76,6 +94,7 @@ export function useGuideDocument(bookId: string, toc: TocItem[]): UseGuideDocume
     };
 
     refresh();
+    refreshBookToc();
 
     const unsubscribe =
       typeof embeddedAgentRuntime.subscribe === "function"
@@ -83,7 +102,11 @@ export function useGuideDocument(bookId: string, toc: TocItem[]): UseGuideDocume
             if ("bookId" in event && event.bookId && event.bookId !== bookId) return;
             if (event.type === "book_closed") {
               setSnapshot(null);
+              setBookToc([]);
               return;
+            }
+            if (event.type === "book_ready") {
+              refreshBookToc();
             }
             if (REFRESH_EVENTS.has(event.type)) {
               refresh();
@@ -145,10 +168,17 @@ export function useGuideDocument(bookId: string, toc: TocItem[]): UseGuideDocume
       sideThreads: snapshot.sideThreads,
       stepRevisions: snapshot.stepRevisions,
       guideMemory: snapshot.guideMemory ?? null,
-      toc: flatToc.map((item) => ({ label: item.label, href: item.href })),
+      toc: flatToc.map((item) => {
+        const chapterIndex = bookToc.length > 0 ? chapterForHref(bookToc, item.href)?.index : undefined;
+        return {
+          ...(chapterIndex !== undefined ? { chapterIndex } : {}),
+          label: item.label,
+          href: item.href,
+        };
+      }),
       tocProgress,
     });
-  }, [snapshot, flatToc, tocProgress]);
+  }, [snapshot, flatToc, bookToc, tocProgress]);
 
   const cards = useMemo<GuideStepCardData[]>(() => {
     if (!document) return [];
@@ -184,6 +214,7 @@ export function useGuideDocument(bookId: string, toc: TocItem[]): UseGuideDocume
     steps,
     cards,
     tocProgress,
+    bookToc,
     pageMarks,
     canonicalSessionId: snapshot?.sessionId ?? null,
     hasGuide: snapshot?.sessionId != null,

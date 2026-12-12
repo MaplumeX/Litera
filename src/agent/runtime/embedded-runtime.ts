@@ -292,6 +292,8 @@ export class LiteraAgentRuntime {
    * `notFound`: no block holds it.
    */
   async guideStepToSelection(step:GuideStep,selection:GuideSelection):Promise<{step:GuideStep}|{error:"before"|"notFound"}>{if(!this.bookId)return{error:"notFound"};const bookId=this.bookId;const toc=await this.bookCall(bookId,()=>this.book.toc());const span=await this.locateStep(bookId,toc,step);const hints={...(selection.paragraph?{paragraph:selection.paragraph}:{}),...(span?{after:{chapterIndex:span.from.entry.index,block:span.from.block}}:{})};const to=await this.bookCall(bookId,()=>this.book.locateGuideBlock(chapterForHref(toc,selection.chapterHref)?.index??-1,selection.text,hints));if(!to)return{error:"notFound"};const picked=span&&await this.recordSpan(bookId,guideSpanTo(toc,span,to));return picked?{step:picked}:{error:"before"};}
+  /** Book TOC entries for the open Book, or empty when no matching Book is open. */
+  async bookToc(expectedBookId?:string):Promise<BookTocEntry[]>{if(!this.bookId||(expectedBookId&&this.bookId!==expectedBookId))return[];const bookId=this.bookId;return this.bookCall(bookId,()=>this.book.toc());}
   /** Guide progress per TOC href for `steps` (a Guided session's steps, oldest first). */
   async guideTocProgress(steps:readonly RecordedGuideStep[],hrefs:readonly string[]):Promise<Record<string,GuideChapterProgress>>{if(!this.bookId||!steps.length)return{};const bookId=this.bookId;const toc=await this.bookCall(bookId,()=>this.book.toc());return guideTocProgress(toc,await this.locateSteps(bookId,toc,steps),hrefs);}
   /** The Book pane's marks for `steps` (a Guided session's steps, oldest first): per file, the opening keys of the paragraphs read and at the Guide cursor. */

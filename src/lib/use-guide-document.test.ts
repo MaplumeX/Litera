@@ -6,6 +6,7 @@ import type { CanonicalGuideSnapshot } from "@/agent/runtime/embedded-runtime";
 
 const listeners = new Set<(event: AgentEvent) => void>();
 const loadCanonicalGuide = vi.fn<(bookId: string) => Promise<CanonicalGuideSnapshot | null>>();
+const bookToc = vi.fn();
 const guideTocProgress = vi.fn();
 const guidePageMarks = vi.fn();
 
@@ -16,6 +17,7 @@ vi.mock("@/agent/runtime/embedded-runtime", () => ({
       return () => listeners.delete(listener);
     },
     loadCanonicalGuide: (bookId: string) => loadCanonicalGuide(bookId),
+    bookToc: (...args: unknown[]) => bookToc(...args),
     guideTocProgress: (...args: unknown[]) => guideTocProgress(...args),
     guidePageMarks: (...args: unknown[]) => guidePageMarks(...args),
   },
@@ -32,10 +34,14 @@ describe("useGuideDocument", () => {
   beforeEach(() => {
     listeners.clear();
     loadCanonicalGuide.mockReset();
+    bookToc.mockReset();
     guideTocProgress.mockReset();
     guidePageMarks.mockReset();
+    bookToc.mockResolvedValue([
+      { index: 0, label: "第一章", ancestors: [], depth: 0, hrefs: ["ch1.xhtml"], chars: 1000, parts: 1, blocks: 10, partStarts: [0] },
+    ]);
     guideTocProgress.mockResolvedValue({
-      "ch1.xhtml": { coveredBlocks: 5, totalBlocks: 10, current: true },
+      "ch1.xhtml": { chapterIndex: 0, coveredBlocks: 5, totalBlocks: 10, current: true },
     });
     guidePageMarks.mockResolvedValue({
       "ch1.xhtml": { read: ["opening"], cursor: "opening", steps: { opening: 0 } },
@@ -133,5 +139,6 @@ describe("useGuideDocument", () => {
 
     await waitFor(() => expect(result.current.canonicalSessionId).toBe("guided-new"));
     expect(result.current.steps).toHaveLength(1);
+    expect(result.current.bookToc).toHaveLength(1);
   });
 });
