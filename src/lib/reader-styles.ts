@@ -308,7 +308,7 @@ const PREVIEW_SELECTOR = ".litera-typography-preview";
  *  Strips the THEME_CSS branch so no global html/body background is injected. */
 export function generatePreviewCss(state: ReaderStyleState): string {
   return `${PREVIEW_SELECTOR} { font-family: ${cssFontFamily(state.fontFamily)}; font-size: ${state.fontSize}px; font-weight: ${state.fontWeight}; line-height: ${state.lineHeight}; letter-spacing: ${state.letterSpacing}em; max-width: ${state.contentWidth}em; margin-inline: auto; padding-inline: ${state.pagePadding}rem; text-align: ${state.textAlign}; }
-${PREVIEW_SELECTOR} p { margin-block-end: ${state.paragraphSpacing}em; text-indent: ${state.firstLineIndent}em; }`;
+${PREVIEW_SELECTOR} p { margin-block-start: 0; margin-block-end: ${state.paragraphSpacing}em; text-indent: ${state.firstLineIndent}em; }`;
 }
 
 const NOTEREF_ACCENT_LIGHT = "#3b5bdb";
@@ -332,10 +332,16 @@ a[href]:has(> sup) { text-decoration: none !important; color: ${accent} !importa
 }
 
 const NON_BOX_ASIDE_EXCLUDES =
-  '[epub|type~="footnote"], [epub|type~="endnote"], [epub|type~="rearnote"], [epub|type~="note"], [epub|type~="pagebreak"], [epub|type~="toc"], [epub|type~="landmarks"], [epub\\:type~="footnote"], [epub\\:type~="endnote"], [epub\\:type~="rearnote"], [epub\\:type~="note"], [epub\\:type~="pagebreak"], [epub\\:type~="toc"], [epub\\:type~="landmarks"], [role="doc-footnote"], [role="doc-endnote"], [role="doc-rearnote"], [role="doc-pagebreak"], [data-litera-figure]';
+  '[epub|type~="footnote"], [epub|type~="endnote"], [epub|type~="rearnote"], [epub|type~="note"], [epub|type~="pagebreak"], [epub|type~="toc"], [epub|type~="landmarks"], [epub\\:type~="footnote"], [epub\\:type~="endnote"], [epub\\:type~="rearnote"], [epub\\:type~="note"], [epub\\:type~="pagebreak"], [epub\\:type~="toc"], [epub\\:type~="landmarks"], [role="doc-footnote"], [role="doc-endnote"], [role="doc-rearnote"], [role="doc-pagebreak"], [data-litera-figure], [data-litera-note]';
 
 const BOX_SELECTOR =
   `aside:not(${NON_BOX_ASIDE_EXCLUDES}), [epub|type~="sidebar"], [epub\\:type~="sidebar"], [epub|type~="tip"], [epub\\:type~="tip"], [epub|type~="notice"], [epub\\:type~="notice"], [epub|type~="warning"], [epub\\:type~="warning"], [epub|type~="case-study"], [epub\\:type~="case-study"], [data-litera-box="block"]`;
+
+const FOOTNOTE_SECTION_SELECTOR =
+  '[epub|type~="footnotes"], [epub\\:type~="footnotes"], [epub|type~="endnotes"], [epub\\:type~="endnotes"], [epub|type~="rearnotes"], [epub\\:type~="rearnotes"], [role="doc-endnotes"], [role="doc-footnotes"], [data-litera-note="section"]';
+
+const FOOTNOTE_ITEM_SELECTOR =
+  '[epub|type~="footnote"], [epub\\:type~="footnote"], [epub|type~="endnote"], [epub\\:type~="endnote"], [epub|type~="rearnote"], [epub\\:type~="rearnote"], [role="doc-footnote"], [role="doc-endnote"], [role="doc-rearnote"], [data-litera-note="item"]';
 
 /** The page stays transparent in both themes so the surface hosting the Book
  *  (the reader pane, or Agent mode's floating card) supplies its color.
@@ -345,23 +351,54 @@ const BOX_SELECTOR =
 const THEME_CSS: Record<string, string> = {
   light: "html, body { background: transparent !important; color: #18181b !important; }",
   dark: `html, body { background: transparent !important; color: #cfcfd4 !important; }
+:where(:is(p, div, section, article, header, footer, main, li, dt, dd, h1, h2, h3, h4, h5, h6, td, th):not([data-litera-figure="caption"], [data-litera-figure="note"])) { color: inherit !important; }
+:where(p, li, blockquote, dd, td, th, h1, h2, h3, h4, h5, h6) :where(span, em, strong, b, i, small) { color: inherit !important; }
+:where(div, section, article, header, footer, main, p, blockquote, table, td) { background-color: transparent !important; }
 a { color: #7c93f5 !important; }
 img { filter: brightness(0.8) !important; }
+blockquote { border-color: color-mix(in srgb, currentColor 22%, transparent) !important; color: color-mix(in srgb, #cfcfd4 80%, transparent) !important; }
+blockquote > :is(footer, cite) { color: color-mix(in srgb, #cfcfd4 68%, transparent) !important; }
+:is(table) :is(th, td) { border-color: color-mix(in srgb, currentColor 22%, transparent) !important; }
+:is(table) th { background-color: color-mix(in srgb, currentColor 6%, transparent) !important; }
+figcaption, table caption, [data-litera-figure="caption"] { color: color-mix(in srgb, #cfcfd4 72%, transparent) !important; }
+[data-litera-figure="note"] { color: color-mix(in srgb, #cfcfd4 56%, transparent) !important; }
+:is(${FOOTNOTE_SECTION_SELECTOR}, ${FOOTNOTE_ITEM_SELECTOR}) { background-color: transparent !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: color-mix(in srgb, #cfcfd4 78%, transparent) !important; }
 :is(${BOX_SELECTOR}) { background-color: color-mix(in srgb, currentColor 6%, transparent) !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: inherit !important; }
 :is(${BOX_SELECTOR}) :is(p, li, dt, dd, h1, h2, h3, h4, h5, h6):not([data-litera-figure="caption"], [data-litera-figure="note"]) { color: inherit !important; }
 [data-litera-box="title"] { background-color: transparent !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: inherit !important; }
-pre { background-color: color-mix(in srgb, currentColor 5%, transparent) !important; border-color: color-mix(in srgb, currentColor 14%, transparent) !important; color: inherit !important; }`,
+pre { background-color: color-mix(in srgb, currentColor 5%, transparent) !important; border-color: color-mix(in srgb, currentColor 14%, transparent) !important; color: inherit !important; }
+:not(pre) > code, kbd { background-color: color-mix(in srgb, currentColor 7%, transparent) !important; border-color: color-mix(in srgb, currentColor 20%, transparent) !important; color: inherit !important; }
+mark { background-color: color-mix(in srgb, #f59e0b 28%, transparent) !important; color: inherit !important; }`,
 };
 
 /** Pictures open in the viewer on click (see `opensImageViewer`); links keep their pointer. */
 const IMAGE_CURSOR_CSS = "img, svg image { cursor: zoom-in; } a[href] img, a[href] image { cursor: pointer; }";
 
+/** Progressive micro-typography for long-form reading comfort: CJK punctuation
+ *  trimming, automatic CJK-Latin spacing, optical hanging punctuation, strict
+ *  line breaking, and paginated orphan/widow control. All in `:where()` so
+ *  author rules still win and CFIs stay untouched. */
+function microTypographyCss(textAlign: TextAlignValue): string {
+  const base = `:where(html, body) { line-break: strict; hanging-punctuation: allow-end last; text-autospace: normal; text-spacing-trim: trim-start; }
+:where(p, li, blockquote, dd) { orphans: 2; widows: 2; }`;
+  if (textAlign === "justify") {
+    return `${base}
+:where(p, li, blockquote, dd) { hyphens: auto; -webkit-hyphens: auto; hyphenate-limit-chars: 6 3 2; }`;
+  }
+  return base;
+}
+
 /** Keep inline superscripts and subscripts from inflating the height of their line box. */
 const SUP_SUB_CSS = ":where(sup, sub) { line-height: 0; }";
 
 /** Prevent orphaned headings at column/page bottoms, balance multi-line titles,
- *  and clear forced paragraph rules inside headings that wrap a `<p>`. */
-const HEADING_CSS = `:where(h1, h2, h3, h4, h5, h6) { line-height: 1.35; text-wrap: balance; break-after: avoid; page-break-after: avoid; }
+ *  provide clean fallback visual hierarchy, and clear forced paragraph rules
+ *  inside headings that wrap a `<p>`. */
+const HEADING_CSS = `:where(h1, h2, h3, h4, h5, h6) { font-weight: 600; line-height: 1.35; text-wrap: balance; text-indent: 0; break-after: avoid; page-break-after: avoid; hyphens: none; -webkit-hyphens: none; }
+:where(h1) { font-size: 1.5em; margin-block: 1.4em 0.8em; }
+:where(h2) { font-size: 1.28em; margin-block: 1.3em 0.65em; }
+:where(h3) { font-size: 1.12em; margin-block: 1.15em 0.5em; }
+:where(h4, h5, h6) { font-size: 1em; margin-block: 1em 0.45em; }
 :where(h1, h2, h3, h4, h5, h6) p { text-indent: 0 !important; margin-block-end: 0 !important; }`;
 
 /** Clean list and definition-list fallbacks plus defensive overrides against
@@ -380,6 +417,7 @@ const LIST_CSS = `:where(ul, ol) { margin-block: 0.75em; padding-inline-start: 1
  *  never clip inside paginated columns; aesthetic defaults stay in `:where()`
  *  so publisher styling wins. */
 const CODE_CSS = `pre { white-space: pre-wrap !important; overflow-wrap: anywhere; max-width: 100%; box-sizing: border-box; }
+:where(pre, code, kbd, samp) { hyphens: none; -webkit-hyphens: none; text-autospace: no-autospace; text-spacing-trim: space-all; }
 :where(pre) { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; line-height: 1.5; margin-block: 1em; padding: 0.75em 1em; border-radius: 4px; background: color-mix(in srgb, currentColor 5%, transparent); border: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
 :where(code, kbd, samp) { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
 :where(:not(pre) > code) { padding: 0.1em 0.3em; border-radius: 3px; background: color-mix(in srgb, currentColor 6%, transparent); }
@@ -398,6 +436,18 @@ const BOX_CSS = `:where(${BOX_SELECTOR}) { display: block; box-sizing: border-bo
 [data-litera-box="title"]:not(:last-child) { margin-block-end: 0.5em !important; }
 :where(${BOX_SELECTOR}) > :is(p, ul, ol, dl, pre, blockquote):last-child, :where(${BOX_SELECTOR}) > :where(div):only-child > :is(p, ul, ol, dl, pre, blockquote):last-child { margin-block-end: 0 !important; }`;
 
+/** Compact editorial styling for chapter-end footnote / endnote sections and
+ *  individual note bodies so notes stay visually subordinate to body prose. */
+const FOOTNOTE_CSS = `:where(${FOOTNOTE_SECTION_SELECTOR}) { margin-block: 1.8em 1em; padding-block-start: 0.9em; border-block-start: 1px solid color-mix(in srgb, currentColor 16%, transparent); font-size: 0.86rem; line-height: 1.55; color: color-mix(in srgb, currentColor 78%, transparent); }
+:where(${FOOTNOTE_SECTION_SELECTOR}) > :where(:first-child) { margin-block-start: 0; }
+:where(${FOOTNOTE_ITEM_SELECTOR}) { font-size: 0.86rem; line-height: 1.55; color: color-mix(in srgb, currentColor 78%, transparent); margin-block: 0.4em; }
+:where(${FOOTNOTE_SECTION_SELECTOR}) :where(${FOOTNOTE_ITEM_SELECTOR}) { font-size: inherit; color: inherit; }
+:where([data-litera-note-first]) { margin-block-start: 1.8em; padding-block-start: 0.9em; border-block-start: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+:where(a[epub|type~="backlink"], a[epub\\:type~="backlink"], a[role="doc-backlink"]) { text-decoration: none; opacity: 0.75; }
+:where(${FOOTNOTE_SECTION_SELECTOR}, ${FOOTNOTE_ITEM_SELECTOR}) p, :where(${FOOTNOTE_ITEM_SELECTOR}) { text-indent: 0 !important; }
+:where(${FOOTNOTE_ITEM_SELECTOR}) > p:last-child { margin-block-end: 0 !important; }
+:where(${FOOTNOTE_SECTION_SELECTOR}) > :is(p, ol, ul, aside, div):last-child { margin-block-end: 0 !important; }`;
+
 /** Centered and right-aligned paragraphs (epigraphs, dates, signatures) must
  *  never receive forced first-line indentation, which visibly shifts them off axis. */
 const ALIGN_CSS = `p:is([align="center"], [align="right"], [style*="text-align: center" i], [style*="text-align:center" i], [style*="text-align: right" i], [style*="text-align:right" i], [data-litera-align="center"], [data-litera-align="right"]) { text-indent: 0 !important; }`;
@@ -406,13 +456,15 @@ const ALIGN_CSS = `p:is([align="center"], [align="right"], [style*="text-align: 
  *  floating text. Wrapped in `:where()` (zero specificity) so any table styling
  *  the book ships wins; `border="0"` / `role="presentation"` layout tables stay
  *  borderless. Lines derive from `currentColor`, so both themes work. Cell
- *  paragraphs drop the first-line indent, which only makes sense in body text. */
+ *  paragraphs drop the first-line indent and trailing margin. */
 const TABLE_SELECTOR = ':where(table:not([border="0"], [role="presentation"]))';
-const TABLE_CSS = `${TABLE_SELECTOR} { border-collapse: collapse; margin-block: 1em; }
-${TABLE_SELECTOR} :where(th, td) { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding: 0.3em 0.6em; }
-${TABLE_SELECTOR} :where(th) { background: color-mix(in srgb, currentColor 6%, transparent); }
-:where(table) :where(caption) { font-size: 0.86rem; line-height: 1.5; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 72%, transparent); margin-block-end: 0.5em; text-align: center; text-wrap: balance; }
+const TABLE_CSS = `:where(table) { max-width: 100%; font-variant-numeric: tabular-nums; hyphens: none; -webkit-hyphens: none; }
+${TABLE_SELECTOR} { border-collapse: collapse; margin-block: 1em; font-size: 0.9rem; line-height: 1.5; }
+${TABLE_SELECTOR} :where(th, td) { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding: 0.35em 0.6em; vertical-align: top; }
+${TABLE_SELECTOR} :where(th) { background: color-mix(in srgb, currentColor 6%, transparent); font-weight: 600; text-align: start; }
+:where(table) :where(caption) { font-size: 0.86rem; line-height: 1.5; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 72%, transparent); margin-block-end: 0.5em; text-align: center; text-wrap: balance; hyphens: none; -webkit-hyphens: none; }
 :where(td, th) p { text-indent: 0 !important; }
+:where(td, th) > p:last-child { margin-block-end: 0 !important; }
 :where(caption) p { text-indent: 0 !important; margin-block-end: 0 !important; }`;
 
 /** Fallback quote style: browsers only indent a blockquote, which reads as a
@@ -421,6 +473,8 @@ ${TABLE_SELECTOR} :where(th) { background: color-mix(in srgb, currentColor 6%, t
  *  colors derive from `currentColor`, so both themes work. The last paragraph
  *  drops its forced spacing so the rule ends with the text. */
 const BLOCKQUOTE_CSS = `:where(blockquote) { margin-block: 1em; margin-inline: 1em 0; padding-inline: 1em 0; border-inline-start: 3px solid color-mix(in srgb, currentColor 20%, transparent); color: color-mix(in srgb, currentColor 80%, transparent); }
+:where(blockquote > footer, blockquote > cite) { display: block; margin-block-start: 0.5em; font-size: 0.9em; font-style: normal; text-align: end; color: color-mix(in srgb, currentColor 72%, transparent); }
+:where(blockquote > footer) p { text-indent: 0 !important; margin-block-end: 0 !important; }
 blockquote > p:last-child { margin-block-end: 0 !important; }`;
 
 /** Minimalist editorial styling for figures, figure titles (图题), and figure
@@ -436,11 +490,11 @@ function figureCss(paragraphSpacing: number): string {
 :where([data-litera-figure="plate"]) { text-align: center; }
 :where(figure, [data-litera-figure="block"], [data-litera-figure="media"]) :where(img, svg) { vertical-align: bottom; border-radius: 3px; }
 :where(img[data-litera-figure-keep-next], svg[data-litera-figure-keep-next]) { display: block; margin-inline: auto; }
-:where(figcaption, [data-litera-figure="caption"]) { font-size: 0.86rem; line-height: 1.5; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 72%, transparent); text-align: center; text-wrap: balance; max-width: 38em; margin-inline: auto; }
+:where(figcaption, [data-litera-figure="caption"]) { font-size: 0.86rem; line-height: 1.5; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 72%, transparent); text-align: center; text-wrap: balance; max-width: 38em; margin-inline: auto; hyphens: none; -webkit-hyphens: none; }
 :where(figure > figcaption:not([data-litera-figure-pos="above"])) { margin-block-start: 0.55em; }
 :where([data-litera-figure="caption"][data-litera-figure-pos="above"]) { margin-block-start: 1.25em; }
 :where(figure, [data-litera-figure="block"]) :where([data-litera-figure-pos="above"]) { margin-block-start: 0; }
-:where([data-litera-figure="note"]) { font-size: 0.8rem; line-height: 1.48; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 56%, transparent); text-align: center; text-wrap: pretty; max-width: 38em; margin-inline: auto; }
+:where([data-litera-figure="note"]) { font-size: 0.8rem; line-height: 1.48; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 56%, transparent); text-align: center; text-wrap: pretty; max-width: 38em; margin-inline: auto; hyphens: none; -webkit-hyphens: none; }
 :where(figcaption) :where([data-litera-figure="note"]) { color: color-mix(in srgb, currentColor 78%, transparent); }
 :where(figure, figcaption, [data-litera-figure="block"]) p, [data-litera-figure="media"], [data-litera-figure="plate"], [data-litera-figure="caption"], [data-litera-figure="note"] { text-indent: 0 !important; }
 :is([data-litera-figure="media"], [data-litera-figure="caption"], [data-litera-figure="note"]):not([data-litera-figure-keep-next]) { margin-block-end: ${trailingMargin}em !important; }
@@ -457,6 +511,8 @@ function figureCss(paragraphSpacing: number): string {
 export function generateStylesCss(state: ReaderStyleState, fontFaces = ""): string {
   let fontCss = `html, body { font-family: ${cssFontFamily(state.fontFamily)}; font-size: ${state.fontSize}px !important; font-weight: ${state.fontWeight} !important; line-height: ${state.lineHeight}; letter-spacing: ${state.letterSpacing}em; max-width: ${state.contentWidth}em; margin-inline: auto; padding-inline: ${state.pagePadding}rem; text-align: ${state.textAlign}; }
 p { margin-block-end: ${state.paragraphSpacing}em !important; text-indent: ${state.firstLineIndent}em !important; }
+:where(p) { margin-block-start: 0; }
+${microTypographyCss(state.textAlign)}
 ${ALIGN_CSS}
 ${SUP_SUB_CSS}
 ${HEADING_CSS}
@@ -465,6 +521,7 @@ ${CODE_CSS}
 ${TABLE_CSS}
 ${BLOCKQUOTE_CSS}
 ${BOX_CSS}
+${FOOTNOTE_CSS}
 ${figureCss(state.paragraphSpacing)}
 ${IMAGE_CURSOR_CSS}`;
   if (state.overrideFont) {
@@ -472,14 +529,29 @@ ${IMAGE_CURSOR_CSS}`;
 code, kbd, pre, samp { font-family: monospace !important; }`;
   }
   if (state.overrideLayout) {
+    const boxLineHeight = Math.max(1.4, Number((state.lineHeight - 0.1).toFixed(2)));
     fontCss += `\nhtml, body, p, div, li, blockquote, aside, dd { font-size: ${state.fontSize}px !important; line-height: ${state.lineHeight} !important; letter-spacing: ${state.letterSpacing}em !important; text-align: ${state.textAlign} !important; }
-[align="center"], [data-litera-align="center"] { text-align: center !important; }
-[align="right"], [data-litera-align="right"] { text-align: right !important; }
+p:not([data-litera-figure="media"], [data-litera-figure="caption"][data-litera-figure-pos="above"], [data-litera-note-first]) { margin-block-start: 0 !important; }
+:is(h1, h2, h3, h4, h5, h6) :is(p, div) { font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; text-align: inherit !important; }
+:is(${BOX_SELECTOR}) { font-size: 0.94rem !important; line-height: ${boxLineHeight} !important; }
+:where(${BOX_SELECTOR}) :is(p, div, li, dd) { font-size: inherit !important; line-height: inherit !important; }
+[data-litera-box="title"] { font-size: 1rem !important; line-height: 1.4 !important; text-align: start !important; }
+[data-litera-box="title"] :is(p, div) { font-size: inherit !important; line-height: inherit !important; text-align: inherit !important; }
+blockquote { font-size: 0.95rem !important; }
+:where(blockquote) :is(p, div) { font-size: inherit !important; }
+blockquote > :is(footer, cite) { font-size: 0.88rem !important; line-height: 1.5 !important; text-align: end !important; }
+blockquote > footer :is(p, div) { font-size: inherit !important; line-height: inherit !important; text-align: inherit !important; }
+:is(${FOOTNOTE_SECTION_SELECTOR}, ${FOOTNOTE_ITEM_SELECTOR}) { font-size: 0.86rem !important; line-height: 1.55 !important; letter-spacing: 0.01em !important; }
+:where(${FOOTNOTE_SECTION_SELECTOR}, ${FOOTNOTE_ITEM_SELECTOR}) :is(p, div, li, dd) { font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; }
+:is(td, th) { font-size: 0.9rem !important; line-height: 1.5 !important; letter-spacing: 0 !important; text-align: start !important; }
+:is(td, th) :is(p, div) { font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; text-align: inherit !important; }
 pre { font-size: 0.88em !important; line-height: 1.5 !important; letter-spacing: 0 !important; text-align: start !important; }
 pre :is(p, div) { font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; text-align: inherit !important; }
 figure, [data-litera-figure="block"], [data-litera-figure="media"], [data-litera-figure="plate"] { text-align: center !important; }
 figcaption, figcaption p, table caption, [data-litera-figure="caption"] { font-size: 0.86rem !important; line-height: 1.5 !important; letter-spacing: 0.01em !important; text-align: center !important; }
-[data-litera-figure="note"] { font-size: 0.8rem !important; line-height: 1.48 !important; letter-spacing: 0.01em !important; text-align: center !important; }`;
+[data-litera-figure="note"] { font-size: 0.8rem !important; line-height: 1.48 !important; letter-spacing: 0.01em !important; text-align: center !important; }
+[align="center"], [data-litera-align="center"] { text-align: center !important; }
+[align="right"], [data-litera-align="right"] { text-align: right !important; }`;
   }
   // `@namespace` must come first in the sheet for `[epub|type]` to work.
   const noteref = noterefCss(state.theme === "dark" ? NOTEREF_ACCENT_DARK : NOTEREF_ACCENT_LIGHT);
@@ -493,9 +565,10 @@ figcaption, figcaption p, table caption, [data-litera-figure="caption"] { font-s
 /**
  * Compact overlay for the footnote popup inner view. Append after
  * `generateStylesCss` so `!important` rules beat page padding, max-width,
- * first-line indent, and the theme page background.
+ * first-line indent, section top dividers, and the theme page background.
  */
 export function footnotePopupCss(): string {
   return `html, body { background: transparent !important; min-height: 0 !important; height: auto !important; max-width: none !important; margin-inline: 0 !important; padding: 0.75rem !important; }
-p { text-indent: 0 !important; margin-block-end: 0.5em !important; }`;
+p { margin-block-start: 0 !important; text-indent: 0 !important; margin-block-end: 0.5em !important; }
+:is(${FOOTNOTE_SECTION_SELECTOR}, [data-litera-note-first]) { margin-block-start: 0 !important; padding-block-start: 0 !important; border-block-start: none !important; }`;
 }
