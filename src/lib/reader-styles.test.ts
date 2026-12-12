@@ -281,9 +281,16 @@ describe("generateStylesCss", () => {
         "html, body { font-family: serif; font-size: 16px !important; font-weight: 400 !important; line-height: 2; letter-spacing: 0.02em; max-width: 36em; margin-inline: auto; padding-inline: 1.25rem; text-align: justify; }\n" +
         "p { margin-block-end: 1.1em !important; text-indent: 2em !important; }\n",
     );
-    expect(css).toContain(':where(table:not([border="0"], [role="presentation"])) { border-collapse: collapse; margin-block: 1em; }');
+    expect(css).toContain(":where(table) { max-width: 100%; font-variant-numeric: tabular-nums; hyphens: none; -webkit-hyphens: none; }");
+    expect(css).toContain(':where(table:not([border="0"], [role="presentation"])) { border-collapse: collapse; margin-block: 1em; font-size: 0.9rem; line-height: 1.5; }');
+    expect(css).toContain(":where(td, th) > p:last-child { margin-block-end: 0 !important; }");
+    expect(css).toContain(":where(p) { margin-block-start: 0; }");
+    expect(css).toContain(":where(html, body) { line-break: strict; hanging-punctuation: allow-end last; text-autospace: normal; text-spacing-trim: trim-start; }");
+    expect(css).toContain(":where(p, li, blockquote, dd) { orphans: 2; widows: 2; }");
+    expect(css).toContain(":where(p, li, blockquote, dd) { hyphens: auto; -webkit-hyphens: auto; hyphenate-limit-chars: 6 3 2; }");
     expect(css).toContain(":where(table) :where(caption) { font-size: 0.86rem;");
     expect(css).toContain(":where(blockquote) { margin-block: 1em;");
+    expect(css).toContain(":where(blockquote > footer, blockquote > cite) { display: block;");
     expect(css).toContain(':where(figure, [data-litera-figure="block"]) { margin-block: 1.35em; margin-inline: auto; padding: 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }');
     expect(css).toContain(':where(figcaption, [data-litera-figure="caption"]) { font-size: 0.86rem; line-height: 1.5;');
     expect(css).toContain(':where([data-litera-figure="note"]) { font-size: 0.8rem; line-height: 1.48;');
@@ -432,8 +439,26 @@ describe("generateStylesCss", () => {
     expect(css).toContain(
       "html, body, p, div, li, blockquote, aside, dd { font-size: 18px !important; line-height: 2 !important; letter-spacing: 0.02em !important; text-align: justify !important; }",
     );
+    expect(css).toContain(
+      'p:not([data-litera-figure="media"], [data-litera-figure="caption"][data-litera-figure-pos="above"], [data-litera-note-first]) { margin-block-start: 0 !important; }',
+    );
+    expect(css).toContain(
+      ":is(h1, h2, h3, h4, h5, h6) :is(p, div) { font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; text-align: inherit !important; }",
+    );
+    expect(css).toContain('[data-litera-box="title"] { font-size: 1rem !important; line-height: 1.4 !important; text-align: start !important; }');
+    expect(css).toContain("blockquote { font-size: 0.95rem !important; }");
+    expect(css).toContain("blockquote > :is(footer, cite) { font-size: 0.88rem !important; line-height: 1.5 !important; text-align: end !important; }");
+    expect(css).toContain('[data-litera-note="item"]) { font-size: 0.86rem !important; line-height: 1.55 !important; letter-spacing: 0.01em !important; }');
+    expect(css).toContain(":is(td, th) { font-size: 0.9rem !important; line-height: 1.5 !important; letter-spacing: 0 !important; text-align: start !important; }");
     expect(css).toContain('[align="center"], [data-litera-align="center"] { text-align: center !important; }');
     expect(css).toContain('[align="right"], [data-litera-align="right"] { text-align: right !important; }');
+    // Alignment overrides must come after table/box-title `text-align: start !important` rules.
+    expect(css.lastIndexOf('[data-litera-align="right"] { text-align: right !important; }')).toBeGreaterThan(
+      css.lastIndexOf(":is(td, th) { font-size: 0.9rem !important;"),
+    );
+    expect(css.lastIndexOf('[data-litera-align="center"] { text-align: center !important; }')).toBeGreaterThan(
+      css.lastIndexOf('[data-litera-box="title"] { font-size: 1rem !important;'),
+    );
     expect(css).toContain("pre { font-size: 0.88em !important; line-height: 1.5 !important; letter-spacing: 0 !important; text-align: start !important; }");
     expect(css).toContain(
       'figcaption, figcaption p, table caption, [data-litera-figure="caption"] { font-size: 0.86rem !important; line-height: 1.5 !important; letter-spacing: 0.01em !important; text-align: center !important; }',
@@ -535,23 +560,37 @@ describe("generateStylesCss", () => {
     expect(dark).toContain("border-color: color-mix(in srgb, currentColor 18%, transparent) !important;");
     expect(dark).toContain('[data-litera-box="title"] { background-color: transparent !important;');
     expect(dark).toContain("pre { background-color: color-mix(in srgb, currentColor 5%, transparent) !important;");
+    expect(dark).toContain(':where(:is(p, div, section, article, header, footer, main, li, dt, dd, h1, h2, h3, h4, h5, h6, td, th):not([data-litera-figure="caption"], [data-litera-figure="note"])) { color: inherit !important; }');
+    expect(dark).toContain("mark { background-color: color-mix(in srgb, #f59e0b 28%, transparent) !important; color: inherit !important; }");
+    expect(dark).toContain(":is(table) th { background-color: color-mix(in srgb, currentColor 6%, transparent) !important; }");
+    expect(dark).toContain("blockquote { border-color: color-mix(in srgb, currentColor 22%, transparent) !important;");
+    expect(dark).toContain('[data-litera-note="item"]) { background-color: transparent !important;');
   });
 
-  it("includes code wrapping, list cleanup, heading orphan protection, alignment indent guard, and sup/sub stability", () => {
+  it("includes code wrapping, list cleanup, heading hierarchy, footnote blocks, alignment indent guard, micro-typography, and sup/sub stability", () => {
     const css = generateStylesCss({ ...DARK_STYLES, theme: "light" });
     expect(css).toContain("pre { white-space: pre-wrap !important; overflow-wrap: anywhere; max-width: 100%; box-sizing: border-box; }");
+    expect(css).toContain(":where(pre, code, kbd, samp) { hyphens: none; -webkit-hyphens: none; text-autospace: no-autospace; text-spacing-trim: space-all; }");
     expect(css).toContain(":where(pre) { font-family:");
     expect(css).toContain(":where(:not(pre) > code) { padding: 0.1em 0.3em;");
     expect(css).toContain(":where(pre) p { text-indent: 0 !important; margin-block-end: 0 !important; }");
     expect(css).toContain(":where(li, dt, dd) p { text-indent: 0 !important; }");
     expect(css).toContain(":where(li, dt, dd) > p:last-child { margin-block-end: 0 !important; }");
     expect(css).toContain(":where(dt) { font-weight: 600; margin-block-start: 0.75em; break-after: avoid; page-break-after: avoid; }");
-    expect(css).toContain(":where(h1, h2, h3, h4, h5, h6) { line-height: 1.35; text-wrap: balance; break-after: avoid; page-break-after: avoid; }");
+    expect(css).toContain(
+      ":where(h1, h2, h3, h4, h5, h6) { font-weight: 600; line-height: 1.35; text-wrap: balance; text-indent: 0; break-after: avoid; page-break-after: avoid; hyphens: none; -webkit-hyphens: none; }",
+    );
+    expect(css).toContain(":where(h1) { font-size: 1.5em; margin-block: 1.4em 0.8em; }");
     expect(css).toContain(":where(h1, h2, h3, h4, h5, h6) p { text-indent: 0 !important; margin-block-end: 0 !important; }");
+    expect(css).toContain(':where([data-litera-note-first]) { margin-block-start: 1.8em; padding-block-start: 0.9em;');
+    expect(css).toContain('[data-litera-note="section"]');
+    expect(css).toContain('[data-litera-note="item"]');
     expect(css).toContain('p:is([align="center"], [align="right"],');
     expect(css).toContain('[data-litera-align="center"], [data-litera-align="right"]) { text-indent: 0 !important; }');
     expect(css).toContain(":where(sup, sub) { line-height: 0; }");
     expect(css).toContain("vertical-align: super !important; line-height: 0 !important;");
+    // Hyphens auto only turns on when textAlign is justify.
+    expect(css).not.toContain("hyphens: auto");
   });
 });
 
@@ -581,7 +620,9 @@ describe("footnotePopupCss", () => {
     expect(css).toContain("margin-inline: 0 !important");
     expect(css).toContain("padding: 0.75rem !important");
     expect(css).toContain("text-indent: 0 !important");
+    expect(css).toContain("margin-block-start: 0 !important");
     expect(css).toContain("margin-block-end: 0.5em !important");
+    expect(css).toContain("border-block-start: none !important");
   });
 
   it("wins over generateStylesCss text-indent when appended", () => {

@@ -623,7 +623,7 @@ describe("ReaderView copy button", () => {
 });
 
 describe("ReaderView section tagging on load", () => {
-  it("tags boxes, box titles, and aligned paragraphs when a chapter loads", () => {
+  it("tags boxes, box titles, footnotes, and aligned paragraphs when a chapter loads", () => {
     renderReader();
     const doc = document.implementation.createHTMLDocument("chapter");
     doc.body.innerHTML = `
@@ -641,5 +641,7 @@ describe("ReaderView section tagging on load", () => {
     expect(doc.querySelector(".box-title")!.getAttribute("data-litera-box")).toBe("title");
     expect(doc.querySelector('p[align="center"]')!.getAttribute("data-litera-align")).toBe("center");
     expect(doc.querySelector("aside")!.getAttribute("data-litera-box")).toBeNull();
+    expect(doc.querySelector("aside")!.getAttribute("data-litera-note")).toBe("item");
+    expect(doc.querySelector("aside")!.getAttribute("data-litera-note-first")).toBe("true");
   });
 });

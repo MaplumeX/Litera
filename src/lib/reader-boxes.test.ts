@@ -243,15 +243,26 @@ describe("markReaderAlignments", () => {
     expect(ps[3].getAttribute(ALIGN_ATTR)).toBe("center");
     expect(ps[4].getAttribute(ALIGN_ATTR)).toBe("right");
 
-    // Verify stylesheet-driven detection against the live window document where getComputedStyle evaluates CSS rules.
-    const style = document.createElement("style");
-    style.textContent = ".t-center { text-align: center; } .t-right { text-align: right; } .t-rtl { text-align: right; direction: rtl; }";
-    document.head.appendChild(style);
+    // Verify stylesheet-driven detection against the live window document where getComputedStyle evaluates CSS rules,
+    // including when Litera's own overrideLayout stylesheet is already injected into doc.head.
+    const authorStyle = document.createElement("style");
+    authorStyle.textContent =
+      ".t-center { text-align: center; } .t-right { text-align: right; } .t-rtl { text-align: right; direction: rtl; } .ch-wrap { text-align: center; } .num-cell { text-align: right; }";
+    document.head.appendChild(authorStyle);
+    const literaStyle = document.createElement("style");
+    literaStyle.textContent =
+      'html, body, p, div { text-align: start !important; } [data-litera-align="center"] { text-align: center !important; }';
+    document.head.appendChild(literaStyle);
     const host = document.createElement("div");
     host.innerHTML = `
       <p class="t-center">样式表居中</p>
       <p class="t-right">样式表右对齐</p>
       <p class="t-rtl">RTL 段落</p>
+      <div class="ch-wrap"><h1>居中章节标题</h1></div>
+      <table>
+        <tr><th>默认表头</th><th align="right">显式右对齐表头</th></tr>
+        <tr><td>普通列</td><td class="num-cell">123.45</td></tr>
+      </table>
     `;
     document.body.appendChild(host);
     try {
@@ -259,9 +270,17 @@ describe("markReaderAlignments", () => {
       expect(host.querySelector(".t-center")!.getAttribute(ALIGN_ATTR)).toBe("center");
       expect(host.querySelector(".t-right")!.getAttribute(ALIGN_ATTR)).toBe("right");
       expect(host.querySelector(".t-rtl")!.getAttribute(ALIGN_ATTR)).toBeNull();
+      expect(host.querySelector("h1")!.getAttribute(ALIGN_ATTR)).toBe("center");
+      expect(host.querySelector(".num-cell")!.getAttribute(ALIGN_ATTR)).toBe("right");
+      const ths = host.querySelectorAll("th");
+      expect(ths[0].getAttribute(ALIGN_ATTR)).toBeNull();
+      expect(ths[1].getAttribute(ALIGN_ATTR)).toBe("right");
+      // Litera's stylesheet must be restored intact after inspection.
+      expect(literaStyle.textContent).toContain("text-align: start !important;");
     } finally {
       host.remove();
-      style.remove();
+      literaStyle.remove();
+      authorStyle.remove();
     }
   });
 });

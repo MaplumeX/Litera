@@ -10,6 +10,7 @@
  */
 
 import { FIGURE_ATTR } from "./reader-figures";
+import { NOTE_ATTR } from "./reader-footnotes";
 
 export const BOX_ATTR = "data-litera-box";
 export const ALIGN_ATTR = "data-litera-align";
@@ -347,37 +348,40 @@ export function markReaderBoxes(doc: Document): void {
   const bodyTextLen = normalizedText(body).length;
   const candidates = Array.from(body.querySelectorAll("aside, div, section, article"));
 
-  for (const el of candidates) {
-    if (!CONTAINER_TAGS.has(tagOf(el))) continue;
-    if (el.hasAttribute(FIGURE_ATTR)) continue;
-    if (el.closest?.(`[${FIGURE_ATTR}="block"]`)) continue;
-    if (el.closest?.(`[${BOX_ATTR}="block"]`)) continue;
-    if (isExcludedSemantic(el)) continue;
+  withLiteraStylesDisabled(doc, () => {
+    for (const el of candidates) {
+      if (!CONTAINER_TAGS.has(tagOf(el))) continue;
+      if (el.hasAttribute(FIGURE_ATTR) || el.hasAttribute(NOTE_ATTR)) continue;
+      if (el.closest?.(`[${FIGURE_ATTR}="block"]`)) continue;
+      if (el.closest?.(`[${NOTE_ATTR}]`)) continue;
+      if (el.closest?.(`[${BOX_ATTR}="block"]`)) continue;
+      if (isExcludedSemantic(el)) continue;
 
-    const text = normalizedText(el);
-    if (!text) continue;
+      const text = normalizedText(el);
+      if (!text) continue;
 
-    const semantic = hasPositiveSemantic(el);
-    const { disqualified, matched } = classifyBoxClasses(classText(el));
+      const semantic = hasPositiveSemantic(el);
+      const { disqualified, matched } = classifyBoxClasses(classText(el));
 
-    let isBox = false;
-    if (semantic) {
-      isBox = true;
-    } else if (!disqualified && matched) {
-      if (!isChapterWrapper(el, body, bodyTextLen) && !isPureTableOrMediaWrapper(el)) {
+      let isBox = false;
+      if (semantic) {
         isBox = true;
+      } else if (!disqualified && matched) {
+        if (!isChapterWrapper(el, body, bodyTextLen) && !isPureTableOrMediaWrapper(el)) {
+          isBox = true;
+        }
+      } else if (!disqualified && !isChapterWrapper(el, body, bodyTextLen) && !isPureTableOrMediaWrapper(el)) {
+        if (hasBoxVisualFrame(el, doc)) {
+          isBox = true;
+        }
       }
-    } else if (!disqualified && !isChapterWrapper(el, body, bodyTextLen) && !isPureTableOrMediaWrapper(el)) {
-      if (hasBoxVisualFrame(el, doc)) {
-        isBox = true;
-      }
+
+      if (!isBox) continue;
+
+      el.setAttribute(BOX_ATTR, "block");
+      tagBoxTitle(el);
     }
-
-    if (!isBox) continue;
-
-    el.setAttribute(BOX_ATTR, "block");
-    tagBoxTitle(el);
-  }
+  });
 }
 
 function normalizeInlineAlign(value: string | null | undefined): AlignRole | null {
@@ -389,9 +393,64 @@ function normalizeInlineAlign(value: string | null | undefined): AlignRole | nul
 }
 
 /**
- * Tag paragraphs whose author alignment is explicitly centered or right-aligned
- * so Litera's forced `firstLineIndent` never shifts them off-center, and
- * `overrideLayout` preserves intentional epigraphs, dates, and signatures.
+ * Temporarily clear Litera's injected `<style>` sheet(s) while reading
+ * `getComputedStyle`, because foliate-js applies `setStyles` before emitting
+ * `load`. Without this, `overrideLayout` (`text-align: start !important`) or
+ * dark-mode overrides would mask the publisher's author styles.
+ *
+ * Clearing and restoring `textContent` synchronously within the `load` handler
+ * keeps the `<style>` node identity intact (CFI-safe, preserves foliate's
+ * `#styleMap` reference) and works identically across WebKit, Chromium, and jsdom.
+ */
+function withLiteraStylesDisabled<T>(doc: Document, fn: () => T): T {
+  const saved: Array<{ el: HTMLStyleElement; text: string }> = [];
+  const head = doc.head;
+  if (head) {
+    for (const styleEl of Array.from(head.querySelectorAll("style"))) {
+      const text = styleEl.textContent ?? "";
+      if (!text.includes("data-litera-")) continue;
+      saved.push({ el: styleEl as HTMLStyleElement, text });
+      styleEl.textContent = "";
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    for (const entry of saved) {
+      entry.el.textContent = entry.text;
+    }
+  }
+}
+
+function resolvedComputedAlign(el: Element, doc: Document): AlignRole | null {
+  const getStyle = doc.defaultView?.getComputedStyle;
+  if (!getStyle) return null;
+  let cur: Element | null = el;
+  while (cur && cur !== doc.documentElement) {
+    try {
+      const computed = getStyle(cur);
+      const raw = computed?.textAlign?.trim();
+      if (raw) {
+        const candidate = normalizeInlineAlign(raw);
+        // In RTL documents, `right` is the normal start edge, not a special right-align.
+        if (candidate === "center" || (candidate === "right" && computed.direction !== "rtl")) {
+          return candidate;
+        }
+        return null;
+      }
+    } catch {
+      return null;
+    }
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
+/**
+ * Tag paragraphs, headings, and table cells whose author alignment is explicitly
+ * centered or right-aligned so Litera's forced `firstLineIndent` never shifts
+ * them off-center, and `overrideLayout` preserves intentional epigraphs, dates,
+ * signatures, centered chapter titles, and right-aligned numeric columns.
  */
 export function markReaderAlignments(doc: Document): void {
   const body = doc.body;
@@ -401,30 +460,26 @@ export function markReaderAlignments(doc: Document): void {
     existing.removeAttribute(ALIGN_ATTR);
   }
 
-  for (const p of Array.from(body.querySelectorAll("p"))) {
-    if (p.hasAttribute(FIGURE_ATTR)) continue;
+  const targets = Array.from(body.querySelectorAll("p, h1, h2, h3, h4, h5, h6, td, th"));
 
-    let align =
-      normalizeInlineAlign(p.getAttribute("align")) ??
-      normalizeInlineAlign((p as HTMLElement).style?.textAlign);
+  withLiteraStylesDisabled(doc, () => {
+    for (const el of targets) {
+      if (el.hasAttribute(FIGURE_ATTR)) continue;
+      const tag = tagOf(el);
 
-    if (!align) {
-      try {
-        const computed = doc.defaultView?.getComputedStyle?.(p);
-        if (computed) {
-          const candidate = normalizeInlineAlign(computed.textAlign);
-          // In RTL documents, `right` is the normal start edge, not a special right-align.
-          if (candidate === "center" || (candidate === "right" && computed.direction !== "rtl")) {
-            align = candidate;
-          }
-        }
-      } catch {
-        // Ignore environments without computed styles.
+      let align =
+        normalizeInlineAlign(el.getAttribute("align")) ??
+        normalizeInlineAlign((el as HTMLElement).style?.textAlign);
+
+      // Skip computed-style fallback on `th` because browser UA stylesheets
+      // center `th` by default even when the author set no alignment.
+      if (!align && tag !== "th") {
+        align = resolvedComputedAlign(el, doc);
+      }
+
+      if (align) {
+        el.setAttribute(ALIGN_ATTR, align);
       }
     }
-
-    if (align) {
-      p.setAttribute(ALIGN_ATTR, align);
-    }
-  }
+  });
 }

@@ -29,6 +29,7 @@ import type { ReaderFlow } from "@/lib/reader-flow";
 import { hideUntilFontsReady } from "@/lib/reader-font-gate";
 import { markReaderBoxes, markReaderAlignments } from "@/lib/reader-boxes";
 import { markReaderFigures } from "@/lib/reader-figures";
+import { markReaderFootnotes } from "@/lib/reader-footnotes";
 import { opensImageViewer, readerImageAt, type ReaderImage } from "@/lib/reader-images";
 import { styleBookScrollbar } from "@/lib/reader-scrollbar";
 import {
@@ -851,6 +852,7 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
         if (!doc) return;
         styleBookScrollbar(doc);
         markReaderFigures(doc);
+        markReaderFootnotes(doc);
         markReaderBoxes(doc);
         markReaderAlignments(doc);
         markGuidedDoc(el, doc, detail.index, guideMarksRef.current);
@@ -1055,6 +1057,7 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
           if (doc) {
             styleBookScrollbar(doc);
             markReaderFigures(doc);
+            markReaderFootnotes(doc);
             markReaderBoxes(doc);
             markReaderAlignments(doc);
           }
