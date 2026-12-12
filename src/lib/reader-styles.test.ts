@@ -288,12 +288,12 @@ describe("generateStylesCss", () => {
     expect(css).toContain(":where(html, body) { line-break: strict; hanging-punctuation: allow-end last; text-autospace: normal; text-spacing-trim: trim-start; }");
     expect(css).toContain(":where(p, li, blockquote, dd) { orphans: 2; widows: 2; }");
     expect(css).toContain(":where(p, li, blockquote, dd) { hyphens: auto; -webkit-hyphens: auto; hyphenate-limit-chars: 6 3 2; }");
-    expect(css).toContain(":where(table) :where(caption) { font-size: 0.86rem;");
+    expect(css).toContain(":where(table) :where(caption) { font-size: 0.92rem; line-height: 1.55; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 86%, transparent);");
     expect(css).toContain(":where(blockquote) { margin-block: 1em;");
     expect(css).toContain(":where(blockquote > footer, blockquote > cite) { display: block;");
     expect(css).toContain(':where(figure, [data-litera-figure="block"]) { margin-block: 1.35em; margin-inline: auto; padding: 0; text-align: center; break-inside: avoid; page-break-inside: avoid; }');
-    expect(css).toContain(':where(figcaption, [data-litera-figure="caption"]) { font-size: 0.86rem; line-height: 1.5;');
-    expect(css).toContain(':where([data-litera-figure="note"]) { font-size: 0.8rem; line-height: 1.48;');
+    expect(css).toContain(':where(figcaption, [data-litera-figure="caption"]) { font-size: 0.92rem; line-height: 1.55; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 86%, transparent);');
+    expect(css).toContain(':where([data-litera-figure="note"]) { font-size: 0.88rem; line-height: 1.52; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 76%, transparent);');
     expect(css).toContain("img, svg image { cursor: zoom-in; } a[href] img, a[href] image { cursor: pointer; }");
     expect(css).toContain("html, body { background: transparent !important; color: #18181b !important; }");
     expect(css).not.toContain("font-family: serif !important");
@@ -326,7 +326,7 @@ describe("generateStylesCss", () => {
       ':is([data-litera-figure="media"], [data-litera-figure="caption"], [data-litera-figure="note"]):not([data-litera-figure-keep-next]) { margin-block-end: 1.25em !important; }',
     );
     expect(css).toContain("[data-litera-figure-keep-next] { margin-block-end: 0.45em !important; break-after: avoid; page-break-after: avoid; }");
-    expect(css).toContain(':where(figcaption) :where([data-litera-figure="note"]) { color: color-mix(in srgb, currentColor 78%, transparent); }');
+    expect(css).toContain(':where(figcaption) :where([data-litera-figure="note"]) { color: color-mix(in srgb, currentColor 88%, transparent); }');
   });
 
   it("styles noteref marks as superscript with the light-theme accent", () => {
@@ -448,7 +448,7 @@ describe("generateStylesCss", () => {
     expect(css).toContain('[data-litera-box="title"] { font-size: 1rem !important; line-height: 1.4 !important; text-align: start !important; }');
     expect(css).toContain("blockquote { font-size: 0.95rem !important; }");
     expect(css).toContain("blockquote > :is(footer, cite) { font-size: 0.88rem !important; line-height: 1.5 !important; text-align: end !important; }");
-    expect(css).toContain('[data-litera-note="item"]) { font-size: 0.86rem !important; line-height: 1.55 !important; letter-spacing: 0.01em !important; }');
+    expect(css).toContain('[data-litera-note="item"]) { font-size: 0.92rem !important; line-height: 1.6 !important; letter-spacing: 0.01em !important; }');
     expect(css).toContain(":is(td, th) { font-size: 0.9rem !important; line-height: 1.5 !important; letter-spacing: 0 !important; text-align: start !important; }");
     expect(css).toContain('[align="center"], [data-litera-align="center"] { text-align: center !important; }');
     expect(css).toContain('[align="right"], [data-litera-align="right"] { text-align: right !important; }');
@@ -461,10 +461,10 @@ describe("generateStylesCss", () => {
     );
     expect(css).toContain("pre { font-size: 0.88em !important; line-height: 1.5 !important; letter-spacing: 0 !important; text-align: start !important; }");
     expect(css).toContain(
-      'figcaption, figcaption p, table caption, [data-litera-figure="caption"] { font-size: 0.86rem !important; line-height: 1.5 !important; letter-spacing: 0.01em !important; text-align: center !important; }',
+      'figcaption, figcaption p, table caption, [data-litera-figure="caption"] { font-size: 0.92rem !important; line-height: 1.55 !important; letter-spacing: 0.01em !important; text-align: center !important; }',
     );
     expect(css).toContain(
-      '[data-litera-figure="note"] { font-size: 0.8rem !important; line-height: 1.48 !important; letter-spacing: 0.01em !important; text-align: center !important; }',
+      '[data-litera-figure="note"] { font-size: 0.88rem !important; line-height: 1.52 !important; letter-spacing: 0.01em !important; text-align: center !important; }',
     );
     expect(css).toContain("margin-block-end: 1.1em !important");
     expect(css).toContain("text-indent: 2em !important");
@@ -564,7 +564,9 @@ describe("generateStylesCss", () => {
     expect(dark).toContain("mark { background-color: color-mix(in srgb, #f59e0b 28%, transparent) !important; color: inherit !important; }");
     expect(dark).toContain(":is(table) th { background-color: color-mix(in srgb, currentColor 6%, transparent) !important; }");
     expect(dark).toContain("blockquote { border-color: color-mix(in srgb, currentColor 22%, transparent) !important;");
-    expect(dark).toContain('[data-litera-note="item"]) { background-color: transparent !important;');
+    expect(dark).toContain('figcaption, table caption, [data-litera-figure="caption"] { color: color-mix(in srgb, #cfcfd4 86%, transparent) !important; }');
+    expect(dark).toContain('[data-litera-figure="note"] { color: color-mix(in srgb, #cfcfd4 76%, transparent) !important; }');
+    expect(dark).toContain('[data-litera-note="item"]) { background-color: transparent !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: color-mix(in srgb, #cfcfd4 88%, transparent) !important; }');
   });
 
   it("includes code wrapping, list cleanup, heading hierarchy, footnote blocks, alignment indent guard, micro-typography, and sup/sub stability", () => {
@@ -585,6 +587,7 @@ describe("generateStylesCss", () => {
     expect(css).toContain(':where([data-litera-note-first]) { margin-block-start: 1.8em; padding-block-start: 0.9em;');
     expect(css).toContain('[data-litera-note="section"]');
     expect(css).toContain('[data-litera-note="item"]');
+    expect(css).toContain('font-size: 0.92rem; line-height: 1.6; color: color-mix(in srgb, currentColor 88%, transparent);');
     expect(css).toContain('p:is([align="center"], [align="right"],');
     expect(css).toContain('[data-litera-align="center"], [data-litera-align="right"]) { text-indent: 0 !important; }');
     expect(css).toContain(":where(sup, sub) { line-height: 0; }");

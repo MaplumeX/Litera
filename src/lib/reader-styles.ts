@@ -360,9 +360,9 @@ blockquote { border-color: color-mix(in srgb, currentColor 22%, transparent) !im
 blockquote > :is(footer, cite) { color: color-mix(in srgb, #cfcfd4 68%, transparent) !important; }
 :is(table) :is(th, td) { border-color: color-mix(in srgb, currentColor 22%, transparent) !important; }
 :is(table) th { background-color: color-mix(in srgb, currentColor 6%, transparent) !important; }
-figcaption, table caption, [data-litera-figure="caption"] { color: color-mix(in srgb, #cfcfd4 72%, transparent) !important; }
-[data-litera-figure="note"] { color: color-mix(in srgb, #cfcfd4 56%, transparent) !important; }
-:is(${FOOTNOTE_SECTION_SELECTOR}, ${FOOTNOTE_ITEM_SELECTOR}) { background-color: transparent !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: color-mix(in srgb, #cfcfd4 78%, transparent) !important; }
+figcaption, table caption, [data-litera-figure="caption"] { color: color-mix(in srgb, #cfcfd4 86%, transparent) !important; }
+[data-litera-figure="note"] { color: color-mix(in srgb, #cfcfd4 76%, transparent) !important; }
+:is(${FOOTNOTE_SECTION_SELECTOR}, ${FOOTNOTE_ITEM_SELECTOR}) { background-color: transparent !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: color-mix(in srgb, #cfcfd4 88%, transparent) !important; }
 :is(${BOX_SELECTOR}) { background-color: color-mix(in srgb, currentColor 6%, transparent) !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: inherit !important; }
 :is(${BOX_SELECTOR}) :is(p, li, dt, dd, h1, h2, h3, h4, h5, h6):not([data-litera-figure="caption"], [data-litera-figure="note"]) { color: inherit !important; }
 [data-litera-box="title"] { background-color: transparent !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: inherit !important; }
@@ -438,12 +438,12 @@ const BOX_CSS = `:where(${BOX_SELECTOR}) { display: block; box-sizing: border-bo
 
 /** Compact editorial styling for chapter-end footnote / endnote sections and
  *  individual note bodies so notes stay visually subordinate to body prose. */
-const FOOTNOTE_CSS = `:where(${FOOTNOTE_SECTION_SELECTOR}) { margin-block: 1.8em 1em; padding-block-start: 0.9em; border-block-start: 1px solid color-mix(in srgb, currentColor 16%, transparent); font-size: 0.86rem; line-height: 1.55; color: color-mix(in srgb, currentColor 78%, transparent); }
+const FOOTNOTE_CSS = `:where(${FOOTNOTE_SECTION_SELECTOR}) { margin-block: 1.8em 1em; padding-block-start: 0.9em; border-block-start: 1px solid color-mix(in srgb, currentColor 16%, transparent); font-size: 0.92rem; line-height: 1.6; color: color-mix(in srgb, currentColor 88%, transparent); }
 :where(${FOOTNOTE_SECTION_SELECTOR}) > :where(:first-child) { margin-block-start: 0; }
-:where(${FOOTNOTE_ITEM_SELECTOR}) { font-size: 0.86rem; line-height: 1.55; color: color-mix(in srgb, currentColor 78%, transparent); margin-block: 0.4em; }
+:where(${FOOTNOTE_ITEM_SELECTOR}) { font-size: 0.92rem; line-height: 1.6; color: color-mix(in srgb, currentColor 88%, transparent); margin-block: 0.4em; }
 :where(${FOOTNOTE_SECTION_SELECTOR}) :where(${FOOTNOTE_ITEM_SELECTOR}) { font-size: inherit; color: inherit; }
 :where([data-litera-note-first]) { margin-block-start: 1.8em; padding-block-start: 0.9em; border-block-start: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
-:where(a[epub|type~="backlink"], a[epub\\:type~="backlink"], a[role="doc-backlink"]) { text-decoration: none; opacity: 0.75; }
+:where(a[epub|type~="backlink"], a[epub\\:type~="backlink"], a[role="doc-backlink"]) { text-decoration: none; opacity: 0.85; }
 :where(${FOOTNOTE_SECTION_SELECTOR}, ${FOOTNOTE_ITEM_SELECTOR}) p, :where(${FOOTNOTE_ITEM_SELECTOR}) { text-indent: 0 !important; }
 :where(${FOOTNOTE_ITEM_SELECTOR}) > p:last-child { margin-block-end: 0 !important; }
 :where(${FOOTNOTE_SECTION_SELECTOR}) > :is(p, ol, ul, aside, div):last-child { margin-block-end: 0 !important; }`;
@@ -462,7 +462,7 @@ const TABLE_CSS = `:where(table) { max-width: 100%; font-variant-numeric: tabula
 ${TABLE_SELECTOR} { border-collapse: collapse; margin-block: 1em; font-size: 0.9rem; line-height: 1.5; }
 ${TABLE_SELECTOR} :where(th, td) { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding: 0.35em 0.6em; vertical-align: top; }
 ${TABLE_SELECTOR} :where(th) { background: color-mix(in srgb, currentColor 6%, transparent); font-weight: 600; text-align: start; }
-:where(table) :where(caption) { font-size: 0.86rem; line-height: 1.5; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 72%, transparent); margin-block-end: 0.5em; text-align: center; text-wrap: balance; hyphens: none; -webkit-hyphens: none; }
+:where(table) :where(caption) { font-size: 0.92rem; line-height: 1.55; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 86%, transparent); margin-block-end: 0.5em; text-align: center; text-wrap: balance; hyphens: none; -webkit-hyphens: none; }
 :where(td, th) p { text-indent: 0 !important; }
 :where(td, th) > p:last-child { margin-block-end: 0 !important; }
 :where(caption) p { text-indent: 0 !important; margin-block-end: 0 !important; }`;
@@ -490,12 +490,12 @@ function figureCss(paragraphSpacing: number): string {
 :where([data-litera-figure="plate"]) { text-align: center; }
 :where(figure, [data-litera-figure="block"], [data-litera-figure="media"]) :where(img, svg) { vertical-align: bottom; border-radius: 3px; }
 :where(img[data-litera-figure-keep-next], svg[data-litera-figure-keep-next]) { display: block; margin-inline: auto; }
-:where(figcaption, [data-litera-figure="caption"]) { font-size: 0.86rem; line-height: 1.5; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 72%, transparent); text-align: center; text-wrap: balance; max-width: 38em; margin-inline: auto; hyphens: none; -webkit-hyphens: none; }
+:where(figcaption, [data-litera-figure="caption"]) { font-size: 0.92rem; line-height: 1.55; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 86%, transparent); text-align: center; text-wrap: balance; max-width: 38em; margin-inline: auto; hyphens: none; -webkit-hyphens: none; }
 :where(figure > figcaption:not([data-litera-figure-pos="above"])) { margin-block-start: 0.55em; }
 :where([data-litera-figure="caption"][data-litera-figure-pos="above"]) { margin-block-start: 1.25em; }
 :where(figure, [data-litera-figure="block"]) :where([data-litera-figure-pos="above"]) { margin-block-start: 0; }
-:where([data-litera-figure="note"]) { font-size: 0.8rem; line-height: 1.48; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 56%, transparent); text-align: center; text-wrap: pretty; max-width: 38em; margin-inline: auto; hyphens: none; -webkit-hyphens: none; }
-:where(figcaption) :where([data-litera-figure="note"]) { color: color-mix(in srgb, currentColor 78%, transparent); }
+:where([data-litera-figure="note"]) { font-size: 0.88rem; line-height: 1.52; letter-spacing: 0.01em; color: color-mix(in srgb, currentColor 76%, transparent); text-align: center; text-wrap: pretty; max-width: 38em; margin-inline: auto; hyphens: none; -webkit-hyphens: none; }
+:where(figcaption) :where([data-litera-figure="note"]) { color: color-mix(in srgb, currentColor 88%, transparent); }
 :where(figure, figcaption, [data-litera-figure="block"]) p, [data-litera-figure="media"], [data-litera-figure="plate"], [data-litera-figure="caption"], [data-litera-figure="note"] { text-indent: 0 !important; }
 :is([data-litera-figure="media"], [data-litera-figure="caption"], [data-litera-figure="note"]):not([data-litera-figure-keep-next]) { margin-block-end: ${trailingMargin}em !important; }
 :where(figure, [data-litera-figure="block"]) > [data-litera-figure="media"]:not([data-litera-figure-keep-next]), :where(figure, figcaption, [data-litera-figure="block"]) > :is(p, div, [data-litera-figure="caption"], [data-litera-figure="note"]):last-child { margin-block-end: 0 !important; }
@@ -541,15 +541,15 @@ blockquote { font-size: 0.95rem !important; }
 :where(blockquote) :is(p, div) { font-size: inherit !important; }
 blockquote > :is(footer, cite) { font-size: 0.88rem !important; line-height: 1.5 !important; text-align: end !important; }
 blockquote > footer :is(p, div) { font-size: inherit !important; line-height: inherit !important; text-align: inherit !important; }
-:is(${FOOTNOTE_SECTION_SELECTOR}, ${FOOTNOTE_ITEM_SELECTOR}) { font-size: 0.86rem !important; line-height: 1.55 !important; letter-spacing: 0.01em !important; }
+:is(${FOOTNOTE_SECTION_SELECTOR}, ${FOOTNOTE_ITEM_SELECTOR}) { font-size: 0.92rem !important; line-height: 1.6 !important; letter-spacing: 0.01em !important; }
 :where(${FOOTNOTE_SECTION_SELECTOR}, ${FOOTNOTE_ITEM_SELECTOR}) :is(p, div, li, dd) { font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; }
 :is(td, th) { font-size: 0.9rem !important; line-height: 1.5 !important; letter-spacing: 0 !important; text-align: start !important; }
 :is(td, th) :is(p, div) { font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; text-align: inherit !important; }
 pre { font-size: 0.88em !important; line-height: 1.5 !important; letter-spacing: 0 !important; text-align: start !important; }
 pre :is(p, div) { font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; text-align: inherit !important; }
 figure, [data-litera-figure="block"], [data-litera-figure="media"], [data-litera-figure="plate"] { text-align: center !important; }
-figcaption, figcaption p, table caption, [data-litera-figure="caption"] { font-size: 0.86rem !important; line-height: 1.5 !important; letter-spacing: 0.01em !important; text-align: center !important; }
-[data-litera-figure="note"] { font-size: 0.8rem !important; line-height: 1.48 !important; letter-spacing: 0.01em !important; text-align: center !important; }
+figcaption, figcaption p, table caption, [data-litera-figure="caption"] { font-size: 0.92rem !important; line-height: 1.55 !important; letter-spacing: 0.01em !important; text-align: center !important; }
+[data-litera-figure="note"] { font-size: 0.88rem !important; line-height: 1.52 !important; letter-spacing: 0.01em !important; text-align: center !important; }
 [align="center"], [data-litera-align="center"] { text-align: center !important; }
 [align="right"], [data-litera-align="right"] { text-align: right !important; }`;
   }

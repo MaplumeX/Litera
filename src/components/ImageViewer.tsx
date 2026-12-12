@@ -212,12 +212,12 @@ export function ImageViewer({ image, onClose }: ImageViewerProps) {
         >
           <div className="mx-auto max-w-2xl space-y-1">
             {displayCaption && (
-              <p className="whitespace-pre-line text-sm leading-relaxed text-white/90">
+              <p className="whitespace-pre-line text-sm leading-relaxed text-white/95">
                 {displayCaption}
               </p>
             )}
             {displayNote && (
-              <p className="whitespace-pre-line text-xs leading-relaxed text-white/65">
+              <p className="whitespace-pre-line text-xs leading-relaxed text-white/80">
                 {displayNote}
               </p>
             )}
