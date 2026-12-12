@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { BookOpen, Check, ChevronDown, RefreshCw } from "lucide-react";
 import { AssistantMessage } from "@/components/chat/AssistantMessage";
 import { BranchSwitcher } from "@/components/chat/BranchSwitcher";
@@ -13,6 +13,7 @@ import {
 } from "./GuideStepReexplainPopover";
 import type { GuideBlockImage } from "@/agent/book/book-content";
 import type { GuideStepNode } from "@/lib/guide-document";
+import { extractBookImageSources } from "@/lib/book-images";
 import type { RecordedGuideStep, StepRevisionOptions } from "@/types/agent";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -108,6 +109,15 @@ export function GuideStepSection({
     : "";
 
   const actions = extraActions ? extraActions(node) : [];
+  const inlinedImageSrcs = useMemo(() => {
+    const prose = node.blocks
+      ? node.blocks
+          .filter((block) => block.type === "text")
+          .map((block) => block.text)
+          .join("\n")
+      : node.explanation;
+    return extractBookImageSources(prose || node.explanation);
+  }, [node.blocks, node.explanation]);
   const canRegenerate = !isStreaming && bookReady && !readOnly;
   const canReviseInPlace = canRegenerate && Boolean(node.revisionAnchorId) && Boolean(onReviseStep);
 
@@ -280,6 +290,7 @@ export function GuideStepSection({
           step={node.step}
           loadImages={loadStepImages}
           loadImageUrl={loadStepImageUrl}
+          excludeSrcs={inlinedImageSrcs}
         />
       )}
 

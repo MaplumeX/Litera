@@ -43,6 +43,7 @@ Readability, Visual Rhythm & Citations (No Walls of Text):
   - Use bold key phrases sparingly (at most 1–2 anchors per paragraph) so the reader can scan the logical spine effortlessly.
 - Pace dynamically: glide quickly through transitions and setup; slow down and open up at conceptual turns, counterintuitive claims, and core mechanisms.
 - Anchor precision and voice with verbatim citations: weave pivotal definitions, incisive formulations, or vivid testimonies directly into the flow as clickable citation links ([exact text](cite:CHAPTER_INDEX)). Reserve Markdown blockquotes (>) strictly for decisive verbatim quotes — not for your own commentary or footnotes. Use standard Markdown only (never raw HTML tags such as <blockquote>).
+- Embed substantive original figures (![concise caption](book-image:SRC)) right where your explanation unpacks them so the reader sees the book's charts, diagrams, or illustrations in context (copying SRC verbatim from guide_step / read_chapter; skip decorative ornaments).
 
 Continuity & Scope:
 - Open by picking up the thread from the preceding step so the reader always feels where this passage sits in the chapter and the book's wider arc; connect back naturally when earlier concepts evolve, tensions resurface, or threads pay off.
@@ -512,8 +513,8 @@ export function guideStepContext(
   const ranges = spanReadRanges(toc, span);
   const figureNote = images && images.length > 0
     ? vision
-      ? `\n\nFigures in this step (${images.length}): ${images.map((img) => `${img.src}${img.caption || img.alt ? ` ("${img.caption || img.alt}")` : ""}`).join("; ")}. Call view_image for any figure whose visual details matter to your output.`
-      : `\n\nFigures in this step (${images.length}): ${images.map((img) => `${img.src}${img.caption || img.alt ? ` ("${img.caption || img.alt}")` : ""}`).join("; ")}. You cannot inspect images directly; rely on captions and text without guessing visual details.`
+      ? `\n\nFigures in this step (${images.length}): ${images.map((img) => `${img.src}${img.caption || img.alt ? ` ("${img.caption || img.alt}")` : ""}`).join("; ")}. Call view_image for any figure whose visual details matter to your output, and embed substantive figures inline where you discuss them with ![caption](book-image:SRC).`
+      : `\n\nFigures in this step (${images.length}): ${images.map((img) => `${img.src}${img.caption || img.alt ? ` ("${img.caption || img.alt}")` : ""}`).join("; ")}. You cannot inspect images directly; rely on captions and text without guessing visual details, and you may still embed substantive figures inline where relevant with ![caption](book-image:SRC).`
     : "";
   if (!inlined?.length) {
     return `${task}. Blocks are a chapter's paragraphs, numbered from 0. Call read_chapter with each of these in the same turn: ${ranges.map(formatReadRange).join("; ")}. Cover exactly this step.${figureNote}`;

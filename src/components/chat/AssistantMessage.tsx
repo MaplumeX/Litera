@@ -9,11 +9,13 @@ import type { AssistantBlock, AssistantChatMessage } from "@/types/agent";
 import { ToolCallCard } from "./ToolCallCard";
 import { AnswerProcess } from "./AnswerProcess";
 import { Citation, CitationSettledContext } from "./Citation";
+import { BookImage } from "./BookImage";
 import { CopyButton, MESSAGE_ACTION_CLASS } from "./CopyButton";
 import { TypingIndicator } from "./TypingIndicator";
 import { useT } from "@/lib/i18n";
 import { summarizeSources } from "@/lib/source-summary";
 import { layoutAnswer, liveActivity } from "@/lib/answer-process";
+import { isBookImageHref, resolveBookImageSrc, stripBookImages } from "@/lib/book-images";
 import { citationChapterIndex, isCitationHref, stripCitations } from "@/lib/citations";
 
 function nodeText(node: ReactNode): string {
@@ -34,10 +36,17 @@ const markdownComponents: Components = {
         {children}
       </a>
     ),
+  img: ({ src, alt, title }) => {
+    const bookSrc = resolveBookImageSrc(src);
+    if (bookSrc) return <BookImage src={bookSrc} alt={alt} title={title} />;
+    return <img src={src} alt={alt ?? ""} title={title} />;
+  },
 };
 
-// Keep `cite:` links for Citations; everything else gets the default sanitizing.
-const urlTransform = (url: string) => (isCitationHref(url) ? url : defaultUrlTransform(url));
+// Keep `cite:` links for Citations and `book-image:` targets for inline Book figures;
+// everything else gets the default sanitizing.
+const urlTransform = (url: string) =>
+  isCitationHref(url) || isBookImageHref(url) ? url : defaultUrlTransform(url);
 
 /**
  * LaTeX 定界符预处理：
@@ -118,7 +127,7 @@ const TextBlock = memo(function TextBlock({
       <div className="mt-1 -ml-1 flex h-6 items-center gap-0.5">
         {branchSwitcher}
         <div className="message-actions flex items-center gap-0.5">
-          <CopyButton text={stripCitations(text)} />
+          <CopyButton text={stripBookImages(stripCitations(text))} />
           {onRegenerate && (
             <button
               type="button"

@@ -160,6 +160,7 @@ vi.mock("@/lib/use-chat-bridge", () => ({
     newSession: vi.fn(),
     prompt: promptMock,
     locateQuote: locateQuoteMock,
+    readBookImageUrl: vi.fn(async () => ""),
     editPrompt: vi.fn(),
     renameSession: vi.fn(),
     switchSession: vi.fn(),

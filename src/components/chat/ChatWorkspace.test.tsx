@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgentState, type AgentState } from "@/lib/agent-reducer";
 
 let bridgeState: AgentState;
+const readBookImageUrlMock = vi.fn(async (src: string) => `blob:${src}`);
 
 vi.mock("@/lib/use-chat-bridge", () => ({
   useChatBridge: () => ({
@@ -19,6 +20,7 @@ vi.mock("@/lib/use-chat-bridge", () => ({
     updateSessionConfig: vi.fn(async () => {}),
     switchBranchAtAnchor: vi.fn(async () => {}),
     locateQuote: vi.fn(),
+    readBookImageUrl: readBookImageUrlMock,
   }),
 }));
 
@@ -128,5 +130,22 @@ describe("ChatWorkspace offscreen visibility stability", () => {
     view.rerender(<ChatWorkspace bookId="book-1" variant="workspace" />);
     const settled = messageWrappers(view);
     expect(settled[3].classList.contains("chat-message-offscreen")).toBe(true);
+  });
+
+  it("wires readBookImageUrl into BookImageContext so Q&A replies can render inline book figures", async () => {
+    readBookImageUrlMock.mockClear();
+    bridgeState = readyState({
+      messages: [
+        { role: "user", content: "展示这张图" },
+        {
+          role: "assistant",
+          content: "原图如下：\n\n![图 1 核心架构](book-image:OPS/images/arch.png)",
+        },
+      ],
+    });
+    const view = render(<ChatWorkspace bookId="book-1" variant="workspace" />);
+    const img = await view.findByAltText("图 1 核心架构");
+    expect(img.getAttribute("src")).toBe("blob:OPS/images/arch.png");
+    expect(readBookImageUrlMock).toHaveBeenCalledWith("OPS/images/arch.png");
   });
 });

@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QuoteLocation } from "@/agent/book/book-content";
 import { AssistantMessage, normalizeLatexDelimiters } from "./AssistantMessage";
+import { BookImageContext } from "./BookImage";
 import { CitationContext } from "./Citation";
 
 afterEach(() => {
@@ -566,5 +567,87 @@ describe("AssistantMessage citations", () => {
     );
     expect(getByRole("status")).toBeTruthy();
     expect(getByText(/最大长度上限/)).toBeTruthy();
+  });
+});
+
+describe("AssistantMessage inline Book images", () => {
+  it("loads book-image: figures via BookImageContext, shows caption, and opens ImageViewer", async () => {
+    const loadImageUrl = vi.fn(async (src: string) => `blob:${src}`);
+    const view = render(
+      <BookImageContext.Provider value={loadImageUrl}>
+        <AssistantMessage
+          message={{
+            role: "assistant",
+            content: "如图所示：\n\n![图 1 财政收支结构](book-image:OPS/images/fig1.png)\n\n结论成立。",
+          }}
+        />
+      </BookImageContext.Provider>,
+    );
+
+    const img = await view.findByAltText("图 1 财政收支结构");
+    expect(img.getAttribute("src")).toBe("blob:OPS/images/fig1.png");
+    expect(loadImageUrl).toHaveBeenCalledWith("OPS/images/fig1.png");
+    expect(view.getByText("图 1 财政收支结构")).toBeTruthy();
+
+    fireEvent.click(img.closest("button")!);
+    expect(await view.findByRole("dialog", { name: "图 1 财政收支结构" })).toBeTruthy();
+  });
+
+  it("also resolves verbatim read_chapter relative image placeholders and ignores external URLs", async () => {
+    const loadImageUrl = vi.fn(async (src: string) => `blob:${src}`);
+    const view = render(
+      <BookImageContext.Provider value={loadImageUrl}>
+        <AssistantMessage
+          message={{
+            role: "assistant",
+            content:
+              "![图 2 模型图](OPS/images/fig2.png)\n\n![外链](https://example.com/ext.png)",
+          }}
+        />
+      </BookImageContext.Provider>,
+    );
+
+    const bookImg = await view.findByAltText("图 2 模型图");
+    expect(bookImg.getAttribute("src")).toBe("blob:OPS/images/fig2.png");
+    expect(loadImageUrl).toHaveBeenCalledTimes(1);
+    expect(loadImageUrl).toHaveBeenCalledWith("OPS/images/fig2.png");
+
+    const externalImg = view.getByAltText("外链");
+    expect(externalImg.getAttribute("src")).toBe("https://example.com/ext.png");
+  });
+
+  it("hides missing or hallucinated book images cleanly without rendering a broken img", async () => {
+    const loadImageUrl = vi.fn(async () => {
+      throw new Error("No image at OPS/missing.png in this book");
+    });
+    const view = render(
+      <BookImageContext.Provider value={loadImageUrl}>
+        <AssistantMessage
+          message={{
+            role: "assistant",
+            content: "说明如下：\n\n![不存在的图](book-image:OPS/missing.png)",
+          }}
+        />
+      </BookImageContext.Provider>,
+    );
+
+    await waitFor(() => expect(view.queryByTestId("book-image")).toBeNull());
+    expect(view.container.querySelector("img")).toBeNull();
+  });
+
+  it("strips internal book-image: syntax when copying message text", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+    const view = render(
+      <AssistantMessage
+        message={{
+          role: "assistant",
+          content: "如图：\n\n![图 1 财政结构](book-image:OPS/images/fig1.png)",
+        }}
+      />,
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "复制" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("如图：\n\n[图 1 财政结构]"));
   });
 });

@@ -40,4 +40,32 @@ describe("GuideStepImages", () => {
     fireEvent.load(img);
     await waitFor(() => expect(view.queryByTestId("guide-step-images")).toBeNull());
   });
+
+  it("omits figures already embedded inline in the step prose", async () => {
+    const loadImages = vi.fn(async () => [
+      { src: "OPS/images/fig%201.png", alt: "Figure 1", caption: "图 1" },
+      { src: "OPS/images/fig2.png", alt: "Figure 2", caption: "图 2" },
+    ]);
+    const loadImageUrl = vi.fn(async (src: string) => `blob:${src}`);
+    const view = render(
+      <GuideStepImages
+        step={step}
+        loadImages={loadImages}
+        loadImageUrl={loadImageUrl}
+        excludeSrcs={new Set(["OPS/images/fig 1.png"])}
+      />,
+    );
+    expect(await view.findByAltText("图 2")).toBeTruthy();
+    expect(view.queryByAltText("图 1")).toBeNull();
+
+    view.rerender(
+      <GuideStepImages
+        step={step}
+        loadImages={loadImages}
+        loadImageUrl={loadImageUrl}
+        excludeSrcs={new Set(["OPS/images/fig 1.png", "OPS/images/fig2.png"])}
+      />,
+    );
+    await waitFor(() => expect(view.queryByTestId("guide-step-images")).toBeNull());
+  });
 });

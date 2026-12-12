@@ -25,6 +25,7 @@ import { BranchSwitcher } from "./BranchSwitcher";
 import { AssistantMessage } from "./AssistantMessage";
 import { ChatInput } from "./ChatInput";
 import { CitationContext, type CitationActions } from "./Citation";
+import { BookImageContext } from "./BookImage";
 import { ModelSwitcher } from "./ModelSwitcher";
 import { EmptyState } from "./EmptyState";
 import { GuideRangePicker } from "./GuideRangePicker";
@@ -34,6 +35,7 @@ import { SessionList } from "./SessionList";
 import { TypingIndicator } from "./TypingIndicator";
 import { CompactionNotice, CompactionStatus } from "./CompactionNotice";
 import { GuideStepImages } from "./GuideStepImages";
+import { extractBookImageSources } from "@/lib/book-images";
 import { GuideStepMarker, GuideStepMarkerPlaceholder } from "./GuideStepMarker";
 import { HoldHeight } from "./HoldHeight";
 import { ChatOutlineRail, userMessagePreview, type ChatOutlineItem } from "./ChatOutlineRail";
@@ -781,10 +783,11 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
 
     return (
       <CitationContext.Provider value={citationActions}>
-        {/* As the Agent-mode workspace the panel shares the window's surface;
-            docked beside the book it is a card. */}
-        <div
-          data-testid="chat-panel"
+        <BookImageContext.Provider value={bookReady ? readStepImageUrl : undefined}>
+          {/* As the Agent-mode workspace the panel shares the window's surface;
+              docked beside the book it is a card. */}
+          <div
+            data-testid="chat-panel"
           className={cn(
             "relative flex h-full min-h-0",
             !isWorkspace && "bg-card",
@@ -940,6 +943,14 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
                       onNext={() => void handleSwitchBranch(info.options[info.activeIndex + 1].anchorId, 1)}
                     />
                   );
+                  const inlinedImageSrcs = extractBookImageSources(
+                    message.blocks
+                      ? message.blocks
+                          .filter((block) => block.type === "text")
+                          .map((block) => block.text)
+                          .join("\n")
+                      : message.content,
+                  );
                   return (
                     <HoldHeight active={isStreaming && index === lastChatIndex}>
                       {guideCalls(message, isStreaming && index === lastChatIndex).map((call) => {
@@ -952,7 +963,12 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
                               onOpen={canOpenGuideStep ? () => openGuideStep(step) : undefined}
                             />
                             {bookReady && guideStepImages && readStepImageUrl && (
-                              <GuideStepImages step={step} loadImages={guideStepImages} loadImageUrl={readStepImageUrl} />
+                              <GuideStepImages
+                                step={step}
+                                loadImages={guideStepImages}
+                                loadImageUrl={readStepImageUrl}
+                                excludeSrcs={inlinedImageSrcs}
+                              />
                             )}
                           </div>
                         );
@@ -1129,7 +1145,8 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
             } : undefined}
           />
           </div>
-        </div>
+          </div>
+        </BookImageContext.Provider>
       </CitationContext.Provider>
     );
   },

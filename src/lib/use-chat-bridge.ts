@@ -190,6 +190,11 @@ export function useChatBridge(bookId: string) {
     [],
   );
 
+  const readBookImageUrl = useCallback(
+    (src: string) => embeddedAgentRuntime.readStepImageUrl(src),
+    [],
+  );
+
   return {
     state,
     prompt,
@@ -204,5 +209,6 @@ export function useChatBridge(bookId: string) {
     updateSessionConfig,
     switchBranchAtAnchor,
     locateQuote,
+    readBookImageUrl,
   };
 }

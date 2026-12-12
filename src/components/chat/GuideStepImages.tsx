@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { GuideBlockImage } from "@/agent/book/book-content";
 import { ImageViewer } from "@/components/ImageViewer";
 import { useT } from "@/lib/i18n";
+import { canonicalBookImageSrc } from "@/lib/book-images";
 import type { ReaderImage } from "@/lib/reader-images";
 import type { RecordedGuideStep } from "@/types/agent";
 
@@ -20,6 +21,8 @@ interface GuideStepImagesProps {
   step: RecordedGuideStep;
   loadImages: (step: RecordedGuideStep) => Promise<GuideBlockImage[]>;
   loadImageUrl: (src: string) => Promise<string>;
+  /** Canonical EPUB image paths already embedded inline in the step's prose. */
+  excludeSrcs?: ReadonlySet<string>;
 }
 
 /**
@@ -28,7 +31,7 @@ interface GuideStepImagesProps {
  * ornaments are filtered out once decoded, and clicking any figure opens the
  * full `ImageViewer`.
  */
-export function GuideStepImages({ step, loadImages, loadImageUrl }: GuideStepImagesProps) {
+export function GuideStepImages({ step, loadImages, loadImageUrl, excludeSrcs }: GuideStepImagesProps) {
   const { t } = useT();
   const sentinelRef = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(() => typeof IntersectionObserver === "undefined");
@@ -83,7 +86,9 @@ export function GuideStepImages({ step, loadImages, loadImageUrl }: GuideStepIma
 
   if (!inView) return <div ref={sentinelRef} aria-hidden className="h-0 w-0" />;
 
-  const visible = figures.filter((figure) => !figure.hidden);
+  const visible = figures.filter(
+    (figure) => !figure.hidden && !excludeSrcs?.has(canonicalBookImageSrc(figure.src)),
+  );
   if (visible.length === 0) return null;
 
   return (

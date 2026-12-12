@@ -1,4 +1,5 @@
 import type { GuideDocument } from "@/lib/guide-document";
+import { stripBookImages } from "@/lib/book-images";
 
 export interface GuideProseSegment {
   stepIndex: number;
@@ -12,19 +13,21 @@ export interface GuideProseSegment {
 }
 
 const CITE_LINK = /\[([^\]]+)\]\(cite:\d+\)/g;
+const MD_IMAGE = /!\[([^\]]*)\]\([^)]+\)/g;
 const MD_LINK = /\[([^\]]+)\]\([^)]+\)/g;
 const MD_EMPHASIS = /[*_~`]+/g;
 const MD_HEADING = /^\s*#{1,6}\s+/gm;
 const MD_BULLET = /^\s*[-*+]\s+/gm;
 
-/** Replace Litera's internal `[quote](cite:N)` syntax with clean typographic quotes. */
+/** Replace Litera's internal `[quote](cite:N)` and `book-image:` syntax with clean readable text. */
 export function cleanGuideCitations(markdown: string): string {
-  return markdown.replace(CITE_LINK, "“$1”");
+  return stripBookImages(markdown.replace(CITE_LINK, "“$1”"));
 }
 
 /** Strip Markdown formatting into smooth readable prose (e.g. for Guided TTS or note excerpts). */
 export function markdownToPlainProse(markdown: string): string {
   return cleanGuideCitations(markdown)
+    .replace(MD_IMAGE, "")
     .replace(MD_LINK, "$1")
     .replace(MD_HEADING, "")
     .replace(MD_BULLET, "")
