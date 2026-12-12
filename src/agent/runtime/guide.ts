@@ -692,6 +692,8 @@ export function requestedGuideSpan(
 
 /** How far the guide has got through one chapter, for the TOC. */
 export interface GuideChapterProgress {
+  /** Authoritative `BookTocEntry.index` that this TOC href resolved to. */
+  chapterIndex?: number;
   /** Blocks covered by guided steps. */
   coveredBlocks: number;
   totalBlocks: number;
@@ -781,6 +783,7 @@ export function guideTocProgress(
     const chapter = entry && byChapter.get(entry.index);
     if (!entry || !chapter) continue;
     progress[href] = {
+      chapterIndex: entry.index,
       coveredBlocks: chapter.blocks.size,
       totalBlocks: blockCount(entry),
       current: entry.index === currentIndex,

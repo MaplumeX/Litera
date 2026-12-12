@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { BookTocEntry } from "@/agent/book/book-content";
 import { projectGuideDocument } from "@/lib/guide-document";
 import type { AgentMessage, AgentSessionSummary, GuideStep } from "@/types/agent";
 import { GuideNavRail } from "./GuideNavRail";
@@ -397,5 +398,283 @@ describe("GuideNavRail", () => {
     });
     fireEvent.click(await screen.findByRole("menuitem", { name: "复制伴读讲义" }));
     expect(onExportArchived).toHaveBeenCalledWith(archived);
+  });
+
+  it("does not highlight or cross-match duplicate subsection titles across different chapters", () => {
+    const ch2AaaStep: GuideStep = {
+      from: { chapterIndex: 1, chapterTitle: "AAA", block: 0, paragraph: 1 },
+      to: { chapterIndex: 1, chapterTitle: "AAA", block: 2, paragraph: 3 },
+    };
+    const toc = [
+      { id: "c1", label: "第一章", href: "ch1.xhtml" },
+      {
+        id: "c2",
+        label: "第二章",
+        href: "ch2.xhtml",
+        subitems: [
+          { id: "c2-aaa", label: "AAA", href: "ch2.xhtml#aaa" },
+          { id: "c2-bbb", label: "BBB", href: "ch2.xhtml#bbb" },
+        ],
+      },
+      {
+        id: "c4",
+        label: "第四章",
+        href: "ch4.xhtml",
+        subitems: [
+          { id: "c4-aaa", label: "AAA", href: "ch4.xhtml#aaa" },
+          { id: "c4-ccc", label: "CCC", href: "ch4.xhtml#ccc" },
+        ],
+      },
+    ];
+    // 第二章 and 第四章 headings were merged into their first subsections (AAA),
+    // mirroring buildOwnedChapters's real EPUB BookTocEntry output.
+    const bookToc: BookTocEntry[] = [
+      { index: 0, label: "第一章", ancestors: [], depth: 0, hrefs: ["ch1.xhtml"], chars: 1000, parts: 1, blocks: 3, partStarts: [0] },
+      { index: 1, label: "AAA", ancestors: ["第二章"], depth: 1, hrefs: ["ch2.xhtml", "ch2.xhtml#aaa"], chars: 1000, parts: 1, blocks: 3, partStarts: [0] },
+      { index: 2, label: "BBB", ancestors: ["第二章"], depth: 1, hrefs: ["ch2.xhtml#bbb"], chars: 1000, parts: 1, blocks: 3, partStarts: [0] },
+      { index: 3, label: "AAA", ancestors: ["第四章"], depth: 1, hrefs: ["ch4.xhtml", "ch4.xhtml#aaa"], chars: 1000, parts: 1, blocks: 3, partStarts: [0] },
+      { index: 4, label: "CCC", ancestors: ["第四章"], depth: 1, hrefs: ["ch4.xhtml#ccc"], chars: 1000, parts: 1, blocks: 3, partStarts: [0] },
+    ];
+    const tocProgress = {
+      "ch2.xhtml": { chapterIndex: 1, coveredBlocks: 3, totalBlocks: 3, current: true },
+      "ch2.xhtml#aaa": { chapterIndex: 1, coveredBlocks: 3, totalBlocks: 3, current: true },
+    };
+    // GuideWorkspace projects `document` without passing `toc`.
+    const doc = projectGuideDocument({
+      bookId: "b1",
+      sessionId: "g1",
+      messages: [
+        { role: "user", content: "带读 AAA", guideRequest: {} },
+        {
+          role: "assistant",
+          content: "第二章 AAA 讲解",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t1", tool: "guide_step", params: {}, done: true, guide: ch2AaaStep } },
+          ],
+        },
+      ],
+    });
+    const onScrollToChapter = vi.fn();
+    const onGuideChapter = vi.fn();
+
+    const { container } = render(
+      <GuideNavRail
+        toc={toc}
+        bookToc={bookToc}
+        tocProgress={tocProgress}
+        document={doc}
+        activeChapterIndex={1}
+        archivedSessions={[]}
+        viewingArchivedId={null}
+        isStreaming={false}
+        onScrollToChapter={onScrollToChapter}
+        onScrollToStep={vi.fn()}
+        onScrollToQuestion={vi.fn()}
+        onGuideChapter={onGuideChapter}
+        onOpenSettings={vi.fn()}
+        onViewArchived={vi.fn()}
+        onReturnToCanonical={vi.fn()}
+      />,
+    );
+
+    // Only 第二章 is auto-expanded; 第四章 stays collapsed.
+    expect(screen.getAllByRole("button", { name: "AAA" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "CCC" })).toBeNull();
+
+    // Expand all so both 第二章 -> AAA and 第四章 -> AAA are rendered.
+    fireEvent.click(screen.getByRole("button", { name: "全部展开" }));
+    const aaaButtons = screen.getAllByRole("button", { name: "AAA" });
+    expect(aaaButtons).toHaveLength(2);
+
+    // Exactly ONE row is marked active: 第二章 -> AAA (not 第四章 -> AAA, and not parent 第二章).
+    const activeRows = container.querySelectorAll('[data-active="true"]');
+    expect(activeRows).toHaveLength(1);
+    expect(aaaButtons[0].parentElement?.dataset.active).toBe("true");
+    expect(aaaButtons[1].parentElement?.dataset.active).toBeUndefined();
+    expect(screen.getByRole("button", { name: "第二章" }).parentElement?.dataset.active).toBeUndefined();
+
+    // Progress counts only the 1 owned chapter (not the container parent).
+    expect(screen.getByText("已带读 1/5 章")).toBeTruthy();
+
+    // Clicking 第二章 -> AAA scrolls to chapter 1; clicking 第四章 -> AAA starts guiding ch4.xhtml#aaa.
+    fireEvent.click(aaaButtons[0]);
+    expect(onScrollToChapter).toHaveBeenCalledWith(1);
+    expect(onGuideChapter).not.toHaveBeenCalled();
+
+    fireEvent.click(aaaButtons[1]);
+    expect(onGuideChapter).toHaveBeenCalledWith("ch4.xhtml#aaa");
+  });
+
+  it("keeps duplicate subsection titles independent when both are guided and when tocProgress is unavailable", () => {
+    const ch2AaaStep: GuideStep = {
+      from: { chapterIndex: 1, chapterTitle: "AAA", block: 0, paragraph: 1 },
+      to: { chapterIndex: 1, chapterTitle: "AAA", block: 2, paragraph: 3 },
+    };
+    const ch4AaaStep: GuideStep = {
+      from: { chapterIndex: 3, chapterTitle: "AAA", block: 0, paragraph: 1 },
+      to: { chapterIndex: 3, chapterTitle: "AAA", block: 2, paragraph: 3 },
+    };
+    const toc = [
+      {
+        id: "c2",
+        label: "第二章",
+        href: "ch2.xhtml",
+        subitems: [{ id: "c2-aaa", label: "AAA", href: "ch2.xhtml#aaa" }],
+      },
+      {
+        id: "c4",
+        label: "第四章",
+        href: "ch4.xhtml",
+        subitems: [{ id: "c4-aaa", label: "AAA", href: "ch4.xhtml#aaa" }],
+      },
+    ];
+    const bookToc: BookTocEntry[] = [
+      { index: 1, label: "AAA", ancestors: ["第二章"], depth: 1, hrefs: ["ch2.xhtml#aaa"], chars: 1000, parts: 1, blocks: 3, partStarts: [0] },
+      { index: 3, label: "AAA", ancestors: ["第四章"], depth: 1, hrefs: ["ch4.xhtml#aaa"], chars: 1000, parts: 1, blocks: 3, partStarts: [0] },
+    ];
+    const doc = projectGuideDocument({
+      bookId: "b1",
+      sessionId: "g-archived",
+      messages: [
+        { role: "user", content: "带读第二章 AAA", guideRequest: {} },
+        {
+          role: "assistant",
+          content: "第二章 AAA 讲解",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t1", tool: "guide_step", params: {}, done: true, guide: ch2AaaStep } },
+          ],
+        },
+        { role: "user", content: "带读第四章 AAA", guideRequest: {} },
+        {
+          role: "assistant",
+          content: "第四章 AAA 讲解",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t2", tool: "guide_step", params: {}, done: true, guide: ch4AaaStep } },
+          ],
+        },
+      ],
+    });
+    const onScrollToChapter = vi.fn();
+
+    // Viewing an archived session (or mid-stream before tocProgress loads): effectiveTocProgress is undefined.
+    const { container, rerender } = render(
+      <GuideNavRail
+        toc={toc}
+        bookToc={bookToc}
+        document={doc}
+        activeChapterIndex={3}
+        archivedSessions={[]}
+        viewingArchivedId="g-archived"
+        isStreaming={false}
+        onScrollToChapter={onScrollToChapter}
+        onScrollToStep={vi.fn()}
+        onScrollToQuestion={vi.fn()}
+        onGuideChapter={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onViewArchived={vi.fn()}
+        onReturnToCanonical={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "全部展开" }));
+    let aaaButtons = screen.getAllByRole("button", { name: "AAA" });
+    expect(container.querySelectorAll('[data-active="true"]')).toHaveLength(1);
+    expect(aaaButtons[0].parentElement?.dataset.active).toBeUndefined();
+    expect(aaaButtons[1].parentElement?.dataset.active).toBe("true");
+
+    fireEvent.click(aaaButtons[0]);
+    expect(onScrollToChapter).toHaveBeenLastCalledWith(1);
+    fireEvent.click(aaaButtons[1]);
+    expect(onScrollToChapter).toHaveBeenLastCalledWith(3);
+
+    // Switching activeChapterIndex back to Chapter 2's AAA moves highlight cleanly.
+    rerender(
+      <GuideNavRail
+        toc={toc}
+        bookToc={bookToc}
+        document={doc}
+        activeChapterIndex={1}
+        archivedSessions={[]}
+        viewingArchivedId="g-archived"
+        isStreaming={false}
+        onScrollToChapter={onScrollToChapter}
+        onScrollToStep={vi.fn()}
+        onScrollToQuestion={vi.fn()}
+        onGuideChapter={vi.fn()}
+        onOpenSettings={vi.fn()}
+        onViewArchived={vi.fn()}
+        onReturnToCanonical={vi.fn()}
+      />,
+    );
+    aaaButtons = screen.getAllByRole("button", { name: "AAA" });
+    expect(container.querySelectorAll('[data-active="true"]')).toHaveLength(1);
+    expect(aaaButtons[0].parentElement?.dataset.active).toBe("true");
+    expect(aaaButtons[1].parentElement?.dataset.active).toBeUndefined();
+  });
+
+  it("never falls back to ambiguous title matching for duplicate subsections even without bookToc", () => {
+    const ch2AaaStep: GuideStep = {
+      from: { chapterIndex: 1, chapterTitle: "AAA", block: 0, paragraph: 1 },
+      to: { chapterIndex: 1, chapterTitle: "AAA", block: 2, paragraph: 3 },
+    };
+    const toc = [
+      {
+        id: "c2",
+        label: "第二章",
+        href: "ch2.xhtml",
+        subitems: [{ id: "c2-aaa", label: "AAA", href: "ch2.xhtml#aaa" }],
+      },
+      {
+        id: "c4",
+        label: "第四章",
+        href: "ch4.xhtml",
+        subitems: [{ id: "c4-aaa", label: "AAA", href: "ch4.xhtml#aaa" }],
+      },
+    ];
+    const doc = projectGuideDocument({
+      bookId: "b1",
+      sessionId: "g1",
+      messages: [
+        { role: "user", content: "带读 AAA", guideRequest: {} },
+        {
+          role: "assistant",
+          content: "第二章 AAA 讲解",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t1", tool: "guide_step", params: {}, done: true, guide: ch2AaaStep } },
+          ],
+        },
+      ],
+    });
+    const onGuideChapter = vi.fn();
+
+    const { container } = render(
+      <GuideNavRail
+        toc={toc}
+        tocProgress={{
+          "ch2.xhtml#aaa": { chapterIndex: 1, coveredBlocks: 3, totalBlocks: 3, current: true },
+        }}
+        document={doc}
+        activeChapterIndex={1}
+        archivedSessions={[]}
+        viewingArchivedId={null}
+        isStreaming={false}
+        onScrollToChapter={vi.fn()}
+        onScrollToStep={vi.fn()}
+        onScrollToQuestion={vi.fn()}
+        onGuideChapter={onGuideChapter}
+        onOpenSettings={vi.fn()}
+        onViewArchived={vi.fn()}
+        onReturnToCanonical={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "全部展开" }));
+    const aaaButtons = screen.getAllByRole("button", { name: "AAA" });
+    expect(container.querySelectorAll('[data-active="true"]')).toHaveLength(1);
+    expect(aaaButtons[0].parentElement?.dataset.active).toBe("true");
+    expect(aaaButtons[1].parentElement?.dataset.active).toBeUndefined();
+
+    fireEvent.click(aaaButtons[1]);
+    expect(onGuideChapter).toHaveBeenCalledWith("ch4.xhtml#aaa");
   });
 });

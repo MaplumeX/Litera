@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tip } from "@/components/ui/tooltip";
 import { guidePositionLabel } from "@/components/chat/GuideBar";
+import { chapterForHref, type BookTocEntry } from "@/agent/book/book-content";
 import type { GuideChapterProgress } from "@/agent/runtime/guide";
 import type { TocItem } from "@/components/ReaderView";
 import type { GuideDocument } from "@/lib/guide-document";
@@ -68,14 +69,14 @@ interface QuestionGroup {
 /** Collect ancestor path keys for every TOC node matching `predicate`. */
 function ancestorKeysWhere(
   items: readonly TocItem[],
-  predicate: (item: TocItem) => boolean,
+  predicate: (item: TocItem, key: string) => boolean,
 ): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   const walk = (nodes: readonly TocItem[], path: number[], ancestors: string[]) => {
     nodes.forEach((node, index) => {
       const key = tocPathKey([...path, index]);
-      if (predicate(node)) {
+      if (predicate(node, key)) {
         for (const ancestor of ancestors) {
           if (seen.has(ancestor)) continue;
           seen.add(ancestor);
@@ -91,6 +92,218 @@ function ancestorKeysWhere(
   return out;
 }
 
+export interface GuideTocNodeMatch {
+  /** Authoritative `BookTocEntry.index` owned by this TOC row, when `bookToc` is available. */
+  bookChapterIndex?: number;
+  /** Matched `chapterIndex` in `document.runs`, when this row has been guided. */
+  matchedChapterIndex?: number;
+  /** Progress badge for this row (never echoed onto a container parent whose child owns the chapter). */
+  progress?: GuideChapterProgress;
+  /** Whether this row represents the currently active/selected chapter in `GuideNavRail`. */
+  isActive: boolean;
+}
+
+function normalizeTocLabel(label: string): string {
+  return label.replace(/\s+/g, " ").trim();
+}
+
+function sameTocAncestors(left: readonly string[], right: readonly string[]): boolean {
+  const a = left.map(normalizeTocLabel).filter(Boolean);
+  const b = right.map(normalizeTocLabel).filter(Boolean);
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+/**
+ * Resolve each TOC tree node (keyed by `tocPathKey(path)`) to its chapter
+ * identity, guided-run match, progress badge, and active state.
+ *
+ * When `bookToc` is available, matching is strictly href + hierarchy driven so
+ * duplicate section titles across chapters (e.g. `第二章 › AAA` vs `第四章 › AAA`)
+ * never collide, and container parents do not steal active state from the child
+ * section that actually owns the chapter.
+ *
+ * When `bookToc` is absent (fallback/standalone renders), matching prefers
+ * `tocProgress[href].chapterIndex` and `document.chapters` hrefs, only falling
+ * back to title matching when the title is strictly unambiguous.
+ */
+export function resolveGuideTocMatches({
+  toc,
+  bookToc,
+  tocProgress,
+  document,
+  activeChapterIndex,
+}: {
+  toc: readonly TocItem[];
+  bookToc?: readonly BookTocEntry[];
+  tocProgress?: Readonly<Record<string, GuideChapterProgress>>;
+  document: GuideDocument;
+  activeChapterIndex: number | null;
+}): Map<string, GuideTocNodeMatch> {
+  interface FlatNode {
+    key: string;
+    item: TocItem;
+    label: string;
+    ancestors: string[];
+    depth: number;
+  }
+
+  const nodes: FlatNode[] = [];
+  const tocTitleCounts = new Map<string, number>();
+  const walk = (items: readonly TocItem[], path: number[], ancestors: string[]) => {
+    items.forEach((item, index) => {
+      const nextPath = [...path, index];
+      const key = tocPathKey(nextPath);
+      const label = normalizeTocLabel(item.label);
+      if (label) tocTitleCounts.set(label, (tocTitleCounts.get(label) ?? 0) + 1);
+      nodes.push({ key, item, label, ancestors, depth: path.length });
+      if (item.subitems?.length) {
+        walk(item.subitems, nextPath, label ? [...ancestors, label] : ancestors);
+      }
+    });
+  };
+  walk(toc, [], []);
+
+  const runChapterIndices = new Set<number>();
+  const runTitleByChapter = new Map<number, string>();
+  const runChapterIndicesByTitle = new Map<string, Set<number>>();
+  for (const run of document.runs) {
+    runChapterIndices.add(run.chapterIndex);
+    const title = normalizeTocLabel(run.chapterTitle);
+    if (!runTitleByChapter.has(run.chapterIndex)) {
+      runTitleByChapter.set(run.chapterIndex, title);
+    }
+    if (title) {
+      const set = runChapterIndicesByTitle.get(title) ?? new Set<number>();
+      set.add(run.chapterIndex);
+      runChapterIndicesByTitle.set(title, set);
+    }
+  }
+
+  const hasBookToc = Boolean(bookToc && bookToc.length > 0);
+  const bookChapterIndexByKey = new Map<string, number>();
+  if (hasBookToc && bookToc) {
+    const claimed = new Set<number>();
+    // Pass 1: href resolves to entry + exact label + exact ancestor path.
+    for (const node of nodes) {
+      if (!node.item.href) continue;
+      const entry = chapterForHref(bookToc, node.item.href);
+      if (
+        entry &&
+        !claimed.has(entry.index) &&
+        normalizeTocLabel(entry.label) === node.label &&
+        sameTocAncestors(entry.ancestors, node.ancestors)
+      ) {
+        bookChapterIndexByKey.set(node.key, entry.index);
+        claimed.add(entry.index);
+      }
+    }
+    // Pass 2: href resolves to entry + exact label (handles reparented/flattened wrappers).
+    for (const node of nodes) {
+      if (bookChapterIndexByKey.has(node.key) || !node.item.href) continue;
+      const entry = chapterForHref(bookToc, node.item.href);
+      if (
+        entry &&
+        !claimed.has(entry.index) &&
+        normalizeTocLabel(entry.label) === node.label
+      ) {
+        bookChapterIndexByKey.set(node.key, entry.index);
+        claimed.add(entry.index);
+      }
+    }
+    // Pass 3: remaining unclaimed entries matched by href, preferring deeper (more specific) nodes.
+    const byDepthDesc = [...nodes].sort((a, b) => b.depth - a.depth);
+    for (const node of byDepthDesc) {
+      if (bookChapterIndexByKey.has(node.key) || !node.item.href) continue;
+      const entry = chapterForHref(bookToc, node.item.href);
+      if (entry && !claimed.has(entry.index)) {
+        bookChapterIndexByKey.set(node.key, entry.index);
+        claimed.add(entry.index);
+      }
+    }
+  }
+
+  const chapterIndexByHref = new Map<string, number>();
+  const uniqueChapterIndexByTitle = new Map<string, number>();
+  const coveredTocCountByTitle = new Map<string, number>();
+  if (!hasBookToc) {
+    for (const chapter of document.chapters) {
+      const runTitle = runTitleByChapter.get(chapter.chapterIndex);
+      if (
+        chapter.href &&
+        runTitle !== undefined &&
+        normalizeTocLabel(chapter.title) === runTitle &&
+        !chapterIndexByHref.has(chapter.href)
+      ) {
+        chapterIndexByHref.set(chapter.href, chapter.chapterIndex);
+      }
+    }
+    for (const [title, indices] of runChapterIndicesByTitle) {
+      if (indices.size === 1 && tocTitleCounts.get(title) === 1) {
+        uniqueChapterIndexByTitle.set(title, [...indices][0]);
+      }
+    }
+    if (tocProgress) {
+      for (const node of nodes) {
+        if (node.label && node.item.href && tocProgress[node.item.href]) {
+          coveredTocCountByTitle.set(node.label, (coveredTocCountByTitle.get(node.label) ?? 0) + 1);
+        }
+      }
+    }
+  }
+
+  const matches = new Map<string, GuideTocNodeMatch>();
+  for (const node of nodes) {
+    const href = node.item.href;
+    const rawProgress = href ? tocProgress?.[href] : undefined;
+
+    let bookChapterIndex: number | undefined;
+    let progress: GuideChapterProgress | undefined;
+    let matchedChapterIndex: number | undefined;
+
+    if (hasBookToc) {
+      bookChapterIndex = bookChapterIndexByKey.get(node.key);
+      if (bookChapterIndex !== undefined) {
+        progress = rawProgress;
+        if (runChapterIndices.has(bookChapterIndex)) {
+          matchedChapterIndex = bookChapterIndex;
+        }
+      }
+    } else {
+      progress = rawProgress;
+      const progressChapterIndex =
+        rawProgress?.chapterIndex !== undefined && runChapterIndices.has(rawProgress.chapterIndex)
+          ? rawProgress.chapterIndex
+          : undefined;
+      const uniqueCoveredTitleMatch =
+        rawProgress &&
+        node.label &&
+        coveredTocCountByTitle.get(node.label) === 1 &&
+        runChapterIndicesByTitle.get(node.label)?.size === 1
+          ? [...runChapterIndicesByTitle.get(node.label)!][0]
+          : undefined;
+      matchedChapterIndex =
+        progressChapterIndex ??
+        (href ? chapterIndexByHref.get(href) : undefined) ??
+        uniqueChapterIndexByTitle.get(node.label) ??
+        uniqueCoveredTitleMatch;
+    }
+
+    const isActive =
+      activeChapterIndex !== null
+        ? matchedChapterIndex !== undefined && matchedChapterIndex === activeChapterIndex
+        : (progress?.current ?? false);
+
+    matches.set(node.key, {
+      bookChapterIndex,
+      matchedChapterIndex,
+      progress,
+      isActive,
+    });
+  }
+
+  return matches;
+}
+
 function formatArchiveTooltip(session: AgentSessionSummary, locale: string): string {
   const date = new Date(session.updatedAt);
   if (Number.isNaN(date.getTime())) return session.title;
@@ -102,10 +315,7 @@ interface GuideTocNodeProps {
   path: number[];
   hasNestedToc: boolean;
   expanded: string[];
-  tocProgress?: Record<string, GuideChapterProgress>;
-  chapterIndexByTitle: ReadonlyMap<string, number>;
-  chapterIndexByHref: ReadonlyMap<string, number>;
-  activeChapterIndex: number | null;
+  nodeMatches: ReadonlyMap<string, GuideTocNodeMatch>;
   isStreaming: boolean;
   readOnly: boolean;
   mobile?: boolean;
@@ -121,10 +331,7 @@ function GuideTocNode({
   path,
   hasNestedToc,
   expanded,
-  tocProgress,
-  chapterIndexByTitle,
-  chapterIndexByHref,
-  activeChapterIndex,
+  nodeMatches,
   isStreaming,
   readOnly,
   mobile = false,
@@ -140,19 +347,15 @@ function GuideTocNode({
   const hasChildren = Boolean(item.subitems?.length);
   const isExpanded = hasChildren && expanded.includes(key);
 
-  const progress = item.href ? tocProgress?.[item.href] : undefined;
-  const matchedChapterIndex =
-    (item.href ? chapterIndexByHref.get(item.href) : undefined) ??
-    chapterIndexByTitle.get(item.label.trim());
+  const match = nodeMatches.get(key);
+  const progress = match?.progress;
+  const matchedChapterIndex = match?.matchedChapterIndex;
   const covered = Boolean(progress || matchedChapterIndex !== undefined);
   const done = Boolean(progress && progress.coveredBlocks >= progress.totalBlocks);
   const percent = progress
     ? Math.floor((progress.coveredBlocks * 100) / Math.max(1, progress.totalBlocks))
     : 0;
-  const isActive =
-    activeChapterIndex !== null
-      ? matchedChapterIndex !== undefined && matchedChapterIndex === activeChapterIndex
-      : (progress?.current ?? false);
+  const isActive = match?.isActive ?? false;
 
   useEffect(() => {
     if (!isActive || !scrollActiveIntoView) return;
@@ -286,10 +489,7 @@ function GuideTocNode({
               path={[...path, i]}
               hasNestedToc={hasNestedToc}
               expanded={expanded}
-              tocProgress={tocProgress}
-              chapterIndexByTitle={chapterIndexByTitle}
-              chapterIndexByHref={chapterIndexByHref}
-              activeChapterIndex={activeChapterIndex}
+              nodeMatches={nodeMatches}
               isStreaming={isStreaming}
               readOnly={readOnly}
               mobile={mobile}
@@ -307,6 +507,7 @@ function GuideTocNode({
 
 interface GuideNavRailProps {
   toc: TocItem[];
+  bookToc?: readonly BookTocEntry[];
   tocProgress?: Record<string, GuideChapterProgress>;
   document: GuideDocument;
   activeChapterIndex: number | null;
@@ -339,6 +540,7 @@ interface GuideNavRailProps {
  */
 export function GuideNavRail({
   toc,
+  bookToc,
   tocProgress,
   document,
   activeChapterIndex,
@@ -383,49 +585,23 @@ export function GuideNavRail({
   const flatToc = useMemo(() => flattenToc(toc), [toc]);
   const allCollapsibleKeys = useMemo(() => collapsibleKeys(toc), [toc]);
   const hasNestedToc = allCollapsibleKeys.length > 0;
+  const hasBookToc = Boolean(bookToc && bookToc.length > 0);
 
-  const chapterIndexByTitle = useMemo(() => {
-    const byTitle = new Map<string, number>();
-    for (const run of document.runs) {
-      const key = run.chapterTitle.trim();
-      if (!byTitle.has(key)) byTitle.set(key, run.chapterIndex);
-    }
-    return byTitle;
-  }, [document.runs]);
-
-  const chapterIndexByHref = useMemo(() => {
-    const byHref = new Map<string, number>();
-    const runTitleByChapter = new Map<number, string>();
-    for (const run of document.runs) {
-      if (!runTitleByChapter.has(run.chapterIndex)) {
-        runTitleByChapter.set(run.chapterIndex, run.chapterTitle.trim());
-      }
-    }
-    for (const chapter of document.chapters) {
-      const runTitle = runTitleByChapter.get(chapter.chapterIndex);
-      if (
-        chapter.href &&
-        runTitle !== undefined &&
-        chapter.title.trim() === runTitle &&
-        !byHref.has(chapter.href)
-      ) {
-        byHref.set(chapter.href, chapter.chapterIndex);
-      }
-    }
-    return byHref;
-  }, [document.chapters, document.runs]);
+  const tocNodeMatches = useMemo(
+    () =>
+      resolveGuideTocMatches({
+        toc,
+        bookToc,
+        tocProgress: effectiveTocProgress,
+        document,
+        activeChapterIndex,
+      }),
+    [activeChapterIndex, bookToc, document, effectiveTocProgress, toc],
+  );
 
   const isTocItemActive = useCallback(
-    (item: TocItem): boolean => {
-      const progress = item.href ? effectiveTocProgress?.[item.href] : undefined;
-      const matched =
-        (item.href ? chapterIndexByHref.get(item.href) : undefined) ??
-        chapterIndexByTitle.get(item.label.trim());
-      return activeChapterIndex !== null
-        ? matched !== undefined && matched === activeChapterIndex
-        : (progress?.current ?? false);
-    },
-    [activeChapterIndex, chapterIndexByHref, chapterIndexByTitle, effectiveTocProgress],
+    (_item: TocItem, key: string): boolean => tocNodeMatches.get(key)?.isActive ?? false,
+    [tocNodeMatches],
   );
 
   const activeAncestors = useMemo(
@@ -474,13 +650,29 @@ export function GuideNavRail({
   }, [toc.length, tab, activeChapterIndex]);
 
   const coveredCount = useMemo(() => {
+    if (hasBookToc) {
+      let count = 0;
+      for (const match of tocNodeMatches.values()) {
+        if (match.progress || match.matchedChapterIndex !== undefined) count += 1;
+      }
+      return count;
+    }
     if (!effectiveTocProgress) {
       return new Set(document.runs.map((run) => run.chapterIndex)).size;
     }
     return Object.keys(effectiveTocProgress).length;
-  }, [document.runs, effectiveTocProgress]);
+  }, [document.runs, effectiveTocProgress, hasBookToc, tocNodeMatches]);
 
-  const totalChapters = Math.max(flatToc.filter((item) => Boolean(item.href)).length, coveredCount);
+  const totalChapters = useMemo(() => {
+    if (hasBookToc) {
+      let owned = 0;
+      for (const match of tocNodeMatches.values()) {
+        if (match.bookChapterIndex !== undefined) owned += 1;
+      }
+      return Math.max(owned, coveredCount);
+    }
+    return Math.max(flatToc.filter((item) => Boolean(item.href)).length, coveredCount);
+  }, [coveredCount, flatToc, hasBookToc, tocNodeMatches]);
 
   const questionGroups = useMemo<QuestionGroup[]>(() => {
     const groups: QuestionGroup[] = [];
@@ -718,10 +910,7 @@ export function GuideNavRail({
                   path={[idx]}
                   hasNestedToc={hasNestedToc}
                   expanded={tocExpanded}
-                  tocProgress={effectiveTocProgress}
-                  chapterIndexByTitle={chapterIndexByTitle}
-                  chapterIndexByHref={chapterIndexByHref}
-                  activeChapterIndex={activeChapterIndex}
+                  nodeMatches={tocNodeMatches}
                   isStreaming={isStreaming}
                   readOnly={isViewingArchived}
                   mobile={mobile}

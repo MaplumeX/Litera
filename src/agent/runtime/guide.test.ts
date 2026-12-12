@@ -178,20 +178,31 @@ describe("guideStepContext", () => {
 });
 
 describe("guideTocProgress", () => {
-  it("reports covered blocks and the cursor's chapter per href", () => {
+  it("reports covered blocks, chapterIndex, and the cursor's chapter per href", () => {
     const spans = [part(0, 0), part(0, 1), part(2, 0), span([2, 3], [2, 8]), part(3, 0)];
     expect(guideTocProgress(toc, spans, ["c0.xhtml", "c1.xhtml", "c2.xhtml", "c3.xhtml", "missing.xhtml"])).toEqual({
-      "c0.xhtml": { coveredBlocks: 6, totalBlocks: 6, current: false },
-      "c2.xhtml": { coveredBlocks: 9, totalBlocks: 9, current: false },
-      "c3.xhtml": { coveredBlocks: 3, totalBlocks: 3, current: true },
+      "c0.xhtml": { chapterIndex: 0, coveredBlocks: 6, totalBlocks: 6, current: false },
+      "c2.xhtml": { chapterIndex: 2, coveredBlocks: 9, totalBlocks: 9, current: false },
+      "c3.xhtml": { chapterIndex: 3, coveredBlocks: 3, totalBlocks: 3, current: true },
     });
   });
 
   it("counts blocks read twice once, across chapters, and keeps the furthest chapter current after going back", () => {
     const spans = [part(0, 0), span([0, 3], [2, 4]), part(0, 0)];
     expect(guideTocProgress(toc, spans, ["c0.xhtml", "c2.xhtml"])).toEqual({
-      "c0.xhtml": { coveredBlocks: 6, totalBlocks: 6, current: false },
-      "c2.xhtml": { coveredBlocks: 5, totalBlocks: 9, current: true },
+      "c0.xhtml": { chapterIndex: 0, coveredBlocks: 6, totalBlocks: 6, current: false },
+      "c2.xhtml": { chapterIndex: 2, coveredBlocks: 5, totalBlocks: 9, current: true },
+    });
+  });
+
+  it("distinguishes duplicate subsection titles across different chapters by href", () => {
+    const duplicateToc: BookTocEntry[] = [
+      { index: 0, label: "AAA", ancestors: ["第二章"], depth: 1, hrefs: ["ch2.xhtml#aaa"], chars: 1000, parts: 1, blocks: 3, partStarts: [0] },
+      { index: 1, label: "AAA", ancestors: ["第四章"], depth: 1, hrefs: ["ch4.xhtml#aaa"], chars: 1000, parts: 1, blocks: 3, partStarts: [0] },
+    ];
+    const spans: GuideSpan[] = [{ from: { entry: duplicateToc[0], block: 0 }, to: { entry: duplicateToc[0], block: 2 } }];
+    expect(guideTocProgress(duplicateToc, spans, ["ch2.xhtml#aaa", "ch4.xhtml#aaa"])).toEqual({
+      "ch2.xhtml#aaa": { chapterIndex: 0, coveredBlocks: 3, totalBlocks: 3, current: true },
     });
   });
 });

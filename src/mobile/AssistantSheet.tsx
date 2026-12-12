@@ -29,7 +29,7 @@ import {
   type GuideNavRailRenderContext,
   type GuideWorkspaceHandle,
 } from "@/components/guide/GuideWorkspace";
-import type { QuoteLocation } from "@/agent/book/book-content";
+import type { BookTocEntry, QuoteLocation } from "@/agent/book/book-content";
 import type { GuideChapterProgress } from "@/agent/runtime/guide";
 import type { TocItem } from "@/components/ReaderView";
 import type { GuideDocument, GuideStepNode } from "@/lib/guide-document";
@@ -59,6 +59,7 @@ interface AssistantSheetProps {
   bookId: string;
   currentChapterHref?: string;
   toc?: TocItem[];
+  bookToc?: readonly BookTocEntry[];
   guideProgress?: Record<string, GuideChapterProgress>;
   onOpenQuote: (location: QuoteLocation, quote: string, block?: GuideBlockTarget) => void;
   onSaveGuideStepNote?: (step: GuideStepNode) => void;
@@ -95,6 +96,7 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
       bookId,
       currentChapterHref,
       toc = EMPTY_TOC,
+      bookToc,
       guideProgress,
       onOpenQuote,
       onSaveGuideStepNote,
@@ -262,6 +264,7 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
       (ctx: GuideNavRailRenderContext) => (
         <GuideNavRail
           toc={toc}
+          bookToc={bookToc}
           tocProgress={guideProgress}
           document={ctx.document}
           activeChapterIndex={ctx.activeChapterIndex}
@@ -298,7 +301,7 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
           mobile
         />
       ),
-      [guideProgress, onCopyArchivedGuide, onCopyGuideMarkdown, toc],
+      [bookToc, guideProgress, onCopyArchivedGuide, onCopyGuideMarkdown, toc],
     );
 
     const guideBody = useMemo(

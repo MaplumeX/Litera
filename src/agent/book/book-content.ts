@@ -103,8 +103,15 @@ export function chapterPath(entry: Pick<BookTocEntry, "ancestors" | "label">): s
   return [...entry.ancestors, entry.label].map((part) => part.trim()).filter(Boolean).join(" › ");
 }
 
+function canonicalFragment(href: string): string {
+  const hashIndex = href.indexOf("#");
+  if (hashIndex < 0) return "";
+  const raw = href.slice(hashIndex + 1);
+  try { return decodeURI(raw); } catch { return raw; }
+}
+
 function sameFragmentHref(left: string, right: string): boolean {
-  return hrefMatches(left, right) && (left.split("#")[1] ?? "") === (right.split("#")[1] ?? "");
+  return hrefMatches(left, right) && canonicalFragment(left) === canonicalFragment(right);
 }
 
 /** The TOC entry an href points into, preferring an exact fragment match. */

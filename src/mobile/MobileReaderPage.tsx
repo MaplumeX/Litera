@@ -248,6 +248,7 @@ export function MobileReaderPage({
   const [openGuideCard, setOpenGuideCard] = useState<{ stepIndex: number; passage?: string } | null>(null);
   const {
     tocProgress: guideProgress,
+    bookToc: guideBookToc,
     pageMarks: guideMarks,
     cards: guideCards,
     hasGuide: guided,
@@ -585,6 +586,7 @@ export function MobileReaderPage({
           bookId={fileData.bookId}
           currentChapterHref={progress.chapterHref}
           toc={toc}
+          bookToc={guideBookToc}
           guideProgress={guideProgress}
           onOpenQuote={handleOpenQuote}
           onSaveGuideStepNote={handleSaveGuideStepNote}
