@@ -35,6 +35,8 @@ interface UseTranscriptScrollOptions {
   bookId: string;
   sessionId: string | null;
   isStreaming: boolean;
+  /** Pin to the bottom on streaming deltas when already attached. Defaults to true. */
+  autoFollowStreaming?: boolean;
   /** Value that changes when the transcript updates (triggers bottom follow while streaming). */
   contentKey: unknown;
   /** Item indices tracked by the outline rail. */
@@ -48,6 +50,7 @@ export function useTranscriptScroll({
   bookId,
   sessionId,
   isStreaming,
+  autoFollowStreaming = true,
   contentKey,
   trackedIndices,
 }: UseTranscriptScrollOptions) {
@@ -60,6 +63,8 @@ export function useTranscriptScroll({
   const lastScrollTopRef = useRef(0);
   const isStreamingRef = useRef(isStreaming);
   isStreamingRef.current = isStreaming;
+  const autoFollowStreamingRef = useRef(autoFollowStreaming);
+  autoFollowStreamingRef.current = autoFollowStreaming;
   const activeJumpRef = useRef<ActiveJump | null>(null);
   const jumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settleRafRef = useRef<number | null>(null);
@@ -177,7 +182,7 @@ export function useTranscriptScroll({
         const targetRect = target.getBoundingClientRect();
         if (targetRect.top >= containerRect.top && targetRect.top <= containerRect.bottom) {
           setActiveIndex(jump.index);
-          if (stickToBottomRef.current && isStreamingRef.current) {
+          if (stickToBottomRef.current && isStreamingRef.current && autoFollowStreamingRef.current) {
             pinToBottom(container);
           }
           return;
@@ -186,7 +191,7 @@ export function useTranscriptScroll({
     }
 
     updateActiveItem();
-    if (stickToBottomRef.current && isStreamingRef.current) {
+    if (stickToBottomRef.current && isStreamingRef.current && autoFollowStreamingRef.current) {
       pinToBottom(container);
     }
   }, [clearJumpTimers, pinToBottom, updateActiveItem]);
@@ -274,7 +279,7 @@ export function useTranscriptScroll({
       const distanceFromBottom =
         container.scrollHeight - container.scrollTop - container.clientHeight;
       stickToBottomRef.current = distanceFromBottom < BOTTOM_THRESHOLD;
-      if (stickToBottomRef.current && isStreamingRef.current) {
+      if (stickToBottomRef.current && isStreamingRef.current && autoFollowStreamingRef.current) {
         pinToBottom(container);
       }
       return;
@@ -349,15 +354,31 @@ export function useTranscriptScroll({
     [clearBottomSettle, clearJumpTimers],
   );
 
+  const isItemVisible = useCallback((index: number): boolean => {
+    const container = scrollContainerRef.current;
+    const target = itemRefs.current.get(index);
+    if (!container || !target) return false;
+    const cRect = container.getBoundingClientRect();
+    const tRect = target.getBoundingClientRect();
+    if (cRect.height <= 0 || tRect.height <= 0) return false;
+    return tRect.top < cRect.bottom - 24 && tRect.bottom > cRect.top + 24;
+  }, []);
+
+  const isNearBottom = useCallback((): boolean => {
+    const container = scrollContainerRef.current;
+    if (!container || container.clientHeight <= 0) return false;
+    return container.scrollHeight - container.scrollTop - container.clientHeight < BOTTOM_THRESHOLD;
+  }, []);
+
   // Pin to the bottom before paint while streaming so incoming thinking/text
   // never lags behind a smooth-scroll animation or triggers false detach.
   useLayoutEffect(() => {
-    if (!isStreaming || !stickToBottomRef.current || activeJumpRef.current !== null) return;
+    if (!autoFollowStreaming || !isStreaming || !stickToBottomRef.current || activeJumpRef.current !== null) return;
     const container = scrollContainerRef.current;
     if (!container) return;
     followingBottomRef.current = false;
     pinToBottom(container);
-  }, [contentKey, isStreaming, pinToBottom]);
+  }, [autoFollowStreaming, contentKey, isStreaming, pinToBottom]);
 
   useEffect(() => {
     cancelActiveJump();
@@ -383,5 +404,7 @@ export function useTranscriptScroll({
     finishJump,
     scrollToBottom,
     scrollToItem,
+    isItemVisible,
+    isNearBottom,
   };
 }

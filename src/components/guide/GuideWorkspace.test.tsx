@@ -286,7 +286,7 @@ describe("GuideWorkspace", () => {
     expect(screen.getByText("历史选择会锁定后续演进方向。")).toBeTruthy();
   });
 
-  it("supports imperative cross-chapter scrollToMessage and snaps back to latest when continuing from history", async () => {
+  it("supports imperative cross-chapter scrollToMessage and stays anchored on history when continuing, with a jumpable status pill", async () => {
     mockState = makeGuidedState({
       messages: [
         { role: "user", content: "继续带读", guideRequest: {} },
@@ -324,11 +324,178 @@ describe("GuideWorkspace", () => {
     expect(screen.getByText("第一章讲解。")).toBeTruthy();
     expect(screen.getByText("第一章的追问")).toBeTruthy();
 
-    // Pressing Continue while viewing Chapter 1 snaps back to the latest chapter.
+    // Pressing Continue while viewing Chapter 1 keeps Chapter 1 anchored and shows a non-intrusive status pill.
     await waitFor(() => expect(screen.getByRole("button", { name: /继续/ })).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: /继续/ }));
-    expect(screen.getByText("第二章讲解。")).toBeTruthy();
     expect(prompt).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("第一章讲解。")).toBeTruthy();
+    expect(screen.queryByText("第二章讲解。")).toBeNull();
+
+    const pill = screen.getByTestId("guide-bg-status-pill");
+    expect(pill.getAttribute("data-phase")).toBe("generating");
+
+    // Clicking "查看" on the pill explicitly jumps back to the latest chapter.
+    fireEvent.click(screen.getByTestId("guide-bg-status-jump"));
+    expect(screen.getByText("第二章讲解。")).toBeTruthy();
+    expect(screen.queryByTestId("guide-bg-status-pill")).toBeNull();
+  });
+
+  it("stays on the current chapter when generating a step in a new chapter, updates the pill to ready, and jumps on click", async () => {
+    mockState = makeGuidedState({
+      messages: [
+        { role: "user", content: "开始带读", guideRequest: { step: step0 } },
+        {
+          role: "assistant",
+          content: "第一章讲解正文。",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t1", tool: "guide_step", params: {}, done: true, guide: step0 } },
+            { type: "text", text: "第一章讲解正文。" },
+          ],
+        },
+      ],
+      branchAnchors: ["u-ch1", "a-ch1"],
+    });
+
+    const { rerender } = render(<GuideWorkspace bookId="book-1" />);
+    expect(screen.getByText("第一章讲解正文。")).toBeTruthy();
+
+    // Click Continue while reading Chapter 1 (currently the latest chapter); nextStep is Chapter 2.
+    await waitFor(() => expect(screen.getByRole("button", { name: /继续/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /继续/ }));
+    expect(prompt).toHaveBeenCalledTimes(1);
+
+    // Chapter 2 starts streaming after guide_step resolves: viewport MUST remain on Chapter 1.
+    mockState = makeGuidedState({
+      status: "prompting",
+      promptId: "p-ch2",
+      messages: [
+        ...mockState.messages,
+        { role: "user", content: "继续带读", guideRequest: {} },
+        {
+          role: "assistant",
+          content: "第二章流式正文…",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t2", tool: "guide_step", params: {}, done: true, guide: step1 } },
+            { type: "text", text: "第二章流式正文…" },
+          ],
+        },
+      ],
+      branchAnchors: ["u-ch1", "a-ch1", "u-ch2", "a-ch2"],
+    });
+    rerender(<GuideWorkspace bookId="book-1" />);
+
+    expect(screen.getByText("第一章讲解正文。")).toBeTruthy();
+    expect(screen.queryByText("第二章流式正文…")).toBeNull();
+    const generatingPill = screen.getByTestId("guide-bg-status-pill");
+    expect(generatingPill.getAttribute("data-phase")).toBe("generating");
+    expect(generatingPill.textContent).toContain("第二章");
+
+    // Generation completes: still on Chapter 1, pill flips to "ready".
+    mockState = makeGuidedState({
+      status: "bookReady",
+      promptId: null,
+      messages: [
+        mockState.messages[0],
+        mockState.messages[1],
+        { role: "user", content: "继续带读", guideRequest: {} },
+        {
+          role: "assistant",
+          content: "第二章完整讲解。",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t2", tool: "guide_step", params: {}, done: true, guide: step1 } },
+            { type: "text", text: "第二章完整讲解。" },
+          ],
+        },
+      ],
+      branchAnchors: ["u-ch1", "a-ch1", "u-ch2", "a-ch2"],
+    });
+    rerender(<GuideWorkspace bookId="book-1" />);
+
+    expect(screen.getByText("第一章讲解正文。")).toBeTruthy();
+    expect(screen.queryByText("第二章完整讲解。")).toBeNull();
+    const readyPill = screen.getByTestId("guide-bg-status-pill");
+    expect(readyPill.getAttribute("data-phase")).toBe("ready");
+    expect(readyPill.textContent).toContain("已生成");
+    expect(readyPill.textContent).toContain("第二章");
+
+    // Clicking "查看" switches to Chapter 2 and dismisses the pill.
+    fireEvent.click(screen.getByTestId("guide-bg-status-jump"));
+    expect(screen.getByText("第二章完整讲解。")).toBeTruthy();
+    expect(screen.queryByTestId("guide-bg-status-pill")).toBeNull();
+  });
+
+  it("never drags scrollTop during same-chapter streaming and allows dismissing the status pill", async () => {
+    const step0Part2: GuideStep = {
+      from: { chapterIndex: 0, chapterTitle: "第一章", block: 5, paragraph: 6 },
+      to: { chapterIndex: 0, chapterTitle: "第一章", block: 9, paragraph: 10 },
+      part: { index: 1, total: 2 },
+    };
+    nextGuideStep.mockResolvedValue(step0Part2);
+    mockState = makeGuidedState({
+      messages: [
+        { role: "user", content: "开始带读", guideRequest: { step: step0 } },
+        {
+          role: "assistant",
+          content: "第一章第一部分。",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t1", tool: "guide_step", params: {}, done: true, guide: step0 } },
+            { type: "text", text: "第一章第一部分。" },
+          ],
+        },
+      ],
+      branchAnchors: ["u-1", "a-1"],
+    });
+
+    const { rerender } = render(<GuideWorkspace bookId="book-1" />);
+    const scroller = screen.getByTestId("guide-document-scroll");
+    let scrollHeight = 1800;
+    let scrollTop = 240;
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, get: () => scrollHeight },
+      clientHeight: { configurable: true, get: () => 600 },
+      scrollTop: {
+        configurable: true,
+        get: () => scrollTop,
+        set: (value: number) => {
+          scrollTop = value;
+        },
+      },
+    });
+    const scrollToSpy = vi.fn();
+    scroller.scrollTo = scrollToSpy;
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /继续/ })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /继续/ }));
+
+    // Streaming expands the same chapter below the viewport: scrollTop must stay untouched.
+    scrollHeight = 2600;
+    mockState = makeGuidedState({
+      status: "prompting",
+      promptId: "p-2",
+      messages: [
+        ...mockState.messages,
+        { role: "user", content: "继续带读", guideRequest: {} },
+        {
+          role: "assistant",
+          content: "第一章第二部分流式生成中…",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t2", tool: "guide_step", params: {}, done: true, guide: step0Part2 } },
+            { type: "text", text: "第一章第二部分流式生成中…" },
+          ],
+        },
+      ],
+      branchAnchors: ["u-1", "a-1", "u-2", "a-2"],
+    });
+    rerender(<GuideWorkspace bookId="book-1" />);
+
+    expect(scrollTop).toBe(240);
+    expect(scrollToSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId("guide-bg-status-pill").getAttribute("data-phase")).toBe("generating");
+
+    // Dismissing the pill hides it without moving the scroll position.
+    fireEvent.click(screen.getByTestId("guide-bg-status-dismiss"));
+    expect(screen.queryByTestId("guide-bg-status-pill")).toBeNull();
+    expect(scrollTop).toBe(240);
   });
 
   it("regenerates a step from its section header and supports extraStepActions slot", async () => {

@@ -9,7 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { AlertCircle, ArrowLeft } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AgentConfigDialog } from "@/components/AgentConfigDialog";
 import { ChatOutlineRail, userMessagePreview, type ChatOutlineItem } from "@/components/chat/ChatOutlineRail";
@@ -75,6 +75,22 @@ import {
   type StepRevisionOptions,
 } from "@/types/agent";
 import { CHATGPT_PROVIDER_ID, isCustomProviderId } from "@/types/agent-config";
+
+interface BackgroundGenerationState {
+  baselineStepCount: number;
+  requestedLabel: string | null;
+  requestedChapterIndex: number | null;
+  phase: "generating" | "ready" | "incomplete";
+  targetStepIndex: number | null;
+  targetMessageIndex: number | null;
+  targetRunId: string | null;
+  targetLabel: string | null;
+}
+
+function stepStartChapterIndex(step: RecordedGuideStep | null | undefined): number | null {
+  if (!step) return null;
+  return "from" in step ? step.from.chapterIndex : step.chapterIndex;
+}
 
 export interface GuideWorkspaceHandle {
   fillInput: (text: string, chapterHref?: string) => void;
@@ -218,6 +234,8 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
     const [editDraft, setEditDraft] = useState("");
     const [expandedQuestionIndex, setExpandedQuestionIndex] = useState<number | null>(null);
     const [focusedRunId, setFocusedRunId] = useState<string | null>(null);
+    const [bgGen, setBgGen] = useState<BackgroundGenerationState | null>(null);
+    const [bgTargetVisible, setBgTargetVisible] = useState(false);
     const [viewingArchivedId, setViewingArchivedId] = useState<string | null>(null);
     const [computedStep, setComputedStep] = useState<GuideStep | null | undefined>(undefined);
     const [pickedStep, setPickedStep] = useState<GuideStep | null | undefined>(undefined);
@@ -485,6 +503,9 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       bookId,
       sessionId: state.sessionId,
       isStreaming,
+      // Guided steps and in-place revisions are long-form reading text: never pull
+      // the viewport down on streaming deltas. Keep chat-style follow for side Q&A.
+      autoFollowStreaming: Boolean(state.activeSideThreadKey),
       contentKey: scrollContentKey,
       trackedIndices,
     });
@@ -536,6 +557,8 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       setEditDraft("");
       setExpandedQuestionIndex(null);
       setFocusedRunId(null);
+      setBgGen(null);
+      setBgTargetVisible(false);
       setViewingArchivedId(null);
       pendingJumpRef.current = null;
       autoInitRef.current = null;
@@ -546,6 +569,8 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       setEditDraft("");
       setPickedStep(undefined);
       setFocusedRunId(null);
+      setBgGen(null);
+      setBgTargetVisible(false);
       pendingJumpRef.current = null;
     }, [state.sessionId]);
 
@@ -653,24 +678,144 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       [guideStepAnchor, onOpenQuote],
     );
 
+    useEffect(() => {
+      setBgGen((prev) => {
+        if (!prev || prev.phase !== "generating") return prev;
+        const hasNewStep = document.steps.length > prev.baselineStepCount;
+        const newStep = hasNewStep ? document.steps[prev.baselineStepCount] : null;
+        const nextTargetStepIndex = newStep ? newStep.stepIndex : prev.targetStepIndex;
+        const nextTargetMessageIndex = newStep ? newStep.messageIndex : prev.targetMessageIndex;
+        const nextTargetRunId = newStep
+          ? findRunIdForStep(document, newStep.stepIndex)
+          : prev.targetRunId;
+        const nextTargetLabel = newStep ? newStep.label : prev.targetLabel;
+
+        if (!isStreaming) {
+          if (hasNewStep && newStep) {
+            return {
+              ...prev,
+              phase: "ready",
+              targetStepIndex: nextTargetStepIndex,
+              targetMessageIndex: nextTargetMessageIndex,
+              targetRunId: nextTargetRunId,
+              targetLabel: nextTargetLabel,
+            };
+          }
+          if (activeTailIncompleteId && isViewingHistory) {
+            return {
+              ...prev,
+              phase: "incomplete",
+              targetRunId: latestRun?.id ?? null,
+            };
+          }
+          return null;
+        }
+
+        if (
+          nextTargetStepIndex === prev.targetStepIndex &&
+          nextTargetMessageIndex === prev.targetMessageIndex &&
+          nextTargetRunId === prev.targetRunId &&
+          nextTargetLabel === prev.targetLabel
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          targetStepIndex: nextTargetStepIndex,
+          targetMessageIndex: nextTargetMessageIndex,
+          targetRunId: nextTargetRunId,
+          targetLabel: nextTargetLabel,
+        };
+      });
+    }, [activeTailIncompleteId, document, isStreaming, isViewingHistory, latestRun?.id]);
+
+    useEffect(() => {
+      if (!bgGen) {
+        setBgTargetVisible(false);
+        return;
+      }
+      const checkVisibility = () => {
+        let visible = false;
+        if (bgGen.phase === "incomplete") {
+          visible = !isViewingHistory && scroll.isNearBottom();
+        } else if (bgGen.targetRunId !== null) {
+          visible =
+            bgGen.targetRunId === activeRun?.id &&
+            bgGen.targetMessageIndex !== null &&
+            scroll.isItemVisible(bgGen.targetMessageIndex);
+        } else {
+          const crossChapterExpected =
+            bgGen.requestedChapterIndex !== null &&
+            activeRun !== null &&
+            bgGen.requestedChapterIndex !== activeRun.chapterIndex;
+          visible = !isViewingHistory && !crossChapterExpected && scroll.isNearBottom();
+        }
+        if (bgGen.phase === "ready" && visible) {
+          setBgGen(null);
+          setBgTargetVisible(false);
+          return;
+        }
+        setBgTargetVisible(visible);
+      };
+
+      checkVisibility();
+      const container = scroll.scrollContainerRef.current;
+      if (!container) return;
+      container.addEventListener("scroll", checkVisibility, { passive: true });
+      return () => {
+        container.removeEventListener("scroll", checkVisibility);
+      };
+    }, [activeRun, bgGen, document.steps.length, isViewingHistory, scroll]);
+
     const sendGuideRequest = useCallback(
       async (label: string, rawRequest: GuideRequest) => {
         if (isStreaming || !bookId || isViewingArchived) return;
         const guideRequest = transformGuideRequest ? transformGuideRequest(rawRequest) : rawRequest;
+        const plannedStep = guideRequest.step ?? nextStep ?? null;
+        const requestedLabel = plannedStep ? guideStepLabel(plannedStep) : null;
+        const requestedChapterIndex = stepStartChapterIndex(plannedStep);
+        const pinnedRunId = activeRun?.id ?? null;
         setPickedStep(undefined);
         setEditingQa(null);
         setEditDraft("");
         setInvokeError(null);
         setSubmitting(true);
-        focusRun(null, { kind: "bottom", smooth: true });
+        if (pinnedRunId) {
+          // Pin the reader's current chapter run and scroll position so starting a
+          // new step (including one in a new chapter) never yanks the viewport away.
+          setFocusedRunId(pinnedRunId);
+          setBgGen({
+            baselineStepCount: document.steps.length,
+            requestedLabel,
+            requestedChapterIndex,
+            phase: "generating",
+            targetStepIndex: null,
+            targetMessageIndex: null,
+            targetRunId: null,
+            targetLabel: null,
+          });
+        } else {
+          setBgGen(null);
+        }
         try {
           await takeStep(label, guideRequest, { pace });
         } catch (err) {
           setInvokeError(String(err));
           setSubmitting(false);
+          setBgGen(null);
         }
       },
-      [bookId, focusRun, isStreaming, isViewingArchived, pace, takeStep, transformGuideRequest],
+      [
+        activeRun?.id,
+        bookId,
+        document.steps.length,
+        isStreaming,
+        isViewingArchived,
+        nextStep,
+        pace,
+        takeStep,
+        transformGuideRequest,
+      ],
     );
 
     const sendGuideStep = useCallback(
@@ -852,7 +997,29 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
         setEditDraft("");
         setInvokeError(null);
         setSubmitting(true);
-        focusRun(null, { kind: "bottom", smooth: true });
+        if (activeRun?.id) {
+          setFocusedRunId(activeRun.id);
+          if (guideRequest) {
+            const stepsBeforeTarget = document.steps.filter(
+              (step) => (step.requestMessageIndex ?? step.messageIndex) < targetIndex,
+            ).length;
+            const plannedStep = guideRequest.step ?? nextStep ?? null;
+            setBgGen({
+              baselineStepCount: stepsBeforeTarget,
+              requestedLabel: plannedStep ? guideStepLabel(plannedStep) : null,
+              requestedChapterIndex: stepStartChapterIndex(plannedStep),
+              phase: "generating",
+              targetStepIndex: null,
+              targetMessageIndex: null,
+              targetRunId: null,
+              targetLabel: null,
+            });
+          } else {
+            setBgGen(null);
+          }
+        } else {
+          setBgGen(null);
+        }
         try {
           const legacyGuide = Boolean(original.guide && !original.guideRequest);
           const requestChanged =
@@ -877,9 +1044,22 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
         } catch (err) {
           setInvokeError(String(err));
           setSubmitting(false);
+          setBgGen(null);
         }
       },
-      [bookId, editPrompt, focusRun, isStreaming, isViewingArchived, regenerateTurn, state.messages, transformGuideRequest],
+      [
+        activeRun?.id,
+        bookId,
+        document.steps,
+        editPrompt,
+        isStreaming,
+        isViewingArchived,
+        nextStep,
+        pace,
+        regenerateTurn,
+        state.messages,
+        transformGuideRequest,
+      ],
     );
 
     const handleRegenerateQa = useCallback(
@@ -1135,14 +1315,40 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
 
     const handleSelectRun = useCallback(
       (runId: string) => {
+        if (bgGen && bgGen.phase !== "generating" && bgGen.targetRunId === runId) {
+          setBgGen(null);
+        }
         focusRun(runId, { kind: "top" });
       },
-      [focusRun],
+      [bgGen, focusRun],
     );
 
+    const handleJumpBgGen = useCallback(() => {
+      const current = bgGen;
+      setBgGen(null);
+      if (!current) return;
+      if (current.targetRunId && current.targetMessageIndex !== null) {
+        focusRun(current.targetRunId, { kind: "item", messageIndex: current.targetMessageIndex });
+        return;
+      }
+      focusRun(null, { kind: "bottom", smooth: true });
+    }, [bgGen, focusRun]);
+
     const handleJumpLatest = useCallback(() => {
+      const current = bgGen;
+      setBgGen(null);
+      if (
+        current &&
+        current.targetRunId &&
+        latestRun &&
+        current.targetRunId === latestRun.id &&
+        current.targetMessageIndex !== null
+      ) {
+        focusRun(null, { kind: "item", messageIndex: current.targetMessageIndex });
+        return;
+      }
       focusRun(null, { kind: "bottom", smooth: false });
-    }, [focusRun]);
+    }, [bgGen, focusRun, latestRun]);
 
     const handleJumpToHit = useCallback(
       (hit: GuideSearchHit) => {
@@ -1358,6 +1564,8 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       isStreaming &&
       (!lastChatMessage || lastChatMessage.role === "user");
     const hasRunBody = showLeadingIncomplete || Boolean(activeRun) || showPendingSteps || showSpineTyping;
+    const bgGenLabel = bgGen?.targetLabel ?? bgGen?.requestedLabel ?? null;
+    const showBgGenPill = Boolean(bgGen && !bgTargetVisible);
 
     return (
       <CitationContext.Provider value={citationActions}>
@@ -1654,6 +1862,62 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                   activeMessageIndex={scroll.activeIndex}
                   onGoTo={scroll.scrollToItem}
                 />
+              )}
+
+              {showBgGenPill && bgGen && (
+                <div
+                  data-testid="guide-bg-status-pill"
+                  data-phase={bgGen.phase}
+                  role="status"
+                  aria-live="polite"
+                  className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-3"
+                >
+                  <div className="pointer-events-auto flex max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-popover/95 py-1 pr-1.5 pl-3 text-xs text-popover-foreground shadow-float backdrop-blur-md">
+                    {bgGen.phase === "generating" ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" aria-hidden />
+                    ) : bgGen.phase === "ready" ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+                    ) : (
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden />
+                    )}
+                    <span className="min-w-0 truncate">
+                      {bgGen.phase === "generating"
+                        ? bgGenLabel
+                          ? t("guide.bgGeneratingNamed", { label: bgGenLabel })
+                          : t("guide.bgGenerating")
+                        : bgGen.phase === "ready"
+                          ? bgGenLabel
+                            ? t("guide.bgReadyNamed", { label: bgGenLabel })
+                            : t("guide.bgReady")
+                          : t("guide.bgIncomplete")}
+                    </span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="secondary"
+                      data-testid="guide-bg-status-jump"
+                      onClick={handleJumpBgGen}
+                      className={cn(
+                        "ml-0.5 shrink-0 rounded-full bg-primary/10 px-2.5 text-2xs font-medium text-primary hover:bg-primary/15",
+                        mobile ? "h-7" : "h-6",
+                      )}
+                    >
+                      {t("guide.bgJump")}
+                    </Button>
+                    <button
+                      type="button"
+                      data-testid="guide-bg-status-dismiss"
+                      aria-label={t("common.close")}
+                      onClick={() => setBgGen(null)}
+                      className={cn(
+                        "flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground",
+                        mobile ? "h-7 w-7" : "h-5 w-5",
+                      )}
+                    >
+                      <X className="h-3 w-3" aria-hidden />
+                    </button>
+                  </div>
+                </div>
               )}
             </div>
 

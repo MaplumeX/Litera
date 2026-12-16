@@ -7,6 +7,7 @@ interface HarnessProps {
   bookId?: string;
   sessionId?: string | null;
   isStreaming?: boolean;
+  autoFollowStreaming?: boolean;
   contentKey?: unknown;
   itemCount?: number;
 }
@@ -17,6 +18,7 @@ function ScrollHarness({
   bookId = "book-1",
   sessionId = "session-1",
   isStreaming = false,
+  autoFollowStreaming = true,
   contentKey = 0,
   itemCount = 6,
 }: HarnessProps) {
@@ -25,6 +27,7 @@ function ScrollHarness({
     bookId,
     sessionId,
     isStreaming,
+    autoFollowStreaming,
     contentKey,
     trackedIndices,
   });
@@ -361,5 +364,54 @@ describe("useTranscriptScroll", () => {
       flushRafFrame();
     });
     expect(container.scrollTop).toBe(1240);
+  });
+
+  it("never pulls scrollTop on streaming deltas when autoFollowStreaming is false", () => {
+    const view = render(
+      <ScrollHarness isStreaming={false} autoFollowStreaming={false} contentKey={0} />,
+    );
+    const container = view.getByTestId("scroller");
+    const metrics = mockScrollMetrics(container, {
+      scrollHeight: 1200,
+      clientHeight: 400,
+      scrollTop: 800,
+    });
+
+    // Even when starting right at the bottom, incoming streaming chunks leave scrollTop anchored.
+    metrics.setScrollHeight(1600);
+    view.rerender(<ScrollHarness isStreaming autoFollowStreaming={false} contentKey={1} />);
+    expect(container.scrollTop).toBe(800);
+
+    metrics.setScrollHeight(2100);
+    view.rerender(<ScrollHarness isStreaming autoFollowStreaming={false} contentKey={2} />);
+    expect(container.scrollTop).toBe(800);
+  });
+
+  it("reports item visibility and bottom proximity accurately", () => {
+    const view = render(<ScrollHarness itemCount={4} />);
+    const container = view.getByTestId("scroller");
+    const item0 = view.getByTestId("item-0");
+    const item3 = view.getByTestId("item-3");
+    const metrics = mockScrollMetrics(container, {
+      scrollHeight: 2000,
+      clientHeight: 500,
+      scrollTop: 0,
+    });
+
+    vi.spyOn(container, "getBoundingClientRect").mockImplementation(() => makeRect(0, 500));
+    vi.spyOn(item0, "getBoundingClientRect").mockImplementation(() =>
+      makeRect(20 - container.scrollTop, 100),
+    );
+    vi.spyOn(item3, "getBoundingClientRect").mockImplementation(() =>
+      makeRect(1600 - container.scrollTop, 100),
+    );
+
+    expect(latestApi.isItemVisible(0)).toBe(true);
+    expect(latestApi.isItemVisible(3)).toBe(false);
+    expect(latestApi.isNearBottom()).toBe(false);
+
+    metrics.setScrollTop(1480);
+    expect(latestApi.isItemVisible(3)).toBe(true);
+    expect(latestApi.isNearBottom()).toBe(true);
   });
 });
