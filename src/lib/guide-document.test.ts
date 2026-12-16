@@ -654,4 +654,76 @@ describe("guide-document chapter-scoped helpers", () => {
     expect(doc.steps[0].activeRevisionId).toBe("rev-deep");
     expect(searchGuideDocument(doc, "关键示例")).toHaveLength(1);
   });
+
+  it("normalizes multi-part chapter runs to sequential part labels even when later steps stop at section breaks", () => {
+    const ch0Part1: GuideStep = {
+      ...makeStep(0, 0, 5, { title: "第一章" }),
+      part: { index: 0, total: 3 },
+    };
+    // Stopped at a heading break so `part` is absent.
+    const ch0Part2: GuideStep = makeStep(0, 6, 10, { title: "第一章" });
+    const ch0Part3: GuideStep = makeStep(0, 11, 15, { title: "第一章" });
+    const ch1Whole: GuideStep = {
+      ...makeStep(1, 0, 4, { title: "第二章" }),
+      part: { index: 0, total: 1 },
+    };
+    const ch2FirstPartOnly: GuideStep = {
+      ...makeStep(2, 0, 5, { title: "第三章" }),
+      part: { index: 0, total: 2 },
+    };
+    const ch3CrossChapter: GuideStep = {
+      from: { chapterIndex: 3, chapterTitle: "第四章", block: 0, paragraph: 1 },
+      to: { chapterIndex: 4, chapterTitle: "第五章", block: 2, paragraph: 3 },
+    };
+    const messages: AgentMessage[] = [
+      { role: "user", content: "开始带读", guideRequest: { step: ch0Part1 } },
+      {
+        role: "assistant",
+        content: "p1",
+        blocks: [{ type: "toolCall", toolCall: { toolCallId: "t1", tool: "guide_step", params: {}, done: true, guide: ch0Part1 } }],
+      },
+      { role: "user", content: "继续带读", guideRequest: {} },
+      {
+        role: "assistant",
+        content: "p2",
+        blocks: [{ type: "toolCall", toolCall: { toolCallId: "t2", tool: "guide_step", params: {}, done: true, guide: ch0Part2 } }],
+      },
+      { role: "user", content: "继续带读", guideRequest: {} },
+      {
+        role: "assistant",
+        content: "p3",
+        blocks: [{ type: "toolCall", toolCall: { toolCallId: "t3", tool: "guide_step", params: {}, done: true, guide: ch0Part3 } }],
+      },
+      { role: "user", content: "继续带读", guideRequest: {} },
+      {
+        role: "assistant",
+        content: "ch1",
+        blocks: [{ type: "toolCall", toolCall: { toolCallId: "t4", tool: "guide_step", params: {}, done: true, guide: ch1Whole } }],
+      },
+      { role: "user", content: "继续带读", guideRequest: {} },
+      {
+        role: "assistant",
+        content: "ch2p1",
+        blocks: [{ type: "toolCall", toolCall: { toolCallId: "t5", tool: "guide_step", params: {}, done: true, guide: ch2FirstPartOnly } }],
+      },
+      { role: "user", content: "继续带读", guideRequest: {} },
+      {
+        role: "assistant",
+        content: "cross",
+        blocks: [{ type: "toolCall", toolCall: { toolCallId: "t6", tool: "guide_step", params: {}, done: true, guide: ch3CrossChapter } }],
+      },
+    ];
+
+    const doc = projectGuideDocument({ bookId: "b1", sessionId: "s1", messages });
+    expect(doc.runs[0].steps.map((s) => ({ partNumber: s.partNumber, label: s.label }))).toEqual([
+      { partNumber: 1, label: "带读：第一章（第 1 部分）" },
+      { partNumber: 2, label: "带读：第一章（第 2 部分）" },
+      { partNumber: 3, label: "带读：第一章（第 3 部分）" },
+    ]);
+    expect(doc.runs[1].steps[0].partNumber).toBeUndefined();
+    expect(doc.runs[1].steps[0].label).toBe("带读：第二章");
+    expect(doc.runs[2].steps[0]).toMatchObject({ partNumber: 1, label: "带读：第三章（第 1 部分）" });
+    expect(doc.runs[3].steps[0].partNumber).toBeUndefined();
+    expect(doc.runs[3].steps[0].label).toBe("带读：第四章 → 第五章");
+  });
 });

@@ -90,7 +90,7 @@ function decodeGuidePosition(value: unknown): GuidePosition | null {
 }
 
 /** A persisted guide request (an object, with optional step and step options), or null when absent or malformed. */
-function decodeGuideRequest(value: unknown): GuideRequest | null {
+export function decodeGuideRequest(value: unknown): GuideRequest | null {
   const request = object(value);
   if (!request) return null;
   const step = decodeGuide(request.step);

@@ -470,7 +470,10 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
         for (const step of activeRun.steps) {
           items.push({
             messageIndex: step.messageIndex,
-            preview: step.label,
+            preview:
+              step.partNumber !== undefined
+                ? t("guide.outlinePart", { part: step.partNumber })
+                : step.label,
             kind: "step",
           });
         }
@@ -483,7 +486,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
         }
       }
       return items;
-    }, [activeRun, document.orphanSideThreads, isFirstRun]);
+    }, [activeRun, document.orphanSideThreads, isFirstRun, t]);
 
     const trackedIndices = useMemo(
       () => outlineItems.map((item) => item.messageIndex),

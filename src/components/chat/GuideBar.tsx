@@ -41,6 +41,11 @@ function rangeLabel(step: GuideStep, within: MessageKey, across: MessageKey): st
     : translate(across, { from: positionTitle(from), to: positionTitle(to) });
 }
 
+/** Label for one sequential part of a chapter split across multiple guided steps. */
+export function guideStepPartLabel(title: string, part: number): string {
+  return translate("chat.guide.stepLabelPart", { title, part });
+}
+
 /** The visible text of a guided step's user message. */
 export function guideStepLabel(step: RecordedGuideStep): string {
   const part = partOfStep(step);
