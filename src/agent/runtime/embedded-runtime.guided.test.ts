@@ -98,6 +98,35 @@ describe("guide_step in the runtime",()=>{
     expect(guideStepResults(batches).map((result)=>result.guide)).toEqual([expect.objectContaining({part:{index:0,total:2}}),expect.objectContaining({part:{index:1,total:2}})]);
   });
 
+  it("never rewinds to block 0 when the model echoes chapterIndex on a Continue turn, while explicit re-reads still start at block 0",async()=>{
+    const {runtime,batches}=setup(undefined,null,[
+      takeStep({chapterIndex:0}),"part 1","title",
+      takeStep({chapterIndex:0,toBlock:2}),"part 2 early break",
+      takeStep({chapterIndex:0,toBlock:2}),"part 2 regenerated",
+      takeStep({chapterIndex:0}),"reread part 1",
+    ]);
+    await runtime.openBook("book",new ArrayBuffer(1));
+    await runtime.newSession(undefined,"guided");
+    await runtime.prompt("开始带读",{guideRequest:{step:{chapterIndex:0,part:0,totalParts:2}}});
+    await runtime.prompt("继续带读",{guideRequest:{}});
+    expect(guideStepResults(batches)[1].guide).toMatchObject({
+      from:{chapterIndex:0,block:2,paragraph:3},
+      to:{chapterIndex:0,block:2,paragraph:3},
+    });
+    // Regenerating the Continue turn keeps the same guard against rewinding to block 0.
+    await runtime.regenerate(2);
+    expect(guideStepResults(batches)[2].guide).toMatchObject({
+      from:{chapterIndex:0,block:2,paragraph:3},
+      to:{chapterIndex:0,block:2,paragraph:3},
+    });
+    // Explicit re-read (picked step) still restarts chapter 0 from block 0.
+    await runtime.prompt("带读：One",{guideRequest:{step:{chapterIndex:0,part:0,totalParts:2}}});
+    expect(guideStepResults(batches)[3].guide).toMatchObject({
+      from:{chapterIndex:0,block:0,paragraph:1},
+      to:{chapterIndex:0,block:1,paragraph:2},
+    });
+  });
+
   it("returns an error the model can act on, and takes no step",async()=>{
     const {runtime,batches}=setup(undefined,null,[takeStep({chapterIndex:9}),"没有这一章。","title"]);
     await runtime.openBook("book",new ArrayBuffer(1));

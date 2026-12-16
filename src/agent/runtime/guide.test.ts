@@ -386,6 +386,17 @@ describe("requestedGuideSpan", () => {
     expect(taken({ toBlock: 1 })).toMatchObject({ error: expect.stringContaining("never mid-chapter") });
     expect(taken({}, at(3, 2))).toEqual({ error: "The guide has reached the end of the book" });
   });
+
+  it("ignores echoed chapterIndex when continueFromCursor is true so Continue never rewinds to block 0", () => {
+    const continued = (request: Parameters<typeof requestedGuideSpan>[2], from: GuidePoint | null = cursor) => {
+      const result = requestedGuideSpan(toc, from, request, { continueFromCursor: true });
+      return "span" in result ? ends(result.span) : result;
+    };
+    expect(continued({ chapterIndex: 0 })).toEqual({ from: [0, 3], to: [0, 5] });
+    expect(continued({ chapterIndex: 0, toBlock: 4 })).toEqual({ from: [0, 3], to: [0, 4] });
+    expect(continued({ chapterIndex: 0, toChapterIndex: 0 })).toEqual({ from: [0, 3], to: [0, 5] });
+    expect(continued({ chapterIndex: 0, toChapterIndex: 2, toBlock: 1 })).toEqual({ from: [0, 3], to: [2, 1] });
+  });
 });
 
 describe("guidedPrompt", () => {

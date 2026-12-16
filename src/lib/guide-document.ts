@@ -1,19 +1,20 @@
-import { guideStepLabel, positionTitle } from "@/components/chat/GuideBar";
+import { guideStepLabel, guideStepPartLabel, positionTitle } from "@/components/chat/GuideBar";
 import type { GuideChapterProgress } from "@/agent/runtime/guide";
 import { ORIGINAL_STEP_REVISION_ID, ROOT_SIDE_THREAD_KEY } from "@/agent/sessions/pi-session";
-import type {
-  ActiveStepRevisionTarget,
-  AgentMessage,
-  AnchorBranchInfo,
-  AssistantBlock,
-  CompactionNotice,
-  GuideChapterDigestRecord,
-  GuideContextCutMarker,
-  GuideMemorySnapshot,
-  GuideStepPace,
-  RecordedGuideStep,
-  SideThreadSnapshot,
-  StepRevisionSnapshot,
+import {
+  isLegacyGuideStep,
+  type ActiveStepRevisionTarget,
+  type AgentMessage,
+  type AnchorBranchInfo,
+  type AssistantBlock,
+  type CompactionNotice,
+  type GuideChapterDigestRecord,
+  type GuideContextCutMarker,
+  type GuideMemorySnapshot,
+  type GuideStepPace,
+  type RecordedGuideStep,
+  type SideThreadSnapshot,
+  type StepRevisionSnapshot,
 } from "@/types/agent";
 
 export interface GuideSideQaNode {
@@ -56,6 +57,8 @@ export interface GuideStepNode {
   id: string;
   step: RecordedGuideStep;
   label: string;
+  /** 1-based sequential part number within its chapter run when the chapter spans multiple parts. */
+  partNumber?: number;
   chapterIndex: number;
   chapterTitle: string;
   endChapterIndex: number;
@@ -743,6 +746,32 @@ export function projectGuideDocument({
         steps: [step],
         sideThreads: [],
       });
+    }
+  }
+
+  // Normalize in-chapter step labels to sequential part numbers ("第 1 部分", "第 2 部分", …)
+  // whenever a chapter spans multiple parts, so natural section breaks never fracture a
+  // chapter's TOC or headers between part numbers and paragraph ranges.
+  for (const run of runs) {
+    if (run.steps.length > 1) {
+      let partNum = 0;
+      for (const step of run.steps) {
+        if (step.endChapterIndex !== run.chapterIndex) continue;
+        partNum += 1;
+        step.partNumber = partNum;
+        step.label = guideStepPartLabel(step.chapterTitle, partNum);
+      }
+    } else if (run.steps.length === 1) {
+      const only = run.steps[0];
+      const recorded = only.step;
+      const part = isLegacyGuideStep(recorded)
+        ? { index: recorded.part, total: recorded.totalParts }
+        : recorded.part;
+      if (part && part.total > 1 && only.endChapterIndex === run.chapterIndex) {
+        const partNum = part.index + 1;
+        only.partNumber = partNum;
+        only.label = guideStepPartLabel(only.chapterTitle, partNum);
+      }
     }
   }
 

@@ -969,4 +969,46 @@ describe("GuideWorkspace", () => {
     fireEvent.click(sameButton);
     await waitFor(() => expect(reviseStep).toHaveBeenCalledWith("a-1", {}));
   });
+
+  it("shows sequential 第 X 部分 labels in the outline TOC when a chapter splits into multiple steps", () => {
+    const step1: GuideStep = {
+      from: { chapterIndex: 0, chapterTitle: "第一章", block: 0, paragraph: 1 },
+      to: { chapterIndex: 0, chapterTitle: "第一章", block: 5, paragraph: 6 },
+      part: { index: 0, total: 3 },
+    };
+    // Section-break step without `part`
+    const step2: GuideStep = {
+      from: { chapterIndex: 0, chapterTitle: "第一章", block: 6, paragraph: 7 },
+      to: { chapterIndex: 0, chapterTitle: "第一章", block: 11, paragraph: 12 },
+    };
+    mockState = makeGuidedState({
+      messages: [
+        { role: "user", content: "开始带读：第一章", guideRequest: { step: step1 } },
+        {
+          role: "assistant",
+          content: "第一部分讲解。",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t1", tool: "guide_step", params: {}, done: true, guide: step1 } },
+            { type: "text", text: "第一部分讲解。" },
+          ],
+        },
+        { role: "user", content: "继续带读", guideRequest: {} },
+        {
+          role: "assistant",
+          content: "第二部分讲解。",
+          blocks: [
+            { type: "toolCall", toolCall: { toolCallId: "t2", tool: "guide_step", params: {}, done: true, guide: step2 } },
+            { type: "text", text: "第二部分讲解。" },
+          ],
+        },
+      ],
+      branchAnchors: ["u-1", "a-1", "u-2", "a-2"],
+    });
+
+    render(<GuideWorkspace bookId="book-1" variant="workspace" />);
+
+    expect(screen.getByTestId("chat-outline-tick-1").getAttribute("aria-label")).toContain("第 1 部分");
+    expect(screen.getByTestId("chat-outline-tick-3").getAttribute("aria-label")).toContain("第 2 部分");
+    expect(screen.getByTestId("chat-outline-tick-3").getAttribute("aria-label")).not.toContain("第 7–12 段");
+  });
 });

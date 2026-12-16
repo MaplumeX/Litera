@@ -658,11 +658,16 @@ export function guideRequestContext(
 ): string | null {
   const suffix = guideStepOptionsNote(options);
   if (!picked) {
-    return `The reader pressed Continue: take the next guided step with guide_step, without chapterIndex. Leave the end out for the default step, or end it at a natural break near the default end (such as the end of a section), then present it in the guided style.${suffix}`;
+    return `The reader pressed Continue: take the next guided step with guide_step, WITHOUT chapterIndex (passing chapterIndex restarts a chapter from block 0). Leave the end out for the default step, or pass only toBlock (or toChapterIndex) to end it at a natural break near the default end (such as the end of a section), then present it in the guided style.${suffix}`;
   }
   const request = guideStepRequestFor(toc, cursor, picked);
   if (!request) return null;
   return `The reader picked the next guided step: ${spanWhere(picked)}. Take it with guide_step ${JSON.stringify(request)}, then present it in the guided style.${suffix}`;
+}
+
+export interface RequestedGuideSpanOptions {
+  /** Continue turns always start right after `cursor`, ignoring any `chapterIndex` the model echoes. */
+  continueFromCursor?: boolean;
 }
 
 /**
@@ -675,11 +680,13 @@ export function requestedGuideSpan(
   toc: readonly BookTocEntry[],
   cursor: GuidePoint | null,
   request: GuideStepRequest,
+  options?: RequestedGuideSpanOptions,
 ): { span: GuideSpan } | { error: string } {
   const chapter = (index: number) => toc.find((entry) => entry.index === index);
-  if (request.chapterIndex !== undefined && !chapter(request.chapterIndex)) return { error: `No chapter with chapterIndex ${request.chapterIndex}` };
-  const start = request.chapterIndex !== undefined ? nextGuideSpan(toc, null, request.chapterIndex) : nextGuideSpan(toc, cursor);
-  if (!start) return { error: request.chapterIndex !== undefined ? `No text from chapterIndex ${request.chapterIndex} to the end of the book` : "The guide has reached the end of the book" };
+  const startChapterIndex = options?.continueFromCursor ? undefined : request.chapterIndex;
+  if (startChapterIndex !== undefined && !chapter(startChapterIndex)) return { error: `No chapter with chapterIndex ${startChapterIndex}` };
+  const start = startChapterIndex !== undefined ? nextGuideSpan(toc, null, startChapterIndex) : nextGuideSpan(toc, cursor);
+  if (!start) return { error: startChapterIndex !== undefined ? `No text from chapterIndex ${startChapterIndex} to the end of the book` : "The guide has reached the end of the book" };
   if (request.toBlock === undefined && request.toChapterIndex === undefined) return { span: start };
   const end = chapter(request.toChapterIndex ?? start.from.entry.index);
   if (!end) return { error: `No chapter with chapterIndex ${request.toChapterIndex}` };
