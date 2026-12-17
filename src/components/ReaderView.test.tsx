@@ -166,19 +166,98 @@ describe("ReaderView open restore", () => {
     consoleError.mockRestore();
   });
 
-  it("styles the renderer before the first section renders", async () => {
+  it("styles and configures columns/flow on the renderer before the first section renders", async () => {
     const calls: string[] = [];
     openImpl = (view) => {
       (view as unknown as { renderer: unknown }).renderer = {
         setStyles: (css: string) => calls.push(`setStyles:${css}`),
+        setAttribute: (name: string, value: string) => calls.push(`setAttribute:${name}=${value}`),
       };
     };
     initImpl = async () => {
       calls.push("init");
     };
-    render(<ReaderView fileData={fileData} stylesCss="body { font-family: Reader; }" />);
+    render(
+      <ReaderView
+        fileData={fileData}
+        stylesCss="body { font-family: Reader; }"
+        columnCount={1}
+        flow="paginated"
+      />,
+    );
     await waitFor(() => expect(calls).toContain("init"));
-    expect(calls[0]).toBe("setStyles:body { font-family: Reader; }");
+    expect(calls).toEqual([
+      "setStyles:body { font-family: Reader; }",
+      "setAttribute:max-column-count=1",
+      "setAttribute:flow=paginated",
+      "init",
+    ]);
+  });
+
+  it("stabilizes rectless cover CFI anchors returned by resolveNavigation", async () => {
+    const coverDoc = new DOMParser().parseFromString(
+      '<!DOCTYPE html><html><head></head><body><div><img src="cover.jpg"/></div></body></html>',
+      "text/html",
+    );
+    const div = coverDoc.querySelector("div")!;
+    const img = coverDoc.querySelector("img")!;
+    const rect = { left: 0, top: 0, right: 400, bottom: 600, width: 400, height: 600 } as DOMRect;
+    img.getClientRects = vi.fn(() => Object.assign([rect], { item: () => rect }) as unknown as DOMRectList);
+    const rectless = coverDoc.createRange();
+    rectless.setStart(div, 0);
+    rectless.setEnd(img, 0);
+    rectless.getClientRects = vi.fn(() => Object.assign([], { item: () => null }) as unknown as DOMRectList);
+
+    resolveImpl = () => ({ index: 0, anchor: () => rectless });
+
+    let resolvedAnchor: unknown;
+    initImpl = async ({ lastLocation }) => {
+      const resolved = viewEl().resolveNavigation(String(lastLocation)) as {
+        anchor: (doc: Document) => unknown;
+      };
+      resolvedAnchor = resolved.anchor(coverDoc);
+    };
+
+    render(<ReaderView fileData={fileData} initialCfi="epubcfi(/6/2!/4/2,,/2)" />);
+    await waitFor(() => expect(resolvedAnchor).toBe(img));
+  });
+
+  it("repairs rectless media-only anchors on reading relocations without firing onUserRelocate", async () => {
+    const coverDoc = new DOMParser().parseFromString(
+      '<!DOCTYPE html><html><head></head><body><div><img src="cover.jpg"/></div></body></html>',
+      "text/html",
+    );
+    const div = coverDoc.querySelector("div")!;
+    const img = coverDoc.querySelector("img")!;
+    const rect = { left: 0, top: 0, right: 400, bottom: 600, width: 400, height: 600 } as DOMRect;
+    img.getClientRects = vi.fn(() => Object.assign([rect], { item: () => rect }) as unknown as DOMRectList);
+    const rectless = coverDoc.createRange();
+    rectless.setStart(div, 0);
+    rectless.setEnd(img, 0);
+    rectless.getClientRects = vi.fn(() => Object.assign([], { item: () => null }) as unknown as DOMRectList);
+
+    const renderer = new EventTarget() as EventTarget & {
+      scrollToAnchor: ReturnType<typeof vi.fn>;
+    };
+    renderer.scrollToAnchor = vi.fn(() => {
+      viewEl().dispatchEvent(new CustomEvent("relocate", { detail: { index: 0, fraction: 0 } }));
+    });
+    openImpl = (view) => {
+      (view as unknown as { renderer: unknown }).renderer = renderer;
+    };
+    const onBookReady = vi.fn();
+    const onUserRelocate = vi.fn();
+    render(<ReaderView fileData={fileData} onBookReady={onBookReady} onUserRelocate={onUserRelocate} />);
+    await waitFor(() => expect(onBookReady).toHaveBeenCalled());
+
+    act(() => {
+      renderer.dispatchEvent(
+        new CustomEvent("relocate", { detail: { reason: "snap", index: 0, range: rectless } }),
+      );
+    });
+
+    expect(renderer.scrollToAnchor).toHaveBeenCalledWith(img, false);
+    expect(onUserRelocate).not.toHaveBeenCalled();
   });
 });
 
