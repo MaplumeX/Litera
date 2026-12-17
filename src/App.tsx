@@ -1112,6 +1112,8 @@ function App() {
                 keysDisabled={bookHidden}
                 onUserRelocate={tts.onUserRelocate}
                 stylesCss={session.stylesCss}
+                columnCount={styleState.columnCount}
+                flow={session.readerFlow}
               />
             )}
             {kosync.prompt && (

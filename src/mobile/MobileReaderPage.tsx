@@ -441,6 +441,8 @@ export function MobileReaderPage({
             onHistoryChange={session.setReaderHistory}
             keysDisabled={snap === "full" || searching}
             stylesCss={session.stylesCss}
+            columnCount={session.styleState.columnCount}
+            flow={session.readerFlow}
             onMiddleTap={() => {
               // Hiding the toolbars puts the "Aa" settings away with them.
               if (panel === "settings") onPanelChange(null);

@@ -26,6 +26,7 @@ import {
   type WheelPagingState,
 } from "@/lib/reader-paging";
 import type { ReaderFlow } from "@/lib/reader-flow";
+import { stabilizeReaderAnchor, wrapResolvedNavigation } from "@/lib/reader-anchor";
 import { hideUntilFontsReady } from "@/lib/reader-font-gate";
 import { markReaderBoxes, markReaderAlignments } from "@/lib/reader-boxes";
 import { markReaderFigures } from "@/lib/reader-figures";
@@ -120,6 +121,7 @@ type FoliateRenderer = EventTarget & {
   start?: number;
   size?: number;
   page?: number;
+  scrollToAnchor?: (anchor: Range | Element | number, select?: boolean) => void | Promise<void>;
 };
 
 export interface TocItem {
@@ -228,6 +230,10 @@ interface ReaderViewProps {
   onReaderActivity?: () => void;
   /** Reader CSS (font/theme) to inject into footnote popup inner views. */
   stylesCss?: string;
+  /** Maximum columns per spread in paginated flow, applied before first render. */
+  columnCount?: number;
+  /** Paginated vs. continuous scrolled flow, applied before first render. */
+  flow?: ReaderFlow;
   /** A Guided session's marks: paragraphs read and at the Guide cursor. */
   guideMarks?: GuidePageMarks | null;
   /** Open a floating PageGuideCard for an already-guided paragraph in the Book pane. */
@@ -389,6 +395,8 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
       onUserRelocate,
       onReaderActivity,
       stylesCss,
+      columnCount,
+      flow,
       guideMarks,
       onViewGuideCard,
       onMiddleTap,
@@ -465,6 +473,10 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
     const guideHoverHideTimerRef = useRef<number | null>(null);
     const stylesCssRef = useRef(stylesCss);
     stylesCssRef.current = stylesCss;
+    const columnCountRef = useRef(columnCount);
+    columnCountRef.current = columnCount;
+    const flowRef = useRef(flow);
+    flowRef.current = flow;
     const onMiddleTapRef = useRef(onMiddleTap);
     onMiddleTapRef.current = onMiddleTap;
     const footnoteInnerViewRef = useRef<FoliateInnerView | null>(null);
@@ -575,6 +587,15 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
       el.style.height = "100%";
       containerRef.current.appendChild(el);
       viewRef.current = el;
+
+      const viewObj = el as unknown as {
+        resolveNavigation?: (target: unknown) => unknown;
+      };
+      if (typeof viewObj.resolveNavigation === "function") {
+        const originalResolve = viewObj.resolveNavigation.bind(el);
+        viewObj.resolveNavigation = (target: unknown) =>
+          wrapResolvedNavigation(originalResolve(target));
+      }
 
       const handleRelocate = (e: Event) => {
         const detail = (e as CustomEvent<RelocateDetail>).detail;
@@ -1211,7 +1232,7 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
       let renderer: FoliateRenderer | null = null;
       // The renderer's relocate carries why it moved; the view's does not.
       const handleRendererRelocate = (e: Event) => {
-        const detail = (e as CustomEvent<{ reason?: string; index?: number }>).detail;
+        const detail = (e as CustomEvent<{ reason?: string; index?: number; range?: Range }>).detail;
         const r = e.currentTarget as FoliateRenderer;
         const mark = {
           index: detail?.index ?? 0,
@@ -1219,8 +1240,22 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
         };
         const from = readOnRef.current.mark;
         readOnRef.current.mark = mark;
-        if (from && READING_REASONS.has(detail?.reason ?? "")) {
+        const isReadingReason = READING_REASONS.has(detail?.reason ?? "");
+        if (from && isReadingReason) {
           addReadOnScreens(screensBetween(from, mark));
+        }
+        // Reading relocations overwrite paginator's `#anchor` with `detail.range`.
+        // Replace a rectless media-only range immediately so subsequent resizes
+        // or column-count changes can still re-center the page.
+        if (isReadingReason && detail?.range && r.scrollToAnchor) {
+          const fixed = stabilizeReaderAnchor(detail.range);
+          if (fixed) {
+            suppressUserRelocateRef.current += 1;
+            const done = () => {
+              suppressUserRelocateRef.current = Math.max(0, suppressUserRelocateRef.current - 1);
+            };
+            void Promise.resolve(r.scrollToAnchor(fixed, false)).then(done, done);
+          }
         }
       };
       const view = viewRef.current as unknown as {
@@ -1241,12 +1276,25 @@ export const ReaderView = forwardRef<ReaderViewHandle, ReaderViewProps>(
       view
         .open(file)
         .then(async () => {
-          // Style the fresh renderer before init renders the first section;
-          // otherwise that section shows the book's own fonts until onBookReady.
+          // Configure the fresh renderer before init renders the first section;
+          // otherwise it lays out with foliate's defaults until onBookReady,
+          // causing style flashes and stale scroll offsets on column/flow change.
+          const initRenderer = (view as unknown as {
+            renderer?: {
+              setStyles?: (c: string) => void;
+              setAttribute?: (name: string, value: string) => void;
+            };
+          }).renderer;
           const css = stylesCssRef.current;
-          if (css) {
-            (view as unknown as { renderer?: { setStyles?: (c: string) => void } })
-              .renderer?.setStyles?.(css);
+          if (css) initRenderer?.setStyles?.(css);
+          if (columnCountRef.current != null) {
+            const spec = TYPOGRAPHY_RANGES.columnCount;
+            const n = clampSnap(columnCountRef.current, spec.min, spec.max, spec.step);
+            initRenderer?.setAttribute?.("max-column-count", String(n));
+          }
+          if (flowRef.current) {
+            scrolledRef.current = flowRef.current === "scrolled";
+            initRenderer?.setAttribute?.("flow", flowRef.current);
           }
           const restoreFraction = async () => {
             if (fractionToRestore != null && fractionToRestore > 0) {
