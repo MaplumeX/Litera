@@ -1,6 +1,6 @@
 [package]
 name = "litera"
-version = "0.8.12"
+version = "0.8.13"
 description = "Agent-Enhanced EPUB Reader"
 authors = ["you"]
 license = "MIT"
