@@ -162,32 +162,47 @@ export function saveLibrarySidebarCollapsed(collapsed: boolean): void {
 export const LIBRARY_SIDEBAR_WIDTH_KEY = "litera.librarySidebarWidth";
 export const LIBRARY_SIDEBAR_WIDTH_DEFAULT = 208;
 export const LIBRARY_SIDEBAR_WIDTH_MIN = 160;
+export const LIBRARY_SIDEBAR_WIDTH_DEFAULT_MACOS = 232;
+export const LIBRARY_SIDEBAR_WIDTH_MIN_MACOS = 224;
 export const LIBRARY_SIDEBAR_WIDTH_MAX = 360;
 
 /** Clamp a docked sidebar width (px) to its allowed range. */
-export function clampLibrarySidebarWidth(width: number): number {
-  if (!Number.isFinite(width)) return LIBRARY_SIDEBAR_WIDTH_DEFAULT;
+export function clampLibrarySidebarWidth(
+  width: number,
+  minWidth = LIBRARY_SIDEBAR_WIDTH_MIN,
+  defaultWidth = LIBRARY_SIDEBAR_WIDTH_DEFAULT,
+): number {
+  if (!Number.isFinite(width)) return defaultWidth;
   return Math.min(
-    Math.max(Math.round(width), LIBRARY_SIDEBAR_WIDTH_MIN),
+    Math.max(Math.round(width), minWidth),
     LIBRARY_SIDEBAR_WIDTH_MAX,
   );
 }
 
-export function loadLibrarySidebarWidth(): number {
+export function loadLibrarySidebarWidth(
+  minWidth = LIBRARY_SIDEBAR_WIDTH_MIN,
+  defaultWidth = LIBRARY_SIDEBAR_WIDTH_DEFAULT,
+): number {
   try {
-    if (typeof localStorage === "undefined") return LIBRARY_SIDEBAR_WIDTH_DEFAULT;
+    if (typeof localStorage === "undefined") return defaultWidth;
     const raw = localStorage.getItem(LIBRARY_SIDEBAR_WIDTH_KEY);
-    if (raw == null) return LIBRARY_SIDEBAR_WIDTH_DEFAULT;
-    return clampLibrarySidebarWidth(Number.parseInt(raw, 10));
+    if (raw == null) return defaultWidth;
+    return clampLibrarySidebarWidth(Number.parseInt(raw, 10), minWidth, defaultWidth);
   } catch {
-    return LIBRARY_SIDEBAR_WIDTH_DEFAULT;
+    return defaultWidth;
   }
 }
 
-export function saveLibrarySidebarWidth(width: number): void {
+export function saveLibrarySidebarWidth(
+  width: number,
+  minWidth = LIBRARY_SIDEBAR_WIDTH_MIN,
+): void {
   try {
     if (typeof localStorage === "undefined") return;
-    localStorage.setItem(LIBRARY_SIDEBAR_WIDTH_KEY, String(clampLibrarySidebarWidth(width)));
+    localStorage.setItem(
+      LIBRARY_SIDEBAR_WIDTH_KEY,
+      String(clampLibrarySidebarWidth(width, minWidth)),
+    );
   } catch {
     // private mode / quota
   }

@@ -13,6 +13,7 @@ import { Tip } from "@/components/ui/tooltip";
 import {
   WindowControls,
   titlebarClassName,
+  useMacFullscreen,
   useTitlebarWindowDrag,
 } from "@/components/WindowControls";
 import {
@@ -104,6 +105,7 @@ const READER_PILL_CLASS =
 
 function App() {
   const { t } = useT();
+  const macFullscreen = useMacFullscreen();
   const titlebarDrag = useTitlebarWindowDrag();
   const syncScheduler = useSyncScheduler();
   useAutoUpdateCheck();
@@ -877,6 +879,7 @@ function App() {
           onOpenBook={handleOpenBook}
           openingBookId={session.openingBookId}
           onOpenSettings={() => setSettingsOpen(true)}
+          macFullscreen={macFullscreen}
           appNotices={
             <>
               {appNotices}
@@ -919,7 +922,7 @@ function App() {
       <header
         data-reader-chrome
         className={cn(
-          titlebarClassName({ bordered: false }),
+          titlebarClassName({ bordered: false, trafficLightInset: !macFullscreen }),
           chromeFadeClass,
           floatingChrome && "absolute inset-x-0 top-0 z-40",
         )}

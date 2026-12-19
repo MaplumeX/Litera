@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import {
   WindowControls,
   titlebarClassName,
+  useMacFullscreen,
   useTitlebarWindowDrag,
 } from "@/components/WindowControls";
 import { BookOpen, PanelLeft, Plus, Settings, X } from "lucide-react";
@@ -41,6 +42,9 @@ import { detectDesktopOs } from "@/lib/platform";
 import type { LibraryStatusFilter } from "@/lib/library-shelf";
 import {
   clampLibrarySidebarWidth,
+  LIBRARY_SIDEBAR_WIDTH_DEFAULT_MACOS,
+  LIBRARY_SIDEBAR_WIDTH_MIN,
+  LIBRARY_SIDEBAR_WIDTH_MIN_MACOS,
   loadLibrarySidebarCollapsed,
   loadLibrarySidebarWidth,
   saveLibrarySidebarCollapsed,
@@ -53,6 +57,8 @@ interface LibraryViewProps {
   onOpenBook: (bookId: string) => void | Promise<void>;
   openingBookId?: string | null;
   onOpenSettings: () => void;
+  /** Override macOS native fullscreen detection (used by App and tests). */
+  macFullscreen?: boolean;
   /** Notices from outside the shelf, floated in the same stack as its own. */
   appNotices?: ReactNode;
 }
@@ -99,8 +105,20 @@ function useWideWindow(): boolean {
   return wide;
 }
 
-export function LibraryView({ onOpenBook, openingBookId = null, onOpenSettings, appNotices }: LibraryViewProps) {
+export function LibraryView({
+  onOpenBook,
+  openingBookId = null,
+  onOpenSettings,
+  macFullscreen: macFullscreenProp,
+  appNotices,
+}: LibraryViewProps) {
   const { t } = useT();
+  const isMac = detectDesktopOs() === "macos";
+  const macFullscreen = useMacFullscreen(macFullscreenProp);
+  const showTrafficLights = isMac && !macFullscreen;
+  const sidebarMinWidth = showTrafficLights
+    ? LIBRARY_SIDEBAR_WIDTH_MIN_MACOS
+    : LIBRARY_SIDEBAR_WIDTH_MIN;
   const titlebarDrag = useTitlebarWindowDrag();
   const searchRef = useRef<HTMLInputElement>(null);
   const shelf = useLibraryShelf({ openingBookId });
@@ -163,7 +181,13 @@ export function LibraryView({ onOpenBook, openingBookId = null, onOpenSettings, 
   } = shelf;
   const wide = useWideWindow();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadLibrarySidebarCollapsed);
-  const [sidebarWidth, setSidebarWidth] = useState(loadLibrarySidebarWidth);
+  const [sidebarWidth, setSidebarWidth] = useState(() =>
+    loadLibrarySidebarWidth(
+      isMac ? LIBRARY_SIDEBAR_WIDTH_MIN_MACOS : LIBRARY_SIDEBAR_WIDTH_MIN,
+      isMac ? LIBRARY_SIDEBAR_WIDTH_DEFAULT_MACOS : undefined,
+    ),
+  );
+  const effectiveSidebarWidth = Math.max(sidebarWidth, sidebarMinWidth);
   const sidebarResizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
@@ -230,26 +254,37 @@ export function LibraryView({ onOpenBook, openingBookId = null, onOpenSettings, 
   const startSidebarResize = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
-      sidebarResizeRef.current = { startX: e.clientX, startWidth: sidebarWidth };
+      sidebarResizeRef.current = { startX: e.clientX, startWidth: effectiveSidebarWidth };
       e.currentTarget.setPointerCapture?.(e.pointerId);
     },
-    [sidebarWidth],
+    [effectiveSidebarWidth],
   );
 
-  const onSidebarResizeMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    const state = sidebarResizeRef.current;
-    if (!state) return;
-    setSidebarWidth(clampLibrarySidebarWidth(state.startWidth + e.clientX - state.startX));
-  }, []);
+  const onSidebarResizeMove = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      const state = sidebarResizeRef.current;
+      if (!state) return;
+      setSidebarWidth(
+        clampLibrarySidebarWidth(state.startWidth + e.clientX - state.startX, sidebarMinWidth),
+      );
+    },
+    [sidebarMinWidth],
+  );
 
-  const endSidebarResize = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    const state = sidebarResizeRef.current;
-    if (!state) return;
-    sidebarResizeRef.current = null;
-    const next = clampLibrarySidebarWidth(state.startWidth + e.clientX - state.startX);
-    setSidebarWidth(next);
-    saveLibrarySidebarWidth(next);
-  }, []);
+  const endSidebarResize = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      const state = sidebarResizeRef.current;
+      if (!state) return;
+      sidebarResizeRef.current = null;
+      const next = clampLibrarySidebarWidth(
+        state.startWidth + e.clientX - state.startX,
+        sidebarMinWidth,
+      );
+      setSidebarWidth(next);
+      saveLibrarySidebarWidth(next, sidebarMinWidth);
+    },
+    [sidebarMinWidth],
+  );
 
   const cancelSidebarResize = useCallback(() => {
     const state = sidebarResizeRef.current;
@@ -331,6 +366,7 @@ export function LibraryView({ onOpenBook, openingBookId = null, onOpenSettings, 
   // The sidebar runs the window's full height when docked, so the window's
   // brand row moves into it; otherwise the titlebar carries it.
   const sidebarDocked = loaded && wide && !sidebarCollapsed;
+  const headerAboveCard = isMac && !sidebarDocked;
   const brand = (
     <>
       <Button
@@ -351,7 +387,7 @@ export function LibraryView({ onOpenBook, openingBookId = null, onOpenSettings, 
         <BookOpen className="size-3" />
       </span>
       <h1
-        className="select-none text-sm font-medium"
+        className="min-w-0 select-none truncate text-sm font-medium"
         data-titlebar-drag
         {...titlebarDrag}
       >
@@ -365,116 +401,88 @@ export function LibraryView({ onOpenBook, openingBookId = null, onOpenSettings, 
     </>
   );
 
-  return (
-    <div className="relative flex min-h-0 flex-1">
-      {sidebarDocked && (
-        <>
-          <LibrarySidebar
-            {...sidebarProps}
-            width={sidebarWidth}
-            header={
-              <div className={cn(titlebarClassName({ bordered: false }), "gap-2")}>
-                {brand}
-              </div>
-            }
-          />
+  const titlebar = (
+    <header
+      className={titlebarClassName({
+        bordered: false,
+        trafficLightInset: !sidebarDocked && !macFullscreen,
+      })}
+    >
+      <div className="flex min-w-0 flex-1 basis-0 items-center gap-2 self-stretch">
+        {sidebarDocked ? (
           <div
-            className="absolute inset-y-0 z-10 w-1.5 cursor-col-resize touch-none select-none bg-transparent hover:bg-primary/20"
-            style={{ left: sidebarWidth - 3 }}
-            role="separator"
-            aria-orientation="vertical"
-            aria-label={t("library.resizeSidebar")}
-            onPointerDown={startSidebarResize}
-            onPointerMove={onSidebarResizeMove}
-            onPointerUp={endSidebarResize}
-            onPointerCancel={cancelSidebarResize}
+            className="min-h-0 min-w-0 flex-1 select-none self-stretch"
+            data-titlebar-drag
+            {...titlebarDrag}
           />
-        </>
-      )}
-
-      {/* The content floats on the window's base tone; the sidebar sits directly on it. */}
-      <div
-        className={cn(
-          "m-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-background shadow-soft",
-          sidebarDocked && "ml-0",
+        ) : (
+          brand
         )}
-      >
-        <header
-          className={titlebarClassName({
-            bordered: false,
-            trafficLightInset: !sidebarDocked,
-          })}
+      </div>
+      <div className="relative w-full min-w-32 max-w-md">
+        <Input
+          ref={searchRef}
+          type="text"
+          placeholder={t("library.searchPlaceholder")}
+          value={search}
+          onChange={(e) => {
+            // Searching is about the shelf: go back to where the results are.
+            setStatsOpen(false);
+            setSearch(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && e.currentTarget.value) {
+              e.preventDefault();
+              setSearch("");
+            }
+          }}
+          className={cn(
+            "peer h-8 w-full rounded-lg border-transparent pr-14 focus-visible:bg-background dark:bg-muted dark:focus-visible:bg-background",
+            headerAboveCard ? "bg-background/85 shadow-soft" : "bg-muted shadow-none",
+          )}
+        />
+        {search ? (
+          <button
+            type="button"
+            className="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={t("library.clearSearch")}
+            onClick={() => {
+              setSearch("");
+              searchRef.current?.focus();
+            }}
+          >
+            <X className="size-3.5" />
+          </button>
+        ) : (
+          <kbd
+            className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border bg-muted px-1.5 font-sans text-2xs text-muted-foreground peer-focus:hidden"
+            aria-hidden
+          >
+            {isMac ? "⌘F" : "Ctrl F"}
+          </kbd>
+        )}
+      </div>
+      <div className="flex flex-1 basis-0 items-center justify-end gap-2 self-stretch">
+        <div
+          className="min-h-0 min-w-0 flex-1 select-none self-stretch"
+          data-titlebar-drag
+          {...titlebarDrag}
+        />
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          onClick={onOpenSettings}
+          aria-label={t("library.settings")}
         >
-          <div className="flex flex-1 basis-0 items-center gap-2 self-stretch">
-            {sidebarDocked ? (
-              <div
-                className="min-h-0 min-w-0 flex-1 select-none self-stretch"
-                data-titlebar-drag
-                {...titlebarDrag}
-              />
-            ) : (
-              brand
-            )}
-          </div>
-          <div className="relative w-full min-w-32 max-w-md">
-            <Input
-              ref={searchRef}
-              type="text"
-              placeholder={t("library.searchPlaceholder")}
-              value={search}
-              onChange={(e) => {
-                // Searching is about the shelf: go back to where the results are.
-                setStatsOpen(false);
-                setSearch(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape" && e.currentTarget.value) {
-                  e.preventDefault();
-                  setSearch("");
-                }
-              }}
-              className="peer h-8 w-full rounded-lg border-transparent bg-muted pr-14 shadow-none focus-visible:bg-background dark:bg-muted dark:focus-visible:bg-background"
-            />
-            {search ? (
-              <button
-                type="button"
-                className="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label={t("library.clearSearch")}
-                onClick={() => {
-                  setSearch("");
-                  searchRef.current?.focus();
-                }}
-              >
-                <X className="size-3.5" />
-              </button>
-            ) : (
-              <kbd
-                className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border bg-muted px-1.5 font-sans text-2xs text-muted-foreground peer-focus:hidden"
-                aria-hidden
-              >
-                {detectDesktopOs() === "macos" ? "⌘F" : "Ctrl F"}
-              </kbd>
-            )}
-          </div>
-          <div className="flex flex-1 basis-0 items-center justify-end gap-2 self-stretch">
-            <div
-              className="min-h-0 min-w-0 flex-1 select-none self-stretch"
-              data-titlebar-drag
-              {...titlebarDrag}
-            />
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              onClick={onOpenSettings}
-              aria-label={t("library.settings")}
-            >
-              <Settings />
-            </Button>
-            <WindowControls />
-          </div>
-        </header>
+          <Settings />
+        </Button>
+        <WindowControls />
+      </div>
+    </header>
+  );
 
-        <div className="relative flex min-h-0 flex-1">
+  const shelfBody = (
+    <div className="relative flex min-h-0 flex-1">
           {loaded && !wide && drawerOpen && (
             <div
               role="dialog"
@@ -633,7 +641,59 @@ export function LibraryView({ onOpenBook, openingBookId = null, onOpenSettings, 
             </div>
           </div>
         </div>
-      </div>
+  );
+
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      {sidebarDocked && (
+        <>
+          <LibrarySidebar
+            {...sidebarProps}
+            width={effectiveSidebarWidth}
+            header={
+              <div
+                className={cn(
+                  titlebarClassName({ bordered: false, trafficLightInset: !macFullscreen }),
+                  "min-w-0 gap-2 overflow-hidden pr-2",
+                )}
+              >
+                {brand}
+              </div>
+            }
+          />
+          <div
+            className="absolute inset-y-0 z-10 w-1.5 cursor-col-resize touch-none select-none bg-transparent hover:bg-primary/20"
+            style={{ left: effectiveSidebarWidth - 3 }}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t("library.resizeSidebar")}
+            onPointerDown={startSidebarResize}
+            onPointerMove={onSidebarResizeMove}
+            onPointerUp={endSidebarResize}
+            onPointerCancel={cancelSidebarResize}
+          />
+        </>
+      )}
+
+      {/* The content floats on the window's base tone; the sidebar sits directly on it. */}
+      {headerAboveCard ? (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {titlebar}
+          <div className="mx-2 mb-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-background shadow-soft">
+            {shelfBody}
+          </div>
+        </div>
+      ) : (
+        <div
+          className={cn(
+            "m-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-background shadow-soft",
+            sidebarDocked && "ml-0",
+          )}
+        >
+          {titlebar}
+          {shelfBody}
+        </div>
+      )}
 
       <NoticeStack>
         {appNotices}

@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+let resizedHandler: (() => void) | undefined;
+const unlistenResized = vi.fn();
 
 const windowApi = {
   minimize: vi.fn(async () => {}),
@@ -8,6 +11,11 @@ const windowApi = {
   startDragging: vi.fn(async () => {}),
   close: vi.fn(async () => {}),
   destroy: vi.fn(async () => {}),
+  isFullscreen: vi.fn(async () => false),
+  onResized: vi.fn(async (handler: () => void) => {
+    resizedHandler = handler;
+    return unlistenResized;
+  }),
 };
 
 vi.mock("@tauri-apps/api/window", () => ({
@@ -17,9 +25,15 @@ vi.mock("@tauri-apps/api/window", () => ({
 import {
   shouldStartTitlebarDrag,
   titlebarClassName,
+  useMacFullscreen,
   useTitlebarWindowDrag,
   WindowControls,
 } from "./WindowControls";
+
+function MacFullscreenProbe({ override }: { override?: boolean }) {
+  const fullscreen = useMacFullscreen(override);
+  return <div data-testid="mac-fullscreen">{String(fullscreen)}</div>;
+}
 
 function TitlebarDragTarget() {
   const drag = useTitlebarWindowDrag();
@@ -44,11 +58,18 @@ function mockUserAgent(ua: string) {
 }
 
 beforeEach(() => {
+  resizedHandler = undefined;
+  unlistenResized.mockClear();
   windowApi.minimize.mockClear();
   windowApi.toggleMaximize.mockClear();
   windowApi.startDragging.mockClear();
   windowApi.close.mockClear();
   windowApi.destroy.mockClear();
+  windowApi.isFullscreen.mockReset().mockResolvedValue(false);
+  windowApi.onResized.mockReset().mockImplementation(async (handler: () => void) => {
+    resizedHandler = handler;
+    return unlistenResized;
+  });
 });
 
 afterEach(() => {
@@ -98,7 +119,11 @@ describe("titlebar helpers", () => {
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
     );
     expect(titlebarClassName()).toContain("h-12");
-    expect(titlebarClassName()).toContain("pl-[72px]");
+    expect(titlebarClassName()).toContain("min-h-[48px]");
+    expect(titlebarClassName()).toContain("pl-[84px]");
+    expect(titlebarClassName({ trafficLightInset: false })).toContain("px-4");
+    expect(titlebarClassName({ trafficLightInset: false })).not.toContain("pl-[84px]");
+    expect(titlebarClassName({ trafficLightInset: false })).not.toContain("min-h-[48px]");
   });
 
   it("keeps default horizontal padding off macOS", () => {
@@ -106,7 +131,7 @@ describe("titlebar helpers", () => {
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)",
     );
     expect(titlebarClassName()).toContain("px-4");
-    expect(titlebarClassName()).not.toContain("pl-[72px]");
+    expect(titlebarClassName()).not.toContain("pl-[84px]");
   });
 
   it("starts a titlebar drag at the 4px threshold", () => {
@@ -229,5 +254,41 @@ describe("titlebar helpers", () => {
     fireEvent.pointerMove(target, { pointerId: 1, clientX: 20, clientY: 10 });
     expect(windowApi.startDragging).not.toHaveBeenCalled();
     expect(windowApi.toggleMaximize).not.toHaveBeenCalled();
+  });
+});
+
+describe("useMacFullscreen", () => {
+  it("reports initial fullscreen state and updates on resize events on macOS", async () => {
+    mockUserAgent(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+    );
+    windowApi.isFullscreen.mockResolvedValue(true);
+    const { getByTestId, unmount } = render(<MacFullscreenProbe />);
+
+    await waitFor(() => {
+      expect(getByTestId("mac-fullscreen").textContent).toBe("true");
+    });
+    expect(windowApi.onResized).toHaveBeenCalledTimes(1);
+
+    windowApi.isFullscreen.mockResolvedValue(false);
+    await act(async () => {
+      resizedHandler?.();
+    });
+    await waitFor(() => {
+      expect(getByTestId("mac-fullscreen").textContent).toBe("false");
+    });
+
+    unmount();
+    expect(unlistenResized).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips window IPC off macOS", () => {
+    mockUserAgent(
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)",
+    );
+    const { getByTestId } = render(<MacFullscreenProbe />);
+    expect(getByTestId("mac-fullscreen").textContent).toBe("false");
+    expect(windowApi.isFullscreen).not.toHaveBeenCalled();
+    expect(windowApi.onResized).not.toHaveBeenCalled();
   });
 });

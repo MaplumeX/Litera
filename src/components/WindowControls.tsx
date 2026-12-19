@@ -1,5 +1,5 @@
 import type { PointerEvent } from "react";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minus, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export const TITLEBAR_DRAG_THRESHOLD_PX = 4;
+export const MACOS_TRAFFIC_LIGHT_INSET_CLASS = "pl-[84px]";
 const DOUBLE_CLICK_WINDOW_MS = 500;
 const DOUBLE_CLICK_DISTANCE_SQ_PX = 100; // 10px
 
@@ -36,11 +37,72 @@ export function titlebarClassName({
   bordered = true,
   trafficLightInset = true,
 }: TitlebarClassOptions = {}): string {
+  const needsMacInset = trafficLightInset && detectDesktopOs() === "macos";
   return cn(
     "flex h-12 shrink-0 items-center gap-3",
     bordered && "border-b",
-    trafficLightInset && detectDesktopOs() === "macos" ? "pl-[72px] pr-4" : "px-4",
+    needsMacInset ? `${MACOS_TRAFFIC_LIGHT_INSET_CLASS} min-h-[48px] pr-4` : "px-4",
   );
+}
+
+export function useMacFullscreen(override?: boolean): boolean {
+  const isMac = detectDesktopOs() === "macos";
+  const [fullscreen, setFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (override !== undefined || !isMac) {
+      setFullscreen(false);
+      return;
+    }
+
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    let win: ReturnType<typeof getCurrentWindow>;
+    try {
+      win = getCurrentWindow();
+    } catch {
+      return;
+    }
+
+    const sync = () => {
+      if (!win || typeof win.isFullscreen !== "function") return;
+      try {
+        void Promise.resolve(win.isFullscreen()).then(
+          (value) => {
+            if (!disposed) setFullscreen(Boolean(value));
+          },
+          () => {},
+        );
+      } catch {
+        // Ignore unavailable window API in tests or non-Tauri contexts.
+      }
+    };
+
+    sync();
+
+    if (win && typeof win.onResized === "function") {
+      try {
+        void Promise.resolve(win.onResized(sync)).then(
+          (fn) => {
+            if (disposed) fn?.();
+            else unlisten = fn;
+          },
+          () => {},
+        );
+      } catch {
+        // Ignore unavailable listener API in tests or non-Tauri contexts.
+      }
+    }
+
+    window.addEventListener("resize", sync);
+    return () => {
+      disposed = true;
+      unlisten?.();
+      window.removeEventListener("resize", sync);
+    };
+  }, [isMac, override]);
+
+  return override !== undefined ? override : isMac && fullscreen;
 }
 
 export function shouldStartTitlebarDrag(dx: number, dy: number): boolean {
