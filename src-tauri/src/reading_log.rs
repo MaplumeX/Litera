@@ -9,12 +9,11 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
-use crate::library::{atomic_write, LibraryStore};
+use crate::library::{atomic_write, is_valid_reader_mode, LibraryStore};
 use crate::sync::{ensure_device_id, sync_root};
 
 const SCHEMA_VERSION: u32 = 1;
 const READING_LOG_DIR: &str = "reading-log";
-const VALID_MODES: [&str; 2] = ["reader", "agent"];
 
 /// Serializes read-modify-write of this device's log file.
 static READING_LOG_LOCK: Mutex<()> = Mutex::new(());
@@ -71,7 +70,7 @@ fn validate(sitting: &Sitting) -> AppResult<()> {
     if sitting.id.is_empty() || sitting.book_id.is_empty() {
         return Err(invalid("missing id"));
     }
-    if !VALID_MODES.contains(&sitting.mode.as_str()) {
+    if !is_valid_reader_mode(&sitting.mode) {
         return Err(invalid("unknown mode"));
     }
     if chrono::DateTime::parse_from_rfc3339(&sitting.start).is_err() {
@@ -471,6 +470,31 @@ mod tests {
             assert_eq!(kept.len(), 1);
             assert_eq!(fs::read_to_string(&kept[0]).unwrap(), bad);
         }
+    }
+
+    #[test]
+    fn accepts_all_reader_modes() {
+        let dir = tempdir().unwrap();
+        for (id, mode) in [("r", "reader"), ("g", "guide"), ("a", "agent")] {
+            upsert_sitting(
+                dir.path(),
+                "device-a",
+                Sitting {
+                    mode: mode.to_string(),
+                    ..sitting(id, 60)
+                },
+                None,
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            read(dir.path())
+                .sittings
+                .iter()
+                .map(|s| s.mode.as_str())
+                .collect::<Vec<_>>(),
+            vec!["reader", "guide", "agent"]
+        );
     }
 
     #[test]
