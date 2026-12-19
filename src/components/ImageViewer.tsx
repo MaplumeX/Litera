@@ -2,9 +2,12 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { createPortal } from "react-dom";
 import { Minus, Plus, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { MACOS_TRAFFIC_LIGHT_INSET_CLASS, useMacFullscreen } from "@/components/WindowControls";
 import { useT } from "@/lib/i18n";
+import { detectDesktopOs } from "@/lib/platform";
 import { isMeaningfulAlt } from "@/lib/reader-figures";
 import { clampZoom, zoomFromWheel, type ReaderImage } from "@/lib/reader-images";
+import { cn } from "@/lib/utils";
 
 const ZOOM_STEP = 1.5;
 const DOUBLE_CLICK_ZOOM = 2.5;
@@ -29,6 +32,7 @@ const FIT: ViewState = { scale: 1, x: 0, y: 0 };
  */
 export function ImageViewer({ image, onClose }: ImageViewerProps) {
   const { t } = useT();
+  const macFullscreen = useMacFullscreen();
   const stageRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const dragRef = useRef<{ startX: number; startY: number; x: number; y: number; moved: boolean } | null>(
@@ -129,7 +133,14 @@ export function ImageViewer({ image, onClose }: ImageViewerProps) {
         }
       }}
     >
-      <div className="flex h-12 shrink-0 items-center justify-end gap-1 px-3">
+      <div
+        className={cn(
+          "flex h-12 shrink-0 items-center justify-end gap-1 px-3",
+          detectDesktopOs() === "macos" &&
+            !macFullscreen &&
+            cn(MACOS_TRAFFIC_LIGHT_INSET_CLASS, "min-h-[48px]"),
+        )}
+      >
         <Button
           type="button"
           size="icon-sm"

@@ -7,9 +7,11 @@ import {
   clampLibrarySidebarWidth,
   LIBRARY_SIDEBAR_COLLAPSED_KEY,
   LIBRARY_SIDEBAR_WIDTH_DEFAULT,
+  LIBRARY_SIDEBAR_WIDTH_DEFAULT_MACOS,
   LIBRARY_SIDEBAR_WIDTH_KEY,
   LIBRARY_SIDEBAR_WIDTH_MAX,
   LIBRARY_SIDEBAR_WIDTH_MIN,
+  LIBRARY_SIDEBAR_WIDTH_MIN_MACOS,
   LIBRARY_SORT_KEY,
   LIBRARY_SORT_ORDER_KEY,
   LIBRARY_STATUS_FILTER_KEY,
@@ -149,5 +151,39 @@ describe("library sidebar width", () => {
     expect(loadLibrarySidebarWidth()).toBe(LIBRARY_SIDEBAR_WIDTH_DEFAULT);
     localStorage.setItem(LIBRARY_SIDEBAR_WIDTH_KEY, "9999");
     expect(loadLibrarySidebarWidth()).toBe(LIBRARY_SIDEBAR_WIDTH_MAX);
+  });
+
+  it("supports macOS default and minimum sidebar widths", () => {
+    expect(
+      clampLibrarySidebarWidth(
+        180,
+        LIBRARY_SIDEBAR_WIDTH_MIN_MACOS,
+        LIBRARY_SIDEBAR_WIDTH_DEFAULT_MACOS,
+      ),
+    ).toBe(LIBRARY_SIDEBAR_WIDTH_MIN_MACOS);
+    expect(
+      clampLibrarySidebarWidth(
+        Number.NaN,
+        LIBRARY_SIDEBAR_WIDTH_MIN_MACOS,
+        LIBRARY_SIDEBAR_WIDTH_DEFAULT_MACOS,
+      ),
+    ).toBe(LIBRARY_SIDEBAR_WIDTH_DEFAULT_MACOS);
+    expect(
+      loadLibrarySidebarWidth(
+        LIBRARY_SIDEBAR_WIDTH_MIN_MACOS,
+        LIBRARY_SIDEBAR_WIDTH_DEFAULT_MACOS,
+      ),
+    ).toBe(LIBRARY_SIDEBAR_WIDTH_DEFAULT_MACOS);
+
+    saveLibrarySidebarWidth(160, LIBRARY_SIDEBAR_WIDTH_MIN_MACOS);
+    expect(localStorage.getItem(LIBRARY_SIDEBAR_WIDTH_KEY)).toBe(
+      String(LIBRARY_SIDEBAR_WIDTH_MIN_MACOS),
+    );
+    expect(
+      loadLibrarySidebarWidth(
+        LIBRARY_SIDEBAR_WIDTH_MIN_MACOS,
+        LIBRARY_SIDEBAR_WIDTH_DEFAULT_MACOS,
+      ),
+    ).toBe(LIBRARY_SIDEBAR_WIDTH_MIN_MACOS);
   });
 });

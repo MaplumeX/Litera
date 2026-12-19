@@ -18,6 +18,8 @@ const windowApi = {
   minimize: vi.fn(async () => {}),
   toggleMaximize: vi.fn(async () => {}),
   startDragging: vi.fn(async () => {}),
+  isFullscreen: vi.fn(async () => false),
+  onResized: vi.fn(async () => () => {}),
 };
 
 vi.mock("@tauri-apps/api/window", () => ({
@@ -311,6 +313,8 @@ beforeEach(() => {
   windowApi.minimize.mockClear();
   windowApi.toggleMaximize.mockClear();
   windowApi.startDragging.mockClear();
+  windowApi.isFullscreen.mockReset().mockResolvedValue(false);
+  windowApi.onResized.mockReset().mockResolvedValue(() => {});
   setupInvoke();
   localStorage.removeItem("litera.chat-panel-width");
   localStorage.removeItem("litera.defaultReaderMode");
@@ -573,11 +577,24 @@ describe("reader annotation chrome", () => {
     );
     const screen = await openReader();
     const header = screen.container.querySelector("header");
-    expect(header?.className).toContain("pl-[72px]");
+    expect(header?.className).toContain("pl-[84px]");
     expect(screen.queryByRole("button", { name: "最小化" })).toBeNull();
     expect(screen.queryByRole("button", { name: "最大化" })).toBeNull();
     expect(screen.queryByRole("button", { name: "关闭窗口" })).toBeNull();
     expect(screen.getByRole("button", { name: "返回书库" })).toBeTruthy();
+  });
+
+  it("drops the macOS reader header inset in native fullscreen", async () => {
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+    );
+    windowApi.isFullscreen.mockResolvedValue(true);
+    const screen = await openReader();
+    const header = screen.container.querySelector("header");
+    await waitFor(() => {
+      expect(header?.className).not.toContain("pl-[84px]");
+      expect(header?.className).toContain("px-4");
+    });
   });
 
   it("saves a highlight from the selection action", async () => {

@@ -13,6 +13,8 @@ const windowApi = {
   startDragging: vi.fn(async () => {}),
   close: vi.fn(async () => {}),
   destroy: vi.fn(async () => {}),
+  isFullscreen: vi.fn(async () => false),
+  onResized: vi.fn(async () => () => {}),
 };
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -123,6 +125,8 @@ beforeEach(() => {
   windowApi.startDragging.mockClear();
   windowApi.close.mockClear();
   windowApi.destroy.mockClear();
+  windowApi.isFullscreen.mockReset().mockResolvedValue(false);
+  windowApi.onResized.mockReset().mockResolvedValue(() => {});
   localStorage.removeItem(LIBRARY_SORT_KEY);
   localStorage.removeItem(LIBRARY_SORT_ORDER_KEY);
   localStorage.removeItem(LIBRARY_STATUS_FILTER_KEY);
@@ -465,17 +469,54 @@ describe("LibraryView", () => {
 
     // The docked sidebar starts at the window's left edge, so it takes the
     // traffic-light inset and the titlebar beside it does not.
+    const sidebar = getByRole("navigation", { name: "筛选" }).closest("aside") as HTMLElement;
+    expect(sidebar.style.width).toBe("232px");
     const brandRow = getByRole("heading", { name: "Litera" }).parentElement;
-    expect(brandRow?.className).toContain("pl-[72px]");
+    expect(brandRow?.className).toContain("pl-[84px]");
+    expect(brandRow?.className).toContain("overflow-hidden");
     const header = container.querySelector("header");
-    expect(header?.className).not.toContain("pl-[72px]");
+    expect(header?.className).not.toContain("pl-[84px]");
+
+    // Resizing narrower stops at the macOS floor so the brand row keeps room.
+    const handle = getByRole("separator", { name: "调整侧边栏宽度" });
+    fireEvent.pointerDown(handle, { clientX: 232, button: 0 });
+    fireEvent.pointerMove(handle, { clientX: 100, button: 0 });
+    await waitFor(() => expect(sidebar.style.width).toBe("224px"));
+    fireEvent.pointerUp(handle, { clientX: 100, button: 0 });
+    expect(localStorage.getItem(LIBRARY_SIDEBAR_WIDTH_KEY)).toBe("224");
+
     getByRole("button", { name: "切换侧边栏" }).click();
     await waitFor(() => {
-      expect(header?.className).toContain("pl-[72px]");
+      expect(header?.className).toContain("pl-[84px]");
     });
+    expect(header?.closest(".rounded-xl")).toBeNull();
     expect(queryByRole("button", { name: "最小化" })).toBeNull();
     expect(queryByRole("button", { name: "最大化" })).toBeNull();
     expect(queryByRole("button", { name: "关闭窗口" })).toBeNull();
+  });
+
+  it("drops the macOS traffic-light inset in native fullscreen", async () => {
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+    );
+    windowApi.isFullscreen.mockResolvedValue(true);
+    const { findByText, container, getByRole } = render(
+      <LibraryView onOpenBook={() => {}} onOpenSettings={() => {}} />,
+    );
+    await findByText("Stored Title");
+
+    const brandRow = getByRole("heading", { name: "Litera" }).parentElement;
+    await waitFor(() => {
+      expect(brandRow?.className).not.toContain("pl-[84px]");
+    });
+
+    getByRole("button", { name: "切换侧边栏" }).click();
+    const header = container.querySelector("header");
+    await waitFor(() => {
+      expect(header?.closest(".rounded-xl")).toBeNull();
+      expect(header?.className).not.toContain("pl-[84px]");
+      expect(header?.className).toContain("px-4");
+    });
   });
 
   it("shows continue reading as resume tiles and hides it while searching", async () => {
