@@ -189,7 +189,7 @@ pub(crate) fn is_valid_font_family(value: &str) -> bool {
     })
 }
 
-fn is_valid_reader_mode(value: &str) -> bool {
+pub(crate) fn is_valid_reader_mode(value: &str) -> bool {
     value == "reader" || value == "guide" || value == "agent"
 }
 
