@@ -113,7 +113,7 @@ function DeviceSettings({
   return (
     <>
       {rows.map((row) => (
-        <label key={row.key} className="flex items-start gap-3">
+        <label key={row.key} className="flex cursor-pointer select-none items-start gap-3">
           <span className="min-w-0 flex-1">
             <span className="block text-sm">{row.label}</span>
             {row.hint && <span className="mt-1 block text-xs text-muted-foreground">{row.hint}</span>}

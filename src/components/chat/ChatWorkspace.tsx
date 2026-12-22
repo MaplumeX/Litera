@@ -34,6 +34,7 @@ import { CompactionNotice, CompactionStatus } from "./CompactionNotice";
 import { HoldHeight } from "./HoldHeight";
 import { ChatOutlineRail, userMessagePreview, type ChatOutlineItem } from "./ChatOutlineRail";
 import { useT } from "@/lib/i18n";
+import { lockColResizeCursor } from "@/lib/resize-cursor";
 import {
   clampSessionRailWidth,
   loadSessionRailWidth,
@@ -110,9 +111,12 @@ export const ChatWorkspace = forwardRef<ChatWorkspaceHandle, ChatWorkspaceProps>
     const isWorkspace = variant === "workspace";
     const railOpen = sessionRailOpen ?? true;
     const [railWidth, setRailWidth] = useState(loadSessionRailWidth);
-    const railResizeRef = useRef<{ startX: number; startWidth: number; maxWidth: number } | null>(
-      null,
-    );
+    const railResizeRef = useRef<{
+      startX: number;
+      startWidth: number;
+      maxWidth: number;
+      releaseCursor: () => void;
+    } | null>(null);
     const [showConfig, setShowConfig] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [invokeError, setInvokeError] = useState<string | null>(null);
@@ -429,15 +433,21 @@ export const ChatWorkspace = forwardRef<ChatWorkspaceHandle, ChatWorkspaceProps>
       [fillInput, scroll],
     );
 
+    useEffect(() => () => {
+      railResizeRef.current?.releaseCursor();
+    }, []);
+
     const startRailResize = useCallback(
       (e: ReactPointerEvent<HTMLDivElement>) => {
         if (e.button !== 0) return;
         const panel = e.currentTarget.parentElement;
         const panelWidth = panel?.getBoundingClientRect().width ?? window.innerWidth;
+        railResizeRef.current?.releaseCursor();
         railResizeRef.current = {
           startX: e.clientX,
           startWidth: railWidth,
           maxWidth: panelWidth / 2,
+          releaseCursor: lockColResizeCursor(),
         };
         e.currentTarget.setPointerCapture?.(e.pointerId);
       },
@@ -456,6 +466,7 @@ export const ChatWorkspace = forwardRef<ChatWorkspaceHandle, ChatWorkspaceProps>
       const drag = railResizeRef.current;
       if (!drag) return;
       railResizeRef.current = null;
+      drag.releaseCursor();
       const next = clampSessionRailWidth(
         drag.startWidth + (e.clientX - drag.startX),
         drag.maxWidth,
@@ -465,6 +476,7 @@ export const ChatWorkspace = forwardRef<ChatWorkspaceHandle, ChatWorkspaceProps>
     }, []);
 
     const cancelRailResize = useCallback(() => {
+      railResizeRef.current?.releaseCursor();
       railResizeRef.current = null;
     }, []);
 

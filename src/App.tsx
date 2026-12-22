@@ -57,6 +57,7 @@ import { ReaderSidePanel, type ReaderSidePanelTab } from "@/components/ReaderSid
 import { AnnotationsSidebar } from "@/components/AnnotationsSidebar";
 import { BookSearchPanel } from "@/components/BookSearchPanel";
 import { SettingsDialog } from "@/components/settings/SettingsDialog";
+import { lockColResizeCursor } from "@/lib/resize-cursor";
 import type { BookmarkRecord, HighlightRecord } from "@/types/library";
 import { invokeErrorMessage } from "@/lib/app-error";
 import { useBookImport } from "@/lib/use-book-import";
@@ -184,13 +185,17 @@ function App() {
   >(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const sidePanelRef = useRef<HTMLDivElement>(null);
-  const tocResizeRef = useRef<{ startX: number; startWidth: number; maxWidth: number } | null>(
-    null,
-  );
+  const tocResizeRef = useRef<{
+    startX: number;
+    startWidth: number;
+    maxWidth: number;
+    releaseCursor: () => void;
+  } | null>(null);
   const paneResizeRef = useRef<{
     startX: number;
     startSize: number;
     containerWidth: number;
+    releaseCursor: () => void;
   } | null>(null);
   const tocWidthRef = useRef(tocWidth);
   tocWidthRef.current = tocWidth;
@@ -554,6 +559,14 @@ function App() {
     return () => cancelAnimationFrame(frame);
   }, [bookCollapsed, readerRef]);
 
+  useEffect(
+    () => () => {
+      tocResizeRef.current?.releaseCursor();
+      paneResizeRef.current?.releaseCursor();
+    },
+    [],
+  );
+
   const startTocResize = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const drawer = sidePanelRef.current;
@@ -561,10 +574,12 @@ function App() {
     const container = drawer.parentElement;
     const maxWidth =
       (container?.getBoundingClientRect().width ?? window.innerWidth) - 2 * SIDE_PANEL_INSET_PX;
+    tocResizeRef.current?.releaseCursor();
     tocResizeRef.current = {
       startX: e.clientX,
       startWidth: drawer.getBoundingClientRect().width,
       maxWidth,
+      releaseCursor: lockColResizeCursor(),
     };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   }, []);
@@ -579,12 +594,14 @@ function App() {
     const state = tocResizeRef.current;
     if (!state) return;
     tocResizeRef.current = null;
+    state.releaseCursor();
     const next = clampTocWidth(state.startWidth + (e.clientX - state.startX), state.maxWidth);
     setTocWidth(next);
     saveTocWidth(next);
   }, []);
 
   const cancelTocResize = useCallback(() => {
+    tocResizeRef.current?.releaseCursor();
     tocResizeRef.current = null;
   }, []);
 
@@ -594,10 +611,12 @@ function App() {
     if (!container) return;
     const containerWidth = container.getBoundingClientRect().width;
     if (containerWidth <= 0) return;
+    paneResizeRef.current?.releaseCursor();
     paneResizeRef.current = {
       startX: e.clientX,
       startSize: readerMode === "reader" ? chatWidth : agentBookWidth,
       containerWidth,
+      releaseCursor: lockColResizeCursor(),
     };
     e.currentTarget.setPointerCapture?.(e.pointerId);
   }, [agentBookWidth, chatWidth, readerMode]);
@@ -615,6 +634,7 @@ function App() {
     const state = paneResizeRef.current;
     if (!state) return;
     paneResizeRef.current = null;
+    state.releaseCursor();
     const next =
       state.startSize + ((state.startX - e.clientX) / state.containerWidth) * 100;
     if (readerMode === "reader") {
@@ -629,6 +649,7 @@ function App() {
   }, [readerMode]);
 
   const cancelPaneResize = useCallback(() => {
+    paneResizeRef.current?.releaseCursor();
     paneResizeRef.current = null;
   }, []);
 

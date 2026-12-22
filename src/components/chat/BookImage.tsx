@@ -101,7 +101,7 @@ export function BookImage({
               ...(caption ? { caption } : {}),
             })
           }
-          className="group relative flex min-h-24 items-center justify-center overflow-hidden bg-background/60 p-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="group relative flex min-h-24 cursor-zoom-in items-center justify-center overflow-hidden bg-background/60 p-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
           aria-label={t("chat.guide.openFigure", { label })}
         >
           {state.status === "ready" ? (

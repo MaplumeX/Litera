@@ -51,6 +51,7 @@ import {
   type GuideTimelineMarker,
 } from "@/lib/guide-document";
 import { useGuideBridge } from "@/lib/use-guide-bridge";
+import { lockColResizeCursor } from "@/lib/resize-cursor";
 import { useAssistantModelControls } from "@/lib/use-assistant-model-controls";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tooltip";
@@ -244,9 +245,12 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
     const [rangePickerOpen, setRangePickerOpen] = useState(false);
     const [memoryPanelOpen, setMemoryPanelOpen] = useState(false);
     const [railWidth, setRailWidth] = useState(loadSessionRailWidth);
-    const railResizeRef = useRef<{ startX: number; startWidth: number; maxWidth: number } | null>(
-      null,
-    );
+    const railResizeRef = useRef<{
+      startX: number;
+      startWidth: number;
+      maxWidth: number;
+      releaseCursor: () => void;
+    } | null>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const pendingJumpRef = useRef<
       | { kind: "top" }
@@ -1436,15 +1440,21 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       ],
     );
 
+    useEffect(() => () => {
+      railResizeRef.current?.releaseCursor();
+    }, []);
+
     const startRailResize = useCallback(
       (e: ReactPointerEvent<HTMLDivElement>) => {
         if (e.button !== 0) return;
         const panel = e.currentTarget.parentElement;
         const panelWidth = panel?.getBoundingClientRect().width ?? window.innerWidth;
+        railResizeRef.current?.releaseCursor();
         railResizeRef.current = {
           startX: e.clientX,
           startWidth: railWidth,
           maxWidth: panelWidth / 2,
+          releaseCursor: lockColResizeCursor(),
         };
         e.currentTarget.setPointerCapture?.(e.pointerId);
       },
@@ -1463,6 +1473,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       const drag = railResizeRef.current;
       if (!drag) return;
       railResizeRef.current = null;
+      drag.releaseCursor();
       const next = clampSessionRailWidth(
         drag.startWidth + (e.clientX - drag.startX),
         drag.maxWidth,
@@ -1472,6 +1483,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
     }, []);
 
     const cancelRailResize = useCallback(() => {
+      railResizeRef.current?.releaseCursor();
       railResizeRef.current = null;
     }, []);
 

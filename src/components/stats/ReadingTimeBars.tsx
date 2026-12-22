@@ -7,6 +7,7 @@ import {
   formatWeekday,
 } from "@/lib/reading-stats-format";
 import { useT } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import type { PeriodKind, SeriesPoint } from "@/lib/reading-stats";
 
 const SCALE_MINUTES = [15, 30, 60, 120, 180, 240, 360, 480, 720, 1200, 2400, 4800, 9600, 19200];
@@ -62,7 +63,10 @@ export function ReadingTimeBars({ kind, points }: ReadingTimeBarsProps) {
                 role="img"
                 aria-label={label}
                 onClick={() => setTapped(point.seconds > 0 ? point.key : null)}
-                className="group flex h-full min-w-0 flex-1 items-end justify-center rounded-t-[4px] hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
+                className={cn(
+                  "group flex h-full min-w-0 flex-1 items-end justify-center rounded-t-[4px] hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none",
+                  point.seconds > 0 && "cursor-pointer",
+                )}
               >
                 {point.seconds > 0 && (
                   <div

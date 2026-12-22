@@ -39,6 +39,7 @@ export function ImageViewer({ image, onClose }: ImageViewerProps) {
     null,
   );
   const [view, setView] = useState<ViewState>(FIT);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -46,6 +47,7 @@ export function ImageViewer({ image, onClose }: ImageViewerProps) {
 
   useEffect(() => {
     setView(FIT);
+    setDragging(false);
   }, [image.src]);
 
   // Zoom keeping the point under (px, py) — relative to the stage centre — still.
@@ -85,6 +87,7 @@ export function ImageViewer({ image, onClose }: ImageViewerProps) {
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     dragRef.current = { startX: event.clientX, startY: event.clientY, x: view.x, y: view.y, moved: false };
+    if (view.scale > 1) setDragging(true);
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -99,6 +102,7 @@ export function ImageViewer({ image, onClose }: ImageViewerProps) {
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     dragRef.current = null;
+    setDragging(false);
     if (!drag || drag.moved) return;
     // A plain click on the backdrop (not the picture) closes the viewer.
     if (!(event.target instanceof HTMLImageElement)) onClose();
@@ -192,12 +196,13 @@ export function ImageViewer({ image, onClose }: ImageViewerProps) {
         ref={stageRef}
         data-testid="image-viewer-stage"
         className="relative flex min-h-0 flex-1 touch-none select-none items-center justify-center overflow-hidden p-6"
-        style={{ cursor: view.scale > 1 ? "grab" : "zoom-out" }}
+        style={{ cursor: view.scale > 1 ? (dragging ? "grabbing" : "grab") : "zoom-out" }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={() => {
           dragRef.current = null;
+          setDragging(false);
         }}
         onDoubleClick={(event) => {
           const { px, py } = pointFromCentre(event.clientX, event.clientY);
@@ -212,7 +217,7 @@ export function ImageViewer({ image, onClose }: ImageViewerProps) {
           className="max-h-full max-w-full object-contain will-change-transform"
           style={{
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
-            cursor: view.scale > 1 ? "grab" : "zoom-in",
+            cursor: view.scale > 1 ? (dragging ? "grabbing" : "grab") : "zoom-in",
           }}
         />
       </div>

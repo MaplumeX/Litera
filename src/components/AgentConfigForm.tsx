@@ -745,7 +745,7 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
                 <p className="text-2xs text-muted-foreground/80">{t("agent.modelLimitsHint")}</p>
               )}
             </div>
-            <label className="flex items-center justify-between gap-2">
+            <label className="flex cursor-pointer select-none items-center justify-between gap-2 has-[:disabled]:cursor-not-allowed">
               <div className="min-w-0">
                 <div className="text-xs font-medium text-muted-foreground">{t("agent.modelReasoning")}</div>
                 <div className="text-2xs text-muted-foreground/80">
@@ -760,7 +760,7 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
                 onCheckedChange={updateCurrentModelReasoning}
               />
             </label>
-            <label className="flex items-center justify-between gap-2">
+            <label className="flex cursor-pointer select-none items-center justify-between gap-2 has-[:disabled]:cursor-not-allowed">
               <div className="min-w-0">
                 <div className="text-xs font-medium text-muted-foreground">{t("agent.imageInput")}</div>
                 <div className="text-2xs text-muted-foreground/80">{t("agent.imageInputHint")}</div>
