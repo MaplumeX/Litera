@@ -7,7 +7,7 @@ import {
   type ModelThinkingLevel,
   type ThinkingLevel,
 } from "@earendil-works/pi-ai";
-import { normalizeFocusKey } from "./guide-memory-format";
+import { normalizeFocusKey, splitOpenThreadPrefix } from "./guide-memory-format";
 import type { RecapChapters } from "./guide";
 import type {
   GuideBookLedger,
@@ -383,12 +383,7 @@ function parseEntities(block: string | null): GuideLedgerEntity[] {
 function parseOpenThreads(block: string | null): GuideLedgerThread[] {
   const threads: GuideLedgerThread[] = [];
   for (const line of parseBulletLines(block, MAX_OPEN_THREADS)) {
-    const match = /^\[([^\]]{1,24})\]\s*(.+)$/.exec(line);
-    if (match) {
-      threads.push({ chapter: match[1].trim(), text: match[2].trim() });
-    } else {
-      threads.push({ text: line });
-    }
+    threads.push(splitOpenThreadPrefix(line));
   }
   return threads;
 }

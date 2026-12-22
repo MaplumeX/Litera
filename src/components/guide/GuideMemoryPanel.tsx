@@ -25,7 +25,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Tip } from "@/components/ui/tooltip";
 import { MobileSheet } from "@/mobile/MobileSheet";
-import { normalizeFocusKey } from "@/agent/runtime/guide-memory-format";
+import { normalizeFocusKey, splitOpenThreadPrefix } from "@/agent/runtime/guide-memory-format";
 import { positionTitle } from "@/components/chat/GuideBar";
 import type {
   GuideContextStats,
@@ -375,17 +375,24 @@ export function GuideMemoryPanel({
                 {ledger.entities.map((entity, index) => (
                   <div
                     key={`${entity.name}-${index}`}
-                    className="rounded-lg border border-border/60 bg-muted/15 px-2.5 py-2"
+                    className="min-w-0 overflow-hidden rounded-lg border border-border/60 bg-muted/15 px-2.5 py-2"
                   >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="truncate font-medium text-foreground">{entity.name}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <span className="min-w-0 max-w-full break-words font-medium text-foreground">
+                        {entity.name}
+                      </span>
                       {entity.chapters && (
-                        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">
+                        <span
+                          className="min-w-0 max-w-full break-words rounded bg-muted px-1.5 py-0.5 text-2xs leading-snug text-muted-foreground"
+                          title={entity.chapters}
+                        >
                           {entity.chapters}
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 leading-relaxed text-muted-foreground">{entity.note}</p>
+                    <p className="mt-1 break-words leading-relaxed text-muted-foreground">
+                      {entity.note}
+                    </p>
                   </div>
                 ))}
               </div>
@@ -400,19 +407,25 @@ export function GuideMemoryPanel({
                 <h3 className="font-semibold">{t("guide.memory.openThreads")}</h3>
               </div>
               <ul className="space-y-1.5" data-testid="guide-memory-threads">
-                {ledger.openThreads.map((thread, index) => (
-                  <li
-                    key={index}
-                    className="flex items-baseline gap-2 rounded-lg border border-border/60 bg-muted/15 px-2.5 py-1.5"
-                  >
-                    {thread.chapter && (
-                      <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
-                        {thread.chapter}
-                      </span>
-                    )}
-                    <span className="leading-relaxed text-foreground/85">{thread.text}</span>
-                  </li>
-                ))}
+                {ledger.openThreads.map((thread, index) => {
+                  const resolved = thread.chapter ? thread : splitOpenThreadPrefix(thread.text);
+                  return (
+                    <li
+                      key={index}
+                      className="min-w-0 break-words rounded-lg border border-border/60 bg-muted/15 px-2.5 py-1.5 leading-relaxed text-foreground/85"
+                    >
+                      {resolved.chapter && (
+                        <span
+                          className="mr-1.5 inline-block max-w-full break-words rounded bg-muted px-1.5 py-0.5 align-baseline text-2xs leading-snug text-muted-foreground"
+                          title={resolved.chapter}
+                        >
+                          {resolved.chapter}
+                        </span>
+                      )}
+                      <span>{resolved.text}</span>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           )}

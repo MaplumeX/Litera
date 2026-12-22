@@ -349,4 +349,36 @@ describe("guide-memory", () => {
     expect(captured[3]?.reasoning).toBe("low");
     expect(captured[3]?.maxTokens).toBe(6_000);
   });
+
+  it("parses long multi-level TOC paths in open_threads without mis-parsing Markdown links", () => {
+    const longPath = "第二卷 › 第一篇 资本形态变化及其循环 › 第四章 循环过程的三个公式";
+    const parsed = parseChapterMemoryOutput(
+      `<chapter_digest>
+<thesis>总结产业资本循环公式。</thesis>
+<milestone>确立三种循环公式的统一关系。</milestone>
+<points>
+- 分析三种循环公式。
+</points>
+<anchors></anchors>
+<quotes></quotes>
+</chapter_digest>
+<book_ledger>
+<arc_summary>进入第二卷资本流通过程。</arc_summary>
+<entities></entities>
+<open_threads>
+- [${longPath}] 商人资本如何取得利润，仍待后续说明。
+- [第二卷 › 第二篇 资本周转] 固定资本折旧与更新的时间错位。
+- [引用条款](cite:2) 是否在后文继续展开？
+</open_threads>
+<inferred_focus></inferred_focus>
+</book_ledger>`,
+      { chapterIndex: 10, chapterTitle: longPath, runAnchorId: "run-10" },
+    );
+
+    expect(parsed.ledger?.openThreads).toEqual([
+      { chapter: longPath, text: "商人资本如何取得利润，仍待后续说明。" },
+      { chapter: "第二卷 › 第二篇 资本周转", text: "固定资本折旧与更新的时间错位。" },
+      { text: "[引用条款](cite:2) 是否在后文继续展开？" },
+    ]);
+  });
 });

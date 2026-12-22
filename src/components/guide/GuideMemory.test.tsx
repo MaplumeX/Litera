@@ -275,4 +275,71 @@ describe("GuideMemoryPanel", () => {
     expect(screen.queryByText(/Ch\.5/)).toBeNull();
     expect(screen.queryByText(/第 5 章/)).toBeNull();
   });
+
+  it("wraps long chapter badges in entities and open threads instead of squeezing or overflowing", () => {
+    const longChapter = "第二卷 › 第一篇 资本形态变化及其循环 › 第四章 循环过程的三个公式";
+    render(
+      <TooltipProvider>
+        <GuideMemoryPanel
+          open
+          onOpenChange={vi.fn()}
+          memory={{
+            ...sampleMemory,
+            ledger: {
+              entryId: "mem-5",
+              timestamp: "2026-08-14T00:00:00Z",
+              anchorId: "step-5",
+              chapterIndex: 5,
+              chapterTitle: longChapter,
+              ledger: {
+                arcSummary: "分析产业资本循环。",
+                milestones: [],
+                entities: [
+                  {
+                    name: "产业资本",
+                    chapters: longChapter,
+                    note: "唯一占有并创造剩余价值的资本存在方式。",
+                  },
+                ],
+                openThreads: [
+                  {
+                    chapter: longChapter,
+                    text: "资本周转速度如何影响年剩余价值率？",
+                  },
+                  {
+                    text: `[${longChapter}] 商人资本如何取得利润，仍待后续说明。`,
+                  },
+                ],
+                inferredFocus: [],
+              },
+            },
+          }}
+          bookReady
+          isStreaming={false}
+        />
+      </TooltipProvider>,
+    );
+
+    const entityName = screen.getByText("产业资本");
+    const entityHeader = entityName.parentElement;
+    const entityCard = entityHeader?.parentElement;
+    const entityBadge = screen.getByTestId("guide-memory-entities").querySelector(`[title="${longChapter}"]`);
+    expect(entityCard?.className).toContain("min-w-0");
+    expect(entityCard?.className).toContain("overflow-hidden");
+    expect(entityHeader?.className).toContain("flex-wrap");
+    expect(entityName.className).not.toContain("truncate");
+    expect(entityBadge).toBeTruthy();
+    expect(entityBadge?.className).toContain("max-w-full");
+    expect(entityBadge?.className).toContain("break-words");
+    expect(entityBadge?.className).not.toContain("shrink-0");
+
+    const threadBadges = screen.getByTestId("guide-memory-threads").querySelectorAll(`[title="${longChapter}"]`);
+    expect(threadBadges).toHaveLength(2);
+    for (const threadBadge of threadBadges) {
+      expect(threadBadge.className).toContain("max-w-full");
+      expect(threadBadge.className).toContain("break-words");
+      expect(threadBadge.className).not.toContain("shrink-0");
+    }
+    expect(screen.getByText("商人资本如何取得利润，仍待后续说明。")).toBeTruthy();
+  });
 });

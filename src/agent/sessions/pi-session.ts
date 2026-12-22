@@ -1,6 +1,6 @@
 import type { AgentMessage as PiAgentMessage } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
-import { formatBookMemoryContext } from "@/agent/runtime/guide-memory-format";
+import { formatBookMemoryContext, splitOpenThreadPrefix } from "@/agent/runtime/guide-memory-format";
 import type {
   AgentMessage as UiAgentMessage,
   AnchorBranchInfo,
@@ -511,7 +511,8 @@ function decodeLedgerThread(value: unknown): GuideLedgerThread | null {
   const text = string(item?.text)?.trim();
   if (!text) return null;
   const chapter = string(item?.chapter)?.trim() || undefined;
-  return { text, ...(chapter ? { chapter } : {}) };
+  if (chapter) return { text, chapter };
+  return splitOpenThreadPrefix(text);
 }
 
 function decodeGuideBookLedger(value: unknown): GuideBookLedger | null {

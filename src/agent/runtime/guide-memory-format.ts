@@ -1,11 +1,29 @@
 import type {
   GuideBookLedger,
+  GuideLedgerThread,
   GuideRecapMarker,
   GuideReaderFocusItem,
 } from "@/types/agent";
 
 export function normalizeFocusKey(text: string): string {
   return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/**
+ * Split a leading `[chapter/section title]` prefix from an open-thread entry.
+ * Supports long multi-level TOC paths while ignoring Markdown links `[label](url)`.
+ */
+export function splitOpenThreadPrefix(line: string): GuideLedgerThread {
+  const trimmed = line.trim();
+  const match = /^\[([^\]]{1,200})\](?!\()\s*(.+)$/.exec(trimmed);
+  if (match) {
+    const chapter = match[1].trim();
+    const text = match[2].trim();
+    if (chapter && text) {
+      return { chapter, text };
+    }
+  }
+  return { text: trimmed };
 }
 
 function milestoneRangeLabel(
