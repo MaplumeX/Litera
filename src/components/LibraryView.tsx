@@ -39,6 +39,7 @@ import {
 } from "@/components/BookImportFeedback";
 import { useT } from "@/lib/i18n";
 import { detectDesktopOs } from "@/lib/platform";
+import { lockColResizeCursor } from "@/lib/resize-cursor";
 import type { LibraryStatusFilter } from "@/lib/library-shelf";
 import {
   clampLibrarySidebarWidth,
@@ -188,7 +189,11 @@ export function LibraryView({
     ),
   );
   const effectiveSidebarWidth = Math.max(sidebarWidth, sidebarMinWidth);
-  const sidebarResizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
+  const sidebarResizeRef = useRef<{
+    startX: number;
+    startWidth: number;
+    releaseCursor: () => void;
+  } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
@@ -251,10 +256,19 @@ export function LibraryView({
     });
   }, [wide]);
 
+  useEffect(() => () => {
+    sidebarResizeRef.current?.releaseCursor();
+  }, []);
+
   const startSidebarResize = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
-      sidebarResizeRef.current = { startX: e.clientX, startWidth: effectiveSidebarWidth };
+      sidebarResizeRef.current?.releaseCursor();
+      sidebarResizeRef.current = {
+        startX: e.clientX,
+        startWidth: effectiveSidebarWidth,
+        releaseCursor: lockColResizeCursor(),
+      };
       e.currentTarget.setPointerCapture?.(e.pointerId);
     },
     [effectiveSidebarWidth],
@@ -276,6 +290,7 @@ export function LibraryView({
       const state = sidebarResizeRef.current;
       if (!state) return;
       sidebarResizeRef.current = null;
+      state.releaseCursor();
       const next = clampLibrarySidebarWidth(
         state.startWidth + e.clientX - state.startX,
         sidebarMinWidth,
@@ -290,6 +305,7 @@ export function LibraryView({
     const state = sidebarResizeRef.current;
     if (!state) return;
     sidebarResizeRef.current = null;
+    state.releaseCursor();
     setSidebarWidth(state.startWidth);
   }, []);
 

@@ -9,7 +9,7 @@ export function ReadingStatsSettingsForm() {
   const [enabled, setEnabled] = useReadingStatsEnabled();
   return (
     <div className="flex min-h-10 items-center justify-between gap-4">
-      <label htmlFor={id} className="text-sm font-medium">{t("settings.stats.record")}</label>
+      <label htmlFor={id} className="cursor-pointer select-none text-sm font-medium">{t("settings.stats.record")}</label>
       <Switch id={id} checked={enabled} onCheckedChange={setEnabled} />
     </div>
   );

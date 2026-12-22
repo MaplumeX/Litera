@@ -44,7 +44,7 @@ export function UpdateSettings({ beforeRestart }: { beforeRestart: () => Promise
 
   return (
     <div className="space-y-4">
-      <label className="flex items-start gap-3">
+      <label className="flex cursor-pointer select-none items-start gap-3">
         <span className="min-w-0 flex-1">
           <span className="block text-sm">{t("settings.about.autoCheck")}</span>
           <span className="mt-1 block text-xs text-muted-foreground">

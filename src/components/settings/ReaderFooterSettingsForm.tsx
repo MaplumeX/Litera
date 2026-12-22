@@ -33,7 +33,7 @@ export function ReaderFooterSettingsForm() {
   return (
     <div className="space-y-4">
       <div className="flex min-h-10 items-center justify-between gap-4">
-        <label htmlFor={`${id}-enabled`} className="text-sm font-medium">{t("reader.footer.show")}</label>
+        <label htmlFor={`${id}-enabled`} className="cursor-pointer select-none text-sm font-medium">{t("reader.footer.show")}</label>
         <Switch id={`${id}-enabled`} checked={settings.enabled} onCheckedChange={(enabled) => update({ enabled })} />
       </div>
       <div className="grid grid-cols-3 gap-2">

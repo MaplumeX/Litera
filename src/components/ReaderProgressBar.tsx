@@ -151,7 +151,7 @@ export function ReaderProgressBar({
       )}
       <div
         ref={trackRef}
-        className="group/progress relative flex h-9 min-w-0 flex-1 cursor-pointer touch-none select-none items-center rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="group/progress relative flex h-9 min-w-0 flex-1 cursor-pointer touch-none select-none items-center rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[dragging]:cursor-grabbing"
         data-dragging={draftFraction != null || undefined}
         role="slider"
         tabIndex={0}

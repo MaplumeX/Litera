@@ -76,4 +76,23 @@ describe("ImageViewer", () => {
     render(<ImageViewer image={{ src: "blob:pic", alt: "image003.jpg" }} onClose={vi.fn()} />);
     expect(screen.queryByTestId("image-viewer-caption")).toBeNull();
   });
+
+  it("switches cursor between grab and grabbing while panning a zoomed image", () => {
+    render(<ImageViewer image={image} onClose={vi.fn()} />);
+    const stage = screen.getByTestId("image-viewer-stage");
+    expect(stage.style.cursor).toBe("zoom-out");
+    expect(picture().style.cursor).toBe("zoom-in");
+
+    fireEvent.click(screen.getByRole("button", { name: "放大" }));
+    expect(stage.style.cursor).toBe("grab");
+    expect(picture().style.cursor).toBe("grab");
+
+    fireEvent.pointerDown(stage, { button: 0, clientX: 20, clientY: 20 });
+    expect(stage.style.cursor).toBe("grabbing");
+    expect(picture().style.cursor).toBe("grabbing");
+
+    fireEvent.pointerUp(stage, { button: 0, clientX: 40, clientY: 30 });
+    expect(stage.style.cursor).toBe("grab");
+    expect(picture().style.cursor).toBe("grab");
+  });
 });

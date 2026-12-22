@@ -270,7 +270,7 @@ export function SyncSettingsForm() {
             onChange={(event) => patch({ bucket: event.target.value })}
           />
         </label>
-        <label className="flex items-center justify-between gap-2 sm:col-span-2">
+        <label className="flex cursor-pointer select-none items-center justify-between gap-2 sm:col-span-2">
           <div className="min-w-0">
             <div className="text-xs font-medium text-muted-foreground">
               {t("settings.sync.pathStyle")}

@@ -40,6 +40,7 @@ import { GuideStepMarker, GuideStepMarkerPlaceholder } from "./GuideStepMarker";
 import { HoldHeight } from "./HoldHeight";
 import { ChatOutlineRail, userMessagePreview, type ChatOutlineItem } from "./ChatOutlineRail";
 import { useT } from "@/lib/i18n";
+import { lockColResizeCursor } from "@/lib/resize-cursor";
 import {
   clampSessionRailWidth,
   loadSessionRailWidth,
@@ -161,9 +162,12 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
     const isWorkspace = variant === "workspace";
     const railOpen = sessionRailOpen ?? true;
     const [railWidth, setRailWidth] = useState(loadSessionRailWidth);
-    const railResizeRef = useRef<{ startX: number; startWidth: number; maxWidth: number } | null>(
-      null,
-    );
+    const railResizeRef = useRef<{
+      startX: number;
+      startWidth: number;
+      maxWidth: number;
+      releaseCursor: () => void;
+    } | null>(null);
     const [showConfig, setShowConfig] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [invokeError, setInvokeError] = useState<string | null>(null);
@@ -699,15 +703,21 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
       [fillInput, guideChapter, guideTo, handleMessageTocGoTo],
     );
 
+    useEffect(() => () => {
+      railResizeRef.current?.releaseCursor();
+    }, []);
+
     // Leave the conversation at least half the panel while dragging the rail.
     const startRailResize = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
       const panel = e.currentTarget.parentElement;
       const panelWidth = panel?.getBoundingClientRect().width ?? window.innerWidth;
+      railResizeRef.current?.releaseCursor();
       railResizeRef.current = {
         startX: e.clientX,
         startWidth: railWidth,
         maxWidth: panelWidth / 2,
+        releaseCursor: lockColResizeCursor(),
       };
       e.currentTarget.setPointerCapture?.(e.pointerId);
     }, [railWidth]);
@@ -724,6 +734,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
       const state = railResizeRef.current;
       if (!state) return;
       railResizeRef.current = null;
+      state.releaseCursor();
       const next = clampSessionRailWidth(
         state.startWidth + (e.clientX - state.startX),
         state.maxWidth,
@@ -733,6 +744,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
     }, []);
 
     const cancelRailResize = useCallback(() => {
+      railResizeRef.current?.releaseCursor();
       railResizeRef.current = null;
     }, []);
 

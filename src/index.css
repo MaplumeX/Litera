@@ -197,6 +197,29 @@
   body {
     @apply bg-background font-sans text-foreground antialiased;
   }
+  /* Tailwind v4 Preflight 不再给按钮加 cursor: pointer；现代桌面 Web 应用
+   * 统一交互指针，禁用态与特定光标（cursor-default / cursor-zoom-in 等）
+   * 通过工具类层自然覆盖。 */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  /* 标题栏可拖拽区域（含标题文字）保持原生箭头指针，不切出 I-beam。 */
+  [data-titlebar-drag] {
+    cursor: default;
+  }
+}
+
+/* 拖拽调整分栏宽度时全局锁定 col-resize，并屏蔽书页 iframe 吞指针。 */
+html.col-resizing,
+html.col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+html.col-resizing iframe {
+  pointer-events: none !important;
 }
 
 /* 封面氛围色：背景取自当前这本书（cover-palette.ts），深浅模式相同，文字恒为白色。 */
@@ -583,7 +606,15 @@ html.mobile-ui,
 /* Mind maps pan and pinch-zoom by touch (d3-zoom); the browser must not
  * scroll the transcript instead. */
 .mindmap-canvas .markmap {
+  cursor: grab;
   touch-action: none;
+}
+.mindmap-canvas .markmap:active {
+  cursor: grabbing;
+}
+.mindmap-canvas .markmap a,
+.mindmap-canvas .markmap g.markmap-node > circle {
+  cursor: pointer;
 }
 
 /* Phone motion shares a calm pace: travel is spread across the entrance,
