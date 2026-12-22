@@ -23,6 +23,7 @@ const nextGuideStep = vi.fn();
 const guideStepAfterChapter = vi.fn();
 const guideStepAtHref = vi.fn();
 const guideOutline = vi.fn();
+const guideOutlineChapter = vi.fn();
 const guideStepTo = vi.fn();
 const guideStepToSelection = vi.fn();
 const guideStepAnchor = vi.fn();
@@ -66,6 +67,7 @@ vi.mock("@/lib/use-guide-bridge", () => ({
     stepAfterChapter: guideStepAfterChapter,
     stepAtHref: guideStepAtHref,
     outline: guideOutline,
+    outlineChapter: guideOutlineChapter,
     stepTo: guideStepTo,
     stepToSelection: guideStepToSelection,
     stepAnchor: guideStepAnchor,

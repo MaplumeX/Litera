@@ -167,7 +167,11 @@ export function useAgentBridge(bookId: string) {
     [],
   );
   const guideOutline = useCallback(
-    (step: GuideStep, after?: number) => embeddedAgentRuntime.guideOutline(step, after),
+    (step: GuideStep) => embeddedAgentRuntime.guideOutline(step),
+    [],
+  );
+  const guideOutlineChapter = useCallback(
+    (step: GuideStep, chapterIndex: number) => embeddedAgentRuntime.guideOutlineChapter(step, chapterIndex),
     [],
   );
   const guideStepTo = useCallback(
@@ -205,5 +209,5 @@ export function useAgentBridge(bookId: string) {
     [],
   );
 
-  return { state, prompt, editPrompt, regeneratePrompt, abort, listSessions, newSession, restartGuidedSession, guideContextStats, resetGuideContext, nextGuideStep, guideStepAfterChapter, guideStepAtHref, guideOutline, guideStepTo, guideStepToSelection, guideStepAnchor, guideStepImages, readStepImageUrl, switchSession, deleteSession, renameSession, updateSessionConfig, switchBranchAtAnchor, locateQuote };
+  return { state, prompt, editPrompt, regeneratePrompt, abort, listSessions, newSession, restartGuidedSession, guideContextStats, resetGuideContext, nextGuideStep, guideStepAfterChapter, guideStepAtHref, guideOutline, guideOutlineChapter, guideStepTo, guideStepToSelection, guideStepAnchor, guideStepImages, readStepImageUrl, switchSession, deleteSession, renameSession, updateSessionConfig, switchBranchAtAnchor, locateQuote };
 }

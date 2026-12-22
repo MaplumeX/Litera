@@ -196,6 +196,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
       stepAfterChapter: guideStepAfterChapter,
       stepAtHref: guideStepAtHref,
       outline: guideOutline,
+      outlineChapter: guideOutlineChapter,
       stepTo: guideStepTo,
       stepToSelection: guideStepToSelection,
       stepAnchor: guideStepAnchor,
@@ -843,9 +844,17 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
     }, [guideStepAfterChapter, isStreaming, nextStep]);
 
     const loadGuideOutline = useCallback(
-      (after?: number) =>
-        nextStep ? guideOutline(nextStep, after) : Promise.resolve({ chapters: [], more: null }),
+      () =>
+        nextStep ? guideOutline(nextStep) : Promise.resolve({ chapters: [], more: null }),
       [guideOutline, nextStep],
+    );
+
+    const loadGuideOutlineChapter = useCallback(
+      (chapterIndex: number) =>
+        nextStep && guideOutlineChapter
+          ? guideOutlineChapter(nextStep, chapterIndex)
+          : Promise.resolve(null),
+      [guideOutlineChapter, nextStep],
     );
 
     const handleGuideRangePick = useCallback(
@@ -1998,6 +2007,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                 onOpenChange={setRangePickerOpen}
                 step={nextStep}
                 loadOutline={loadGuideOutline}
+                loadChapterBlocks={loadGuideOutlineChapter}
                 onPick={(to) => void handleGuideRangePick(to)}
                 mobile={mobile}
               />

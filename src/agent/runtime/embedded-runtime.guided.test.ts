@@ -258,18 +258,26 @@ describe("Guided sessions in the runtime",()=>{
     expect(await runtime.nextGuideStep()).toMatchObject({from:{chapterIndex:0,block:2,snippet:"b"},to:{chapterIndex:0,block:3}});
   });
 
-  it("lists the blocks after a step's start for the picker, and builds the picked step",async()=>{
+  it("lists all remaining chapters upfront with lazy block loading for later chapters, and builds the picked step",async()=>{
     const {runtime}=setup();
     await runtime.openBook("book",new ArrayBuffer(1));
     await runtime.newSession(undefined,"guided");
     const step={from:{chapterIndex:0,block:2},to:{chapterIndex:0,block:3}};
     expect(await runtime.guideOutline(step)).toEqual({
       chapters:[
-        {chapterIndex:0,chapterTitle:"One",firstBlock:2,paragraphsBefore:2,blocks:["c","d"].map((snippet)=>({snippet,chars:10,heading:0,part:0}))},
-        {chapterIndex:1,chapterTitle:"Two",firstBlock:0,paragraphsBefore:0,blocks:["e","f"].map((snippet)=>({snippet,chars:10,heading:0,part:0}))},
+        {chapterIndex:0,chapterTitle:"One",ancestors:[],depth:0,firstBlock:2,lastBlock:3,totalChars:20,paragraphsBefore:2,blocks:["c","d"].map((snippet)=>({snippet,chars:10,heading:0,part:0}))},
+        {chapterIndex:1,chapterTitle:"Two",ancestors:[],depth:0,firstBlock:0,lastBlock:1,totalChars:2000,paragraphsBefore:0},
       ],
       more:null,
     });
+    expect(await runtime.guideOutlineChapter(step,1)).toEqual({
+      chapterIndex:1,
+      firstBlock:0,
+      paragraphsBefore:0,
+      totalChars:20,
+      blocks:["e","f"].map((snippet)=>({snippet,chars:10,heading:0,part:0})),
+    });
+    expect(await runtime.guideOutlineChapter({from:{chapterIndex:1,block:0},to:{chapterIndex:1,block:1}},0)).toBeNull();
     expect(await runtime.guideStepTo(step,{chapterIndex:1,block:0})).toEqual({from:{chapterIndex:0,chapterTitle:"One",block:2,snippet:"c",paragraph:3},to:{chapterIndex:1,chapterTitle:"Two",block:0,snippet:"e",paragraph:1}});
     expect(await runtime.guideStepTo(step,{chapterIndex:0,block:1})).toBeNull();
   });

@@ -400,7 +400,11 @@ export function useGuideBridge(bookId: string) {
   const nextStep = useCallback((startHref?: string) => guideController.nextStep(startHref), []);
   const stepAfterChapter = useCallback((step: GuideStep) => guideController.stepAfterChapter(step), []);
   const stepAtHref = useCallback((href: string) => guideController.stepAtHref(href), []);
-  const outline = useCallback((step: GuideStep, after?: number) => guideController.outline(step, after), []);
+  const outline = useCallback((step: GuideStep) => guideController.outline(step), []);
+  const outlineChapter = useCallback(
+    (step: GuideStep, chapterIndex: number) => guideController.outlineChapter(step, chapterIndex),
+    [],
+  );
   const stepTo = useCallback(
     (step: GuideStep, to: { chapterIndex: number; block: number }) =>
       guideController.stepTo(step, to),
@@ -453,6 +457,7 @@ export function useGuideBridge(bookId: string) {
     stepAfterChapter,
     stepAtHref,
     outline,
+    outlineChapter,
     stepTo,
     stepToSelection,
     stepAnchor,
