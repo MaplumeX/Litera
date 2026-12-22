@@ -249,19 +249,15 @@ describe("recappedChapters", () => {
 describe("guideOutlinePlan", () => {
   const long = [chapter(0, 2), chapter(1, 1, 0, "Part One"), chapter(2, 3), chapter(3, 1), chapter(4, 1), chapter(5, 1)];
 
-  it("starts at the step's first block and skips chapters without text", () => {
-    expect(guideOutlinePlan(long, part(0, 1), undefined, 10)).toEqual({
+  it("lists all remaining chapters with text from the step's first block with TOC metadata", () => {
+    expect(guideOutlinePlan(long, part(0, 1))).toEqual({
       chapters: [
-        { chapterIndex: 0, chapterTitle: "Chapter 1", firstBlock: 3 },
-        { chapterIndex: 2, chapterTitle: "Chapter 3", firstBlock: 0 },
+        { chapterIndex: 0, chapterTitle: "Chapter 1", ancestors: [], depth: 0, firstBlock: 3, lastBlock: 5, totalChars: 1000 },
+        { chapterIndex: 2, chapterTitle: "Chapter 3", ancestors: [], depth: 0, firstBlock: 0, lastBlock: 8, totalChars: 1000 },
+        { chapterIndex: 3, chapterTitle: "Chapter 4", ancestors: [], depth: 0, firstBlock: 0, lastBlock: 2, totalChars: 1000 },
+        { chapterIndex: 4, chapterTitle: "Chapter 5", ancestors: [], depth: 0, firstBlock: 0, lastBlock: 2, totalChars: 1000 },
+        { chapterIndex: 5, chapterTitle: "Chapter 6", ancestors: [], depth: 0, firstBlock: 0, lastBlock: 2, totalChars: 1000 },
       ],
-      more: 2,
-    });
-  });
-
-  it("continues after a chapter, and ends at the Book's end", () => {
-    expect(guideOutlinePlan(long, part(0, 1), 2, 10)).toEqual({
-      chapters: [3, 4, 5].map((index) => ({ chapterIndex: index, chapterTitle: `Chapter ${index + 1}`, firstBlock: 0 })),
       more: null,
     });
   });

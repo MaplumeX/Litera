@@ -30,6 +30,7 @@ function mockRuntimePort(): GuideRuntimePort {
     guideStepAfterChapter: vi.fn(),
     guideStepAtHref: vi.fn(),
     guideOutline: vi.fn(),
+    guideOutlineChapter: vi.fn(),
     guideStepTo: vi.fn(),
     guideStepToSelection: vi.fn(),
     guideStepAnchor: vi.fn(),

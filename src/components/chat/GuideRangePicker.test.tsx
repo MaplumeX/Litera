@@ -1,69 +1,178 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GuideOutline } from "@/agent/runtime/guide";
+import type { GuideOutline, GuideOutlineChapterBlocks } from "@/agent/runtime/guide";
 import type { GuideStep } from "@/types/agent";
 import { GuideRangePicker } from "./GuideRangePicker";
 
-const block = (snippet: string, chars: number, heading = 0, kind?: "image" | "blank") => ({ snippet, chars, heading, part: 0, ...(kind ? { kind } : {}) });
+const block = (snippet: string, chars: number, heading = 0, kind?: "image" | "blank") => ({
+  snippet,
+  chars,
+  heading,
+  part: 0,
+  ...(kind ? { kind } : {}),
+});
 
-const first: GuideOutline = {
-  chapters: [{
-    chapterIndex: 2,
-    chapterTitle: "第三章",
-    firstBlock: 3,
-    // Blocks 0 to 2: the chapter's title and two paragraphs.
-    paragraphsBefore: 2,
-    blocks: [block("甲段", 100), block("小节一", 10, 2), block("乙段", 200), block("小节二", 10, 2), block("丙段", 300)],
-  }],
-  more: 2,
-};
-const later: GuideOutline = {
-  chapters: [{ chapterIndex: 4, chapterTitle: "第五章", firstBlock: 0, paragraphsBefore: 0, blocks: [block("丁段", 30_000)] }],
+const singleChapterOutline: GuideOutline = {
+  chapters: [
+    {
+      chapterIndex: 2,
+      chapterTitle: "第三章",
+      ancestors: [],
+      depth: 0,
+      firstBlock: 3,
+      lastBlock: 7,
+      totalChars: 620,
+      // Blocks 0 to 2: the chapter's title and two paragraphs.
+      paragraphsBefore: 2,
+      blocks: [
+        block("甲段", 100),
+        block("小节一", 10, 2),
+        block("乙段", 200),
+        block("小节二", 10, 2),
+        block("丙段", 300),
+      ],
+    },
+  ],
   more: null,
 };
 
-const step: GuideStep = { from: { chapterIndex: 2, chapterTitle: "第三章", block: 3 }, to: { chapterIndex: 2, chapterTitle: "第三章", block: 5 }, part: { index: 1, total: 3 } };
-const loadOutline = vi.fn(async (after?: number) => (after === undefined ? first : later));
+const multiChapterOutline: GuideOutline = {
+  chapters: [
+    {
+      chapterIndex: 1,
+      chapterTitle: "第二章 货币起源",
+      ancestors: ["第一部 起源"],
+      depth: 1,
+      firstBlock: 2,
+      lastBlock: 5,
+      totalChars: 2_100,
+      paragraphsBefore: 2,
+      blocks: [
+        block("起始段", 600),
+        block("2.1 以物易物", 20, 2),
+        block("交换段", 780),
+        block("尾段", 700),
+      ],
+    },
+    {
+      chapterIndex: 2,
+      chapterTitle: "第三章 信用扩张",
+      ancestors: ["第一部 起源"],
+      depth: 1,
+      firstBlock: 0,
+      lastBlock: 11,
+      totalChars: 3_600,
+      paragraphsBefore: 0,
+    },
+    {
+      chapterIndex: 3,
+      chapterTitle: "第四章 央行角色",
+      ancestors: ["第一部 起源"],
+      depth: 1,
+      firstBlock: 0,
+      lastBlock: 19,
+      totalChars: 4_100,
+      paragraphsBefore: 0,
+    },
+    {
+      chapterIndex: 4,
+      chapterTitle: "第五章 危机周期",
+      ancestors: ["第二部 演化"],
+      depth: 1,
+      firstBlock: 0,
+      lastBlock: 29,
+      totalChars: 20_000,
+      paragraphsBefore: 0,
+    },
+  ],
+  more: null,
+};
+
+const step: GuideStep = {
+  from: { chapterIndex: 2, chapterTitle: "第三章", block: 3 },
+  to: { chapterIndex: 2, chapterTitle: "第三章", block: 5 },
+  part: { index: 1, total: 3 },
+};
+
+const loadOutline = vi.fn(async () => singleChapterOutline);
+const loadChapterBlocks = vi.fn(async (_chapterIndex: number): Promise<GuideOutlineChapterBlocks | null> => null);
 const onPick = vi.fn();
 
-function renderPicker() {
-  return render(<GuideRangePicker open onOpenChange={() => {}} step={step} loadOutline={loadOutline} onPick={onPick} />);
+function renderPicker(
+  outlineLoader: () => Promise<GuideOutline> = loadOutline,
+  chapterLoader: (chapterIndex: number) => Promise<GuideOutlineChapterBlocks | null> = loadChapterBlocks,
+) {
+  return render(
+    <GuideRangePicker
+      open
+      onOpenChange={() => {}}
+      step={step}
+      loadOutline={outlineLoader}
+      loadChapterBlocks={chapterLoader}
+      onPick={onPick}
+    />,
+  );
 }
 
 const row = (view: ReturnType<typeof render>, text: string) => view.getByText(text).closest("button")!;
 
 beforeEach(() => {
-  loadOutline.mockClear();
+  loadOutline.mockReset().mockResolvedValue(singleChapterOutline);
+  loadChapterBlocks.mockReset().mockResolvedValue(null);
   onPick.mockClear();
 });
 afterEach(cleanup);
 
 describe("GuideRangePicker", () => {
-  it("lists the blocks from the step's start and reads up to a picked paragraph", async () => {
+  it("auto-expands a single remaining chapter, shows headings first, and drills into numbered paragraphs", async () => {
     const view = renderPicker();
-    await view.findByText("甲段");
-    expect(loadOutline).toHaveBeenCalledWith(undefined);
-    expect(view.getByText("从「第三章」第 3 段开始。点一段，读到那一段为止；点标题，读完那一节或那一章。")).toBeTruthy();
-    // Paragraphs are numbered as the reader counts them, headings left out.
-    expect(["甲段", "乙段", "丙段"].map((text) => row(view, text).textContent)).toEqual(["甲段3", "乙段4", "丙段5"]);
+    await view.findByText("小节一");
+    expect(loadOutline).toHaveBeenCalledTimes(1);
+    expect(
+      view.getByText("从「第三章」第 3 段开始。点章节读到该章末，展开可选小节或段落。"),
+    ).toBeTruthy();
+
+    // Headings-first view hides individual paragraphs until requested.
+    expect(view.queryByText("甲段")).toBeNull();
     const read = view.getByRole("button", { name: "带读" }) as HTMLButtonElement;
     expect(read.disabled).toBe(true);
+
+    // Drill down to all paragraphs.
+    fireEvent.click(view.getByRole("button", { name: "显示本章全部 3 段" }));
+    expect(["甲段", "乙段", "丙段"].map((text) => row(view, text).textContent)).toEqual([
+      "甲段3",
+      "乙段4",
+      "丙段5",
+    ]);
+
     fireEvent.click(row(view, "乙段"));
     expect(view.getByText("读到：第三章（第 4 段），约 310 字")).toBeTruthy();
     fireEvent.click(read);
     expect(onPick).toHaveBeenCalledWith({ chapterIndex: 2, block: 5 });
   });
 
-  it("leaves out the headings that only repeat the chapter's title", async () => {
+  it("leaves out headings that only repeat the chapter title", async () => {
     loadOutline.mockResolvedValueOnce({
-      chapters: [{
-        chapterIndex: 0,
-        chapterTitle: "第一章 火车站",
-        firstBlock: 0,
-        paragraphsBefore: 0,
-        blocks: [block("第一章", 3, 1), block("火车站", 3, 2), block("甲段", 100), block("第一章　火车站", 7, 2), block("乙段", 100)],
-      }],
+      chapters: [
+        {
+          chapterIndex: 0,
+          chapterTitle: "第一章 火车站",
+          ancestors: [],
+          depth: 0,
+          firstBlock: 0,
+          lastBlock: 4,
+          totalChars: 213,
+          paragraphsBefore: 0,
+          blocks: [
+            block("第一章", 3, 1),
+            block("火车站", 3, 2),
+            block("甲段", 100),
+            block("第一章　火车站", 7, 2),
+            block("乙段", 100),
+          ],
+        },
+      ],
       more: null,
     });
     const view = renderPicker();
@@ -81,45 +190,150 @@ describe("GuideRangePicker", () => {
     expect(onPick).toHaveBeenCalledWith({ chapterIndex: 2, block: 5 });
   });
 
-  it("reads to the end of a chapter when its title is picked", async () => {
+  it("reads to the end of a chapter when its chapter row is picked", async () => {
     const view = renderPicker();
-    await view.findByText("甲段");
-    fireEvent.click(view.getByRole("button", { name: /^第三章/ }));
+    await view.findByText("小节一");
+    fireEvent.click(view.getByTestId("guide-range-chapter-2"));
+    expect(view.getByText("读完「第三章」")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "带读" }));
     expect(onPick).toHaveBeenCalledWith({ chapterIndex: 2, block: 7 });
   });
 
-  it("loads later chapters and warns about a long step", async () => {
+  it("lists all remaining chapters collapsed by default so multi-chapter selection takes one tap", async () => {
+    loadOutline.mockResolvedValueOnce(multiChapterOutline);
     const view = renderPicker();
-    fireEvent.click(await view.findByRole("button", { name: "显示后面的章节" }));
-    await waitFor(() => expect(loadOutline).toHaveBeenCalledWith(2));
-    fireEvent.click(row(view, await view.findByText("丁段").then((node) => node.textContent!)));
-    expect(view.getByText("这一步约 30,620 字，比平时长不少，讲解可能会比较概括。")).toBeTruthy();
+    await view.findByText("第二章 货币起源");
+    // All later chapters appear immediately without pagination, and paragraphs stay collapsed.
+    expect(view.getByText("第三章 信用扩张")).toBeTruthy();
+    expect(view.getByText("第四章 央行角色")).toBeTruthy();
+    expect(view.getByText("第五章 危机周期")).toBeTruthy();
+    expect(view.queryByText("起始段")).toBeNull();
     expect(view.queryByRole("button", { name: "显示后面的章节" })).toBeNull();
-    fireEvent.click(view.getByRole("button", { name: "带读" }));
-    expect(onPick).toHaveBeenCalledWith({ chapterIndex: 4, block: 0 });
+
+    // Tap Chapter 4 directly to select Chapters 2–4 in one click without loading Chapter 3/4 blocks.
+    fireEvent.click(view.getByTestId("guide-range-chapter-3"));
+    expect(loadChapterBlocks).not.toHaveBeenCalled();
+    expect(view.getByText("第二章 货币起源 → 第四章 央行角色（章末）")).toBeTruthy();
+    expect(view.getByText("共 3 章")).toBeTruthy();
+    expect(view.getByText("约 9,800 字")).toBeTruthy();
+
+    fireEvent.click(view.getByRole("button", { name: "带读（3 章）" }));
+    expect(onPick).toHaveBeenCalledWith({ chapterIndex: 3, block: 19 });
+  });
+
+  it("supports quick presets, ancestor group selection, and long-step warning", async () => {
+    loadOutline.mockResolvedValueOnce(multiChapterOutline);
+    const view = renderPicker();
+    await view.findByText("第二章 货币起源");
+
+    // Smart preset picks 3 chapters within the 12k comfort threshold.
+    fireEvent.click(view.getByRole("button", { name: /连读 3 章/ }));
+    expect(view.getByText("共 3 章")).toBeTruthy();
+
+    // Clicking the group header "第二部 演化" selects through Chapter 5 and warns about length (> 24k).
+    fireEvent.click(view.getByRole("button", { name: /第二部 演化/ }));
+    expect(view.getByText("共 4 章")).toBeTruthy();
+    expect(view.getByText("这一步约 29,800 字，比平时长不少，讲解可能会比较概括。")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "带读（4 章）" }));
+    expect(onPick).toHaveBeenCalledWith({ chapterIndex: 4, block: 29 });
+  });
+
+  it("lazily loads blocks when expanding a later chapter and lets the reader stop mid-chapter", async () => {
+    loadOutline.mockResolvedValueOnce(multiChapterOutline);
+    loadChapterBlocks.mockResolvedValueOnce({
+      chapterIndex: 3,
+      firstBlock: 0,
+      paragraphsBefore: 0,
+      totalChars: 4_100,
+      blocks: [
+        block("4.1 最后贷款人", 10, 2),
+        block("央行第一段", 1_500),
+        block("4.2 利率走廊", 10, 2),
+        block("央行第二段", 2_580),
+      ],
+    });
+    const view = renderPicker();
+    await view.findByText("第四章 央行角色");
+
+    fireEvent.click(view.getByTestId("guide-range-expand-3"));
+    await waitFor(() => expect(loadChapterBlocks).toHaveBeenCalledWith(3));
+    const sectionBtn = row(view, await view.findByText("4.1 最后贷款人").then((n) => n.textContent!));
+    fireEvent.click(sectionBtn);
+
+    // Total chars: Ch2 (2100) + Ch3 (3600) + Ch4 section 4.1 (10 + 1500) = 7210
+    expect(view.getByText("第二章 货币起源 → 第四章 央行角色（第 1 段）")).toBeTruthy();
+    expect(view.getByText("约 7,210 字")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "带读（3 章）" }));
+    expect(onPick).toHaveBeenCalledWith({ chapterIndex: 3, block: 1 });
+  });
+
+  it("shows a chapter filter input for long books while keeping full range char totals", async () => {
+    const manyChapters: GuideOutline = {
+      chapters: Array.from({ length: 12 }, (_, idx) => ({
+        chapterIndex: idx,
+        chapterTitle: idx === 7 ? "第八章 关键转折" : `第${idx + 1}章`,
+        ancestors: [],
+        depth: 0,
+        firstBlock: 0,
+        lastBlock: 4,
+        totalChars: 1_000,
+        paragraphsBefore: 0,
+      })),
+      more: null,
+    };
+    loadOutline.mockResolvedValueOnce(manyChapters);
+    const view = renderPicker();
+    const input = await view.findByPlaceholderText("筛选章节…");
+
+    fireEvent.change(input, { target: { value: "转折" } });
+    expect(view.getByText("第八章 关键转折")).toBeTruthy();
+    expect(view.queryByText("第1章")).toBeNull();
+
+    // Selecting Chapter 8 still covers Chapters 1..8 (8 chapters, 8,000 chars).
+    fireEvent.click(view.getByTestId("guide-range-chapter-7"));
+    expect(view.getByText("共 8 章")).toBeTruthy();
+    expect(view.getByText("约 8,000 字")).toBeTruthy();
   });
 
   it("shows images by their alt text, hides blank blocks and a heading that repeats the chapter title", async () => {
     const outline: GuideOutline = {
-      chapters: [{
-        chapterIndex: 6,
-        chapterTitle: "第一节 政府治理的特点",
-        firstBlock: 0,
-        paragraphsBefore: 0,
-        blocks: [block("第一节 政府治理的特点", 14, 2), block("图1-1 描绘了", 300), block("", 34, 0, "image"), block("行政区划图", 34, 0, "image"), block("", 1, 0, "blank"), block("尾段", 50)],
-      }],
+      chapters: [
+        {
+          chapterIndex: 6,
+          chapterTitle: "第一节 政府治理的特点",
+          ancestors: [],
+          depth: 0,
+          firstBlock: 0,
+          lastBlock: 5,
+          totalChars: 433,
+          paragraphsBefore: 0,
+          blocks: [
+            block("第一节 政府治理的特点", 14, 2),
+            block("图1-1 描绘了", 300),
+            block("", 34, 0, "image"),
+            block("行政区划图", 34, 0, "image"),
+            block("", 1, 0, "blank"),
+            block("尾段", 50),
+          ],
+        },
+      ],
       more: null,
     };
-    const view = render(<GuideRangePicker open onOpenChange={() => {}} step={step} loadOutline={async () => outline} onPick={onPick} />);
+    const view = renderPicker(async () => outline);
     await view.findByText("图1-1 描绘了");
     expect(view.getAllByText("第一节 政府治理的特点")).toHaveLength(1);
     expect(view.getByText("〔图片〕")).toBeTruthy();
     expect(view.getByText("〔图片〕行政区划图")).toBeTruthy();
     expect(view.getAllByRole("listitem")).toHaveLength(4);
     // Images take no paragraph number.
-    expect(view.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["图1-1 描绘了1", "〔图片〕", "〔图片〕行政区划图", "尾段2"]);
+    expect(view.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "图1-1 描绘了1",
+      "〔图片〕",
+      "〔图片〕行政区划图",
+      "尾段2",
+    ]);
     fireEvent.click(row(view, "尾段"));
-    expect(view.getByText("读到：第一节 政府治理的特点（第 2 段），约 433 字")).toBeTruthy();
+    expect(view.getByText("读完「第一节 政府治理的特点」")).toBeTruthy();
+    expect(view.getByText("约 433 字")).toBeTruthy();
   });
 });

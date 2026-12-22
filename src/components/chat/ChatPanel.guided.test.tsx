@@ -15,10 +15,11 @@ const switchSession = vi.fn(async (_id: string) => {});
 let afterChapter: GuideStep | null = null;
 const guideStepAfterChapter = vi.fn(async (_step: GuideStep) => afterChapter);
 const guideStepAtHref = vi.fn(async (_href: string): Promise<GuideStep | null> => afterChapter);
-const guideOutline = vi.fn(async (_step: GuideStep, _after?: number) => ({
-  chapters: [{ chapterIndex: 2, chapterTitle: "第三章", firstBlock: 0, paragraphsBefore: 0, blocks: [{ snippet: "开头一段", chars: 40, heading: 0, part: 0 }, { snippet: "第二段", chars: 60, heading: 0, part: 0 }] }],
+const guideOutline = vi.fn(async (_step: GuideStep) => ({
+  chapters: [{ chapterIndex: 2, chapterTitle: "第三章", ancestors: [], depth: 0, firstBlock: 0, lastBlock: 1, totalChars: 100, paragraphsBefore: 0, blocks: [{ snippet: "开头一段", chars: 40, heading: 0, part: 0 }, { snippet: "第二段", chars: 60, heading: 0, part: 0 }] }],
   more: null,
 }));
+const guideOutlineChapter = vi.fn(async () => null);
 const three = { chapterIndex: 2, chapterTitle: "第三章" };
 /** Part `index` of 第三章, three blocks to a part. */
 const partStep = (index: number): GuideStep => ({ from: { ...three, block: index * 3 }, to: { ...three, block: index * 3 + 2 }, part: { index, total: 3 } });
@@ -44,6 +45,7 @@ vi.mock("@/lib/use-agent-bridge", () => ({
     guideStepAfterChapter,
     guideStepAtHref,
     guideOutline,
+    guideOutlineChapter,
     guideStepTo,
     guideStepToSelection,
     guideStepAnchor,
@@ -240,7 +242,7 @@ describe("ChatPanel in a Guided session", () => {
     fireEvent.click((await view.findByText("第二段")).closest("button")!);
     fireEvent.click(view.getByRole("button", { name: "带读" }));
     await waitFor(() => expect(prompt).toHaveBeenCalled());
-    expect(guideOutline).toHaveBeenCalledWith(stepOne, undefined);
+    expect(guideOutline).toHaveBeenCalledWith(stepOne);
     expect(guideStepTo).toHaveBeenCalledWith(stepOne, { chapterIndex: 2, block: 1 });
     expect(prompt).toHaveBeenCalledWith("带读：第三章（第 1–2 段）", { guideRequest: { step: picked } }, { role: "user", content: "带读：第三章（第 1–2 段）", guideRequest: { step: picked } });
   });

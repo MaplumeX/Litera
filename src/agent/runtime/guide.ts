@@ -353,48 +353,81 @@ export function findableGuideBlock(blocks: readonly GuideBlock[], start: number)
   return null;
 }
 
-/** Blocks the "Read to…" picker loads at a time, at least. */
-export const GUIDE_OUTLINE_BLOCKS = 80;
+/** One chapter listed by the "Read to…" picker, with metadata upfront and blocks loaded on demand. */
+export interface GuideOutlineChapter {
+  chapterIndex: number;
+  chapterTitle?: string;
+  ancestors?: string[];
+  depth?: number;
+  firstBlock: number;
+  /** Index of the chapter's last block (`blocks - 1`), known from TOC metadata before blocks load. */
+  lastBlock: number;
+  /** Characters remaining in this chapter from `firstBlock` through `lastBlock`. */
+  totalChars: number;
+  paragraphsBefore: number;
+  /** Blocks from `firstBlock` onward; preloaded for the starting chapter, or loaded lazily on expand. */
+  blocks?: GuideBlock[];
+}
 
 /**
- * What the "Read to…" picker lists: chapters with their blocks from
- * `firstBlock` on, and how many paragraphs come before it.
+ * What the "Read to…" picker lists: all remaining chapters with text from the
+ * step's start to the end of the Book.
  */
 export interface GuideOutline {
-  chapters: Array<{ chapterIndex: number; chapterTitle?: string; firstBlock: number; paragraphsBefore: number; blocks: GuideBlock[] }>;
-  /** Pass as `after` to list more; null at the Book's end. */
-  more: number | null;
+  chapters: GuideOutlineChapter[];
+  /** Always null now that all remaining chapters are listed upfront. */
+  more: null;
 }
 
-/** The chapters the picker lists, and where to go on from (`more`, null at the Book's end). */
+/** On-demand block details for a single chapter expanded in the "Read to…" picker. */
+export interface GuideOutlineChapterBlocks {
+  chapterIndex: number;
+  firstBlock: number;
+  paragraphsBefore: number;
+  totalChars: number;
+  blocks: GuideBlock[];
+}
+
+/** The TOC metadata plan the "Read to…" picker builds its chapter tree from. */
 export interface GuideOutlinePlan {
-  chapters: Array<{ chapterIndex: number; chapterTitle?: string; firstBlock: number }>;
-  more: number | null;
+  chapters: Array<{
+    chapterIndex: number;
+    chapterTitle?: string;
+    ancestors: string[];
+    depth: number;
+    firstBlock: number;
+    lastBlock: number;
+    totalChars: number;
+  }>;
+  more: null;
 }
 
 /**
- * The chapters with text the "Read to…" picker lists for `span`: from its
- * first block, or after chapter `after` when loading more, until at least
- * `blocks` blocks are listed.
+ * All remaining chapters with text that the "Read to…" picker lists for `span`,
+ * starting at `span.from.block` in the first chapter and continuing to the Book's end.
  */
 export function guideOutlinePlan(
   toc: readonly BookTocEntry[],
   span: GuideSpan,
-  after?: number,
-  blocks = GUIDE_OUTLINE_BLOCKS,
 ): GuideOutlinePlan {
   const chapters: GuideOutlinePlan["chapters"] = [];
-  let listed = 0;
-  let entry = after === undefined ? span.from.entry : firstChapterFrom(toc, after + 1);
-  let firstBlock = after === undefined ? span.from.block : 0;
-  while (entry && listed < blocks) {
+  let entry: BookTocEntry | undefined = span.from.entry;
+  let firstBlock = span.from.block;
+  while (entry) {
     const title = entry.label.trim();
-    chapters.push({ chapterIndex: entry.index, ...(title ? { chapterTitle: title } : {}), firstBlock });
-    listed += blockCount(entry) - firstBlock;
+    chapters.push({
+      chapterIndex: entry.index,
+      ...(title ? { chapterTitle: title } : {}),
+      ancestors: entry.ancestors,
+      depth: entry.depth,
+      firstBlock,
+      lastBlock: blockCount(entry) - 1,
+      totalChars: entry.chars,
+    });
     entry = firstChapterFrom(toc, entry.index + 1);
     firstBlock = 0;
   }
-  return { chapters, more: entry && chapters.length ? chapters[chapters.length - 1].chapterIndex : null };
+  return { chapters, more: null };
 }
 
 /** The chapters with text from `from` to `to`, each with the blocks covered. */
@@ -886,6 +919,9 @@ export function searchGuideHistoryRecords(
   }
   return hits;
 }
+
+/** Default number of blocks returned per page by `guideBlockPage`. */
+export const GUIDE_OUTLINE_BLOCKS = 80;
 
 /** One page of a chapter's blocks for the model's `list_guide_blocks`. */
 export interface GuideBlockPage {

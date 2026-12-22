@@ -3,7 +3,7 @@ import {
   type CanonicalGuideSnapshot,
   type LiteraAgentRuntime,
 } from "@/agent/runtime/embedded-runtime";
-import type { GuideChapterProgress, GuideOutline } from "@/agent/runtime/guide";
+import type { GuideChapterProgress, GuideOutline, GuideOutlineChapterBlocks } from "@/agent/runtime/guide";
 import type { GuideBlockImage, QuoteLocation } from "@/agent/book/book-content";
 import type { GuideBlockTarget, GuidePageMarks } from "@/lib/guide-marks";
 import type {
@@ -49,6 +49,7 @@ export type GuideRuntimePort = Pick<
   | "guideStepAfterChapter"
   | "guideStepAtHref"
   | "guideOutline"
+  | "guideOutlineChapter"
   | "guideStepTo"
   | "guideStepToSelection"
   | "guideStepAnchor"
@@ -176,8 +177,12 @@ export class GuideController {
     return this.runtime.guideStepAtHref(href);
   }
 
-  outline(step: GuideStep, after?: number): Promise<GuideOutline> {
-    return this.runtime.guideOutline(step, after);
+  outline(step: GuideStep): Promise<GuideOutline> {
+    return this.runtime.guideOutline(step);
+  }
+
+  outlineChapter(step: GuideStep, chapterIndex: number): Promise<GuideOutlineChapterBlocks | null> {
+    return this.runtime.guideOutlineChapter(step, chapterIndex);
   }
 
   stepTo(
