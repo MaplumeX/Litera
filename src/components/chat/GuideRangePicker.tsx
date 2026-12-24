@@ -159,12 +159,46 @@ function formatCompactChars(count: number, locale: string): string {
   return `${count}`;
 }
 
+interface ChapterDisplayMeta {
+  /** Ancestor path for tree grouping: for a parent with opening prose before child sections, includes its own title. */
+  effectiveAncestors: string[];
+  /** Indentation depth in the picker tree. */
+  effectiveDepth: number;
+  /** True when this entry holds a parent chapter's opening prose immediately preceding its child TOC entries. */
+  isParentLead: boolean;
+}
+
+function cleanAncestors(ancestors?: readonly string[]): string[] {
+  return (ancestors ?? []).map((item) => item.trim()).filter(Boolean);
+}
+
 function sameAncestorsPrefix(left: readonly string[], right: readonly string[], length: number): boolean {
   if (left.length < length || right.length < length) return false;
   for (let i = 0; i < length; i += 1) {
     if (left[i] !== right[i]) return false;
   }
   return true;
+}
+
+function buildChapterDisplayMeta(chapters: readonly GuideOutlineChapter[]): ChapterDisplayMeta[] {
+  const rawAncestors = chapters.map((chapter) => cleanAncestors(chapter.ancestors));
+  return chapters.map((chapter, idx) => {
+    const ownAncestors = rawAncestors[idx];
+    const ownTitle = (chapter.chapterTitle ?? "").trim();
+    const selfPath = ownTitle ? [...ownAncestors, ownTitle] : ownAncestors;
+    const nextAncestors = idx + 1 < chapters.length ? rawAncestors[idx + 1] : undefined;
+    const isParentLead = Boolean(
+      ownTitle &&
+        nextAncestors &&
+        sameAncestorsPrefix(nextAncestors, selfPath, selfPath.length),
+    );
+    const effectiveAncestors = isParentLead ? selfPath : ownAncestors;
+    const baseDepth = chapter.depth ?? ownAncestors.length;
+    const effectiveDepth = isParentLead
+      ? Math.max(baseDepth + 1, effectiveAncestors.length)
+      : baseDepth;
+    return { effectiveAncestors, effectiveDepth, isParentLead };
+  });
 }
 
 /**
@@ -323,6 +357,8 @@ export function GuideRangePicker({
     return total;
   }, [chapters, end, endIdx]);
 
+  const chapterMeta = useMemo(() => buildChapterDisplayMeta(chapters), [chapters]);
+
   const presets = useMemo<QuickPreset[]>(() => {
     if (chapters.length === 0) return [];
     const result: QuickPreset[] = [];
@@ -346,7 +382,11 @@ export function GuideRangePicker({
       });
     };
 
-    push("this-chapter", t("chat.guide.pickChapter"), 0);
+    push(
+      "this-chapter",
+      chapterMeta[0]?.isParentLead ? t("chat.guide.pickOpeningPreset") : t("chat.guide.pickChapter"),
+      0,
+    );
 
     if (chapters.length >= 2) {
       push("two-chapters", t("chat.guide.pickPresetChapters", { count: 2 }), 1);
@@ -366,12 +406,12 @@ export function GuideRangePicker({
       );
     }
 
-    const firstGroup = chapters[0].ancestors?.[0]?.trim();
+    const firstGroup = chapterMeta[0]?.effectiveAncestors[0];
     if (firstGroup) {
       let groupEndIdx = 0;
       while (
         groupEndIdx + 1 < chapters.length &&
-        chapters[groupEndIdx + 1].ancestors?.[0]?.trim() === firstGroup
+        chapterMeta[groupEndIdx + 1]?.effectiveAncestors[0] === firstGroup
       ) {
         groupEndIdx += 1;
       }
@@ -381,17 +421,23 @@ export function GuideRangePicker({
     }
 
     return result;
-  }, [chapters, t]);
+  }, [chapterMeta, chapters, t]);
 
   const normalizedSearch = search.trim().toLowerCase();
 
   const treeRows = useMemo<TreeRow[]>(() => {
     const rows: TreeRow[] = [];
     if (normalizedSearch) {
+      const openingLabel = t("chat.guide.pickOpening").toLowerCase();
       chapters.forEach((chapter, idx) => {
+        const meta = chapterMeta[idx];
         const title = positionTitle(chapter).toLowerCase();
-        const ancestorText = (chapter.ancestors ?? []).join(" ").toLowerCase();
-        if (title.includes(normalizedSearch) || ancestorText.includes(normalizedSearch)) {
+        const ancestorText = (meta?.effectiveAncestors ?? []).join(" ").toLowerCase();
+        if (
+          title.includes(normalizedSearch) ||
+          ancestorText.includes(normalizedSearch) ||
+          (meta?.isParentLead && openingLabel.includes(normalizedSearch))
+        ) {
           rows.push({ kind: "chapter", key: `ch-${chapter.chapterIndex}`, chapter, idx });
         }
       });
@@ -400,7 +446,7 @@ export function GuideRangePicker({
 
     let prevAncestors: string[] = [];
     chapters.forEach((chapter, idx) => {
-      const ancestors = (chapter.ancestors ?? []).map((a) => a.trim()).filter(Boolean);
+      const ancestors = chapterMeta[idx]?.effectiveAncestors ?? [];
       let common = 0;
       while (
         common < prevAncestors.length &&
@@ -413,9 +459,7 @@ export function GuideRangePicker({
         const prefix = ancestors.slice(0, level + 1);
         let lastIdx = idx;
         while (lastIdx + 1 < chapters.length) {
-          const nextAncestors = (chapters[lastIdx + 1].ancestors ?? [])
-            .map((a) => a.trim())
-            .filter(Boolean);
+          const nextAncestors = chapterMeta[lastIdx + 1]?.effectiveAncestors ?? [];
           if (sameAncestorsPrefix(nextAncestors, prefix, prefix.length)) {
             lastIdx += 1;
           } else {
@@ -437,7 +481,7 @@ export function GuideRangePicker({
     });
 
     return rows;
-  }, [chapters, normalizedSearch]);
+  }, [chapterMeta, chapters, normalizedSearch, t]);
 
   const format = (count: number) => count.toLocaleString(locale);
   const start = chapters[0];
@@ -578,6 +622,7 @@ export function GuideRangePicker({
           }
 
           const { chapter, idx } = row;
+          const meta = chapterMeta[idx];
           const lastBlock = chapterLastBlock(chapter);
           const totalChars = chapterTotalChars(chapter);
           const inRange = endIdx >= 0 && idx <= endIdx;
@@ -589,8 +634,11 @@ export function GuideRangePicker({
           const chapterError = chapterErrors[chapter.chapterIndex];
           const indentPx = normalizedSearch
             ? 0
-            : Math.min(chapter.depth ?? chapter.ancestors?.length ?? 0, 3) * 12;
-          const title = positionTitle(chapter);
+            : Math.min(meta?.effectiveDepth ?? chapter.depth ?? chapter.ancestors?.length ?? 0, 3) * 12;
+          const baseTitle = positionTitle(chapter);
+          const rowLabel = meta?.isParentLead ? t("chat.guide.pickOpening") : baseTitle;
+          const fullTitle = meta?.isParentLead ? `${baseTitle} · ${rowLabel}` : baseTitle;
+          const searchAncestors = meta?.effectiveAncestors ?? [];
           const compactChars = formatCompactChars(totalChars, locale);
           const charBadge =
             idx === 0 && chapter.firstBlock > 0
@@ -829,19 +877,19 @@ export function GuideRangePicker({
                   </span>
 
                   <span className="min-w-0 flex-1">
-                    {normalizedSearch && chapter.ancestors && chapter.ancestors.length > 0 && (
+                    {normalizedSearch && searchAncestors.length > 0 && (
                       <span className="block truncate text-2xs text-muted-foreground">
-                        {chapter.ancestors.join(" › ")}
+                        {searchAncestors.join(" › ")}
                       </span>
                     )}
                     <span
-                      title={title}
+                      title={fullTitle}
                       className={cn(
                         "block truncate text-sm",
                         isEndChapter || inRange ? "font-medium text-foreground" : "text-foreground/90",
                       )}
                     >
-                      {title}
+                      {rowLabel}
                     </span>
                   </span>
 
@@ -868,8 +916,8 @@ export function GuideRangePicker({
                   aria-expanded={isExpanded}
                   aria-label={
                     isExpanded
-                      ? t("chat.guide.pickCollapse", { title })
-                      : t("chat.guide.pickExpand", { title })
+                      ? t("chat.guide.pickCollapse", { title: fullTitle })
+                      : t("chat.guide.pickExpand", { title: fullTitle })
                   }
                   onClick={() => toggleExpand(chapter)}
                   className={cn(
@@ -898,9 +946,14 @@ export function GuideRangePicker({
 
   const selectionSummaryText = useMemo(() => {
     if (!end || !endChapter || !start) return t("chat.guide.pickNone");
-    const endTitle = positionTitle(endChapter);
+    const openingLabel = t("chat.guide.pickOpening");
+    const displayTitle = (chapter: GuideOutlineChapter, idx: number) => {
+      const base = positionTitle(chapter);
+      return chapterMeta[idx]?.isParentLead ? `${base} · ${openingLabel}` : base;
+    };
+    const endTitle = displayTitle(endChapter, endIdx);
     if (selectedChapterCount > 1) {
-      const fromTitle = positionTitle(start);
+      const fromTitle = displayTitle(start, 0);
       if (isEndAtChapterEnd) {
         return t("chat.guide.pickSelectedAcross", { from: fromTitle, to: endTitle });
       }
@@ -922,7 +975,7 @@ export function GuideRangePicker({
       where,
       chars: t("chat.guide.pickChars", { count: format(chars) }),
     });
-  }, [chars, end, endChapter, format, isEndAtChapterEnd, selectedChapterCount, start, t]);
+  }, [chapterMeta, chars, end, endChapter, endIdx, format, isEndAtChapterEnd, selectedChapterCount, start, t]);
 
   const summaryBlock = (
     <div className="space-y-1.5 text-xs" aria-live="polite">

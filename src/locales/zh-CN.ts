@@ -461,6 +461,8 @@ export const zhCN = {
   "chat.guide.pickHint": "从「{title}」{where}开始。点章节读到该章末，展开可选小节或段落。",
   "chat.guide.pickHintStart": "从「{title}」开头开始。点章节读到该章末，展开可选小节或段落。",
   "chat.guide.pickChapter": "读完本章",
+  "chat.guide.pickOpening": "开篇正文",
+  "chat.guide.pickOpeningPreset": "读完开篇",
   "chat.guide.pickSection": "读完本节",
   "chat.guide.pickGroup": "读完本部分",
   "chat.guide.pickPresetChapters": "连读 {count} 章",

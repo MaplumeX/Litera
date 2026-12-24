@@ -463,6 +463,8 @@ export const en: { [K in MessageKey]: string } = {
   "chat.guide.pickHint": "Starts at “{title}”, {where}. Tap a chapter to read to its end, or expand it for sections and paragraphs.",
   "chat.guide.pickHintStart": "Starts at the beginning of “{title}”. Tap a chapter to read to its end, or expand it for sections and paragraphs.",
   "chat.guide.pickChapter": "To the end of this chapter",
+  "chat.guide.pickOpening": "Opening",
+  "chat.guide.pickOpeningPreset": "End of opening",
   "chat.guide.pickSection": "To the end of this section",
   "chat.guide.pickGroup": "End of part",
   "chat.guide.pickPresetChapters": "{count} chapters",
