@@ -5,6 +5,7 @@ import { BookCoverImage } from "@/components/BookCard";
 import { ReadingHeatmap } from "@/components/stats/ReadingHeatmap";
 import { ReadingTimeBars } from "@/components/stats/ReadingTimeBars";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { useT, type MessageKey } from "@/lib/i18n";
 import {
   allSittings,
@@ -42,9 +43,9 @@ const PERIODS: { kind: PeriodKind; labelKey: MessageKey; previousKey: MessageKey
 
 function StatTile({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <div className="rounded-lg bg-muted/50 px-3 py-2.5">
+    <div className="rounded-xl border border-border/70 bg-surface-subtle px-3.5 py-3">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 text-xl font-semibold tracking-tight tabular-nums">{value}</dd>
+      <dd className="mt-1 text-xl font-semibold tracking-tight tabular-nums">{value}</dd>
       <dd className="mt-0.5 min-h-4 text-xs tabular-nums text-muted-foreground">{note}</dd>
     </div>
   );
@@ -191,19 +192,21 @@ export function ReadingStatsPage({
 
   if (failed && logs === null) {
     return (
-      <p role="alert" className="pt-8 text-center text-sm text-destructive">
-        {t("stats.loadFailed")}
-      </p>
+      <div className="mx-auto max-w-md pt-8">
+        <Callout tone="destructive" density="default">
+          {t("stats.loadFailed")}
+        </Callout>
+      </div>
     );
   }
   if (logs === null) return null;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 pt-2">
+    <div className="mx-auto max-w-5xl space-y-6 pt-2">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {showTitle && <h2 className="text-lg font-semibold tracking-tight">{t("stats.title")}</h2>}
         <div className={cn("flex items-center gap-2", !showTitle && "w-full justify-between")}>
-          <div role="group" aria-label={t("stats.period.label")} className="flex rounded-md bg-muted p-0.5">
+          <div role="group" aria-label={t("stats.period.label")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
             {PERIODS.map((item) => (
               <button
                 key={item.kind}
@@ -211,9 +214,9 @@ export function ReadingStatsPage({
                 aria-pressed={kind === item.kind}
                 onClick={() => changePeriod(item.kind)}
                 className={cn(
-                  "rounded-[5px] px-2.5 py-0.5 text-xs transition-colors pointer-coarse:px-3 pointer-coarse:py-1.5 pointer-coarse:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                  "rounded-md px-2.5 py-1 text-xs transition-colors pointer-coarse:px-3 pointer-coarse:py-1.5 pointer-coarse:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
                   kind === item.kind
-                    ? "bg-background font-medium shadow-soft"
+                    ? "bg-background font-medium text-foreground shadow-soft"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -247,7 +250,7 @@ export function ReadingStatsPage({
       </header>
 
       {sittings.length === 0 ? (
-        <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">
+        <p className="rounded-xl border border-border/70 bg-surface-subtle px-3.5 py-3 text-sm text-muted-foreground">
           {t(recording ? "stats.empty.recording" : "stats.empty.off")}
         </p>
       ) : (

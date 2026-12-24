@@ -2,6 +2,7 @@ import { useState } from "react";
 import { AlertCircle, BookmarkCheck, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import { AssistantMessage } from "@/components/chat/AssistantMessage";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { positionTitle } from "@/components/chat/GuideBar";
 import type { GuideChapterDigestRecord } from "@/types/agent";
 import { useT } from "@/lib/i18n";
@@ -57,7 +58,7 @@ export function GuideChapterDigestCard({
     return (
       <div
         data-testid="guide-chapter-digest"
-        className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-dashed border-border/70 bg-muted/15 px-3 py-2"
+        className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-dashed border-border/70 bg-surface-subtle px-3 py-2"
       >
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <BookmarkCheck className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
@@ -101,7 +102,7 @@ export function GuideChapterDigestCard({
   return (
     <div
       data-testid="guide-chapter-digest"
-      className="mt-3 rounded-xl border border-border/70 bg-muted/20 px-3 py-2"
+      className="mt-3 rounded-xl border border-border/70 bg-surface-subtle px-3 py-2"
     >
       <div className="flex items-center gap-1.5">
         <button
@@ -160,12 +161,7 @@ export function GuideChapterDigestCard({
 
       {expanded && (
         <div className="mt-2.5 space-y-3 border-t border-border/60 pt-2.5 text-xs">
-          {error && (
-            <div className="flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-destructive">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span className="min-w-0 flex-1 break-words">{error}</span>
-            </div>
-          )}
+          {error && <Callout tone="destructive">{error}</Callout>}
 
           {digest && digest.rawFallback ? (
             <div className="space-y-2">

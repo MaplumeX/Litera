@@ -11,6 +11,7 @@ import {
 } from "react";
 import { AlertCircle, ArrowLeft, CheckCircle2, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { AgentConfigDialog } from "@/components/AgentConfigDialog";
 import { ChatOutlineRail, userMessagePreview, type ChatOutlineItem } from "@/components/chat/ChatOutlineRail";
 import { CitationContext } from "@/components/chat/Citation";
@@ -1698,23 +1699,26 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                 className={cn(
                   "chat-message-scroll h-full space-y-6 overflow-y-auto",
                   showOutlineRail ? "py-4 pr-4 pl-12" : "px-4 py-4",
+                  isWorkspace && "[&>*]:mx-auto [&>*]:w-full [&>*]:max-w-[68ch]",
                 )}
               >
                 {configSnapshot && !configSnapshot.configured && (
-                  <div className="flex items-start gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm text-warning">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <div className="flex-1">
-                      {t("chat.unconfigured")}
+                  <Callout
+                    tone="warning"
+                    density="default"
+                    className="text-sm"
+                    action={
                       <Button
-                        size="sm"
+                        size="xs"
                         variant="outline"
-                        className="ml-2 h-6 text-xs"
                         onClick={() => setShowConfig(true)}
                       >
                         {t("chat.openSettings")}
                       </Button>
-                    </div>
-                  </div>
+                    }
+                  >
+                    {t("chat.unconfigured")}
+                  </Callout>
                 )}
 
                 {showEmptyState && (
@@ -1856,12 +1860,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                   </HoldHeight>
                 )}
 
-                {error && (
-                  <div className="flex items-center gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-2 py-1 text-xs text-destructive">
-                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                    <span>{error}</span>
-                  </div>
-                )}
+                {error && <Callout tone="destructive">{error}</Callout>}
 
                 {(!activeRun || isLatestRun) && state.compaction && (
                   <CompactionStatus status={state.compaction.status} />

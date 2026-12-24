@@ -16,6 +16,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ReaderView, type SelectionCapture } from "@/components/ReaderView";
+import { TabBar } from "@/components/ui/tab-bar";
 import { PageGuideCard } from "@/components/PageGuideCard";
 import { ReaderFooter } from "@/components/ReaderFooter";
 import { TocSidebar, TocSidebarActions } from "@/components/TocSidebar";
@@ -682,23 +683,16 @@ export function MobileReaderPage({
         title={drawerTab === "toc" ? t("mobile.toc") : t("mobile.annotations")}
         header={
           <div className="flex shrink-0 items-center gap-1 px-3 pb-2">
-            <div role="tablist" className="flex min-w-0 flex-1 gap-1">
-              {drawerTabs.map((tab) => (
-                <button
-                  key={tab.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={drawerTab === tab.value}
-                  onClick={() => onPanelChange(tab.value)}
-                  className={cn(
-                    "h-10 min-w-0 truncate rounded-full px-4 text-[0.9375rem] transition-colors active:bg-foreground/5 motion-reduce:transition-none",
-                    drawerTab === tab.value ? "bg-primary/10 font-medium text-primary" : "text-foreground/80",
-                  )}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+            <TabBar
+              value={drawerTab}
+              onChange={onPanelChange}
+              size="touch"
+              className="min-w-0 flex-1"
+              options={drawerTabs.map((tab) => ({
+                value: tab.value,
+                label: tab.label,
+              }))}
+            />
             {drawerTab === "toc" && (
               <TocSidebarActions
                 onExpandAll={session.handleTocExpandAll}

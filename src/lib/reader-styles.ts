@@ -1,4 +1,5 @@
 import type { ReadingSettings } from "@/types/library";
+import { READER_THEME_PALETTE } from "@/lib/reader-palette";
 
 export const FONT_FAMILIES = [
   { value: "serif", label: "衬线", css: "serif" },
@@ -311,8 +312,8 @@ export function generatePreviewCss(state: ReaderStyleState): string {
 ${PREVIEW_SELECTOR} p { margin-block-start: 0; margin-block-end: ${state.paragraphSpacing}em; text-indent: ${state.firstLineIndent}em; }`;
 }
 
-const NOTEREF_ACCENT_LIGHT = "#3b5bdb";
-const NOTEREF_ACCENT_DARK = "#7c93f5";
+const NOTEREF_ACCENT_LIGHT = READER_THEME_PALETTE.light.noterefAccent;
+const NOTEREF_ACCENT_DARK = READER_THEME_PALETTE.dark.noterefAccent;
 
 /** Academic superscript style for footnote reference marks.
  *  EPUB XHTML chapters are parsed as XML, where `epub:type` is a namespaced
@@ -349,26 +350,26 @@ const FOOTNOTE_ITEM_SELECTOR =
  *  paint across the whole pane; the text color is forced with it, so a book
  *  whose body pairs a dark page with light text stays readable. */
 const THEME_CSS: Record<string, string> = {
-  light: "html, body { background: transparent !important; color: #18181b !important; }",
-  dark: `html, body { background: transparent !important; color: #cfcfd4 !important; }
+  light: `html, body { background: transparent !important; color: ${READER_THEME_PALETTE.light.ink} !important; }`,
+  dark: `html, body { background: transparent !important; color: ${READER_THEME_PALETTE.dark.ink} !important; }
 :where(:is(p, div, section, article, header, footer, main, li, dt, dd, h1, h2, h3, h4, h5, h6, td, th):not([data-litera-figure="caption"], [data-litera-figure="note"])) { color: inherit !important; }
 :where(p, li, blockquote, dd, td, th, h1, h2, h3, h4, h5, h6) :where(span, em, strong, b, i, small) { color: inherit !important; }
 :where(div, section, article, header, footer, main, p, blockquote, table, td) { background-color: transparent !important; }
-a { color: #7c93f5 !important; }
+a { color: ${READER_THEME_PALETTE.dark.link} !important; }
 img { filter: brightness(0.8) !important; }
-blockquote { border-color: color-mix(in srgb, currentColor 22%, transparent) !important; color: color-mix(in srgb, #cfcfd4 80%, transparent) !important; }
-blockquote > :is(footer, cite) { color: color-mix(in srgb, #cfcfd4 68%, transparent) !important; }
+blockquote { border-color: color-mix(in srgb, currentColor 22%, transparent) !important; color: color-mix(in srgb, ${READER_THEME_PALETTE.dark.ink} 80%, transparent) !important; }
+blockquote > :is(footer, cite) { color: color-mix(in srgb, ${READER_THEME_PALETTE.dark.ink} 68%, transparent) !important; }
 :is(table) :is(th, td) { border-color: color-mix(in srgb, currentColor 22%, transparent) !important; }
 :is(table) th { background-color: color-mix(in srgb, currentColor 6%, transparent) !important; }
-figcaption, table caption, [data-litera-figure="caption"] { color: color-mix(in srgb, #cfcfd4 86%, transparent) !important; }
-[data-litera-figure="note"] { color: color-mix(in srgb, #cfcfd4 76%, transparent) !important; }
-:is(${FOOTNOTE_SECTION_SELECTOR}, ${FOOTNOTE_ITEM_SELECTOR}) { background-color: transparent !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: color-mix(in srgb, #cfcfd4 88%, transparent) !important; }
+figcaption, table caption, [data-litera-figure="caption"] { color: color-mix(in srgb, ${READER_THEME_PALETTE.dark.ink} 86%, transparent) !important; }
+[data-litera-figure="note"] { color: color-mix(in srgb, ${READER_THEME_PALETTE.dark.ink} 76%, transparent) !important; }
+:is(${FOOTNOTE_SECTION_SELECTOR}, ${FOOTNOTE_ITEM_SELECTOR}) { background-color: transparent !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: color-mix(in srgb, ${READER_THEME_PALETTE.dark.ink} 88%, transparent) !important; }
 :is(${BOX_SELECTOR}) { background-color: color-mix(in srgb, currentColor 6%, transparent) !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: inherit !important; }
 :is(${BOX_SELECTOR}) :is(p, li, dt, dd, h1, h2, h3, h4, h5, h6):not([data-litera-figure="caption"], [data-litera-figure="note"]) { color: inherit !important; }
 [data-litera-box="title"] { background-color: transparent !important; border-color: color-mix(in srgb, currentColor 18%, transparent) !important; color: inherit !important; }
 pre { background-color: color-mix(in srgb, currentColor 5%, transparent) !important; border-color: color-mix(in srgb, currentColor 14%, transparent) !important; color: inherit !important; }
 :not(pre) > code, kbd { background-color: color-mix(in srgb, currentColor 7%, transparent) !important; border-color: color-mix(in srgb, currentColor 20%, transparent) !important; color: inherit !important; }
-mark { background-color: color-mix(in srgb, #f59e0b 28%, transparent) !important; color: inherit !important; }`,
+mark { background-color: color-mix(in srgb, ${READER_THEME_PALETTE.dark.mark} 28%, transparent) !important; color: inherit !important; }`,
 };
 
 /** Pictures open in the viewer on click (see `opensImageViewer`); links keep their pointer. */

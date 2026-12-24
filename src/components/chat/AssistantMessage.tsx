@@ -5,6 +5,7 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
 import { AlertCircle, RefreshCw } from "lucide-react";
+import { Callout } from "@/components/ui/callout";
 import type { AssistantBlock, AssistantChatMessage } from "@/types/agent";
 import { ToolCallCard } from "./ToolCallCard";
 import { AnswerProcess } from "./AnswerProcess";
@@ -239,28 +240,25 @@ export const AssistantMessage = memo(function AssistantMessage({
           </div>
         )}
         {isError && (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-2 rounded-lg border border-destructive/20 bg-destructive/10 px-2.5 py-2 text-xs text-destructive"
+          <Callout
+            tone="destructive"
+            density="default"
+            action={
+              canRegenerate && onRegenerate ? (
+                <button
+                  type="button"
+                  onClick={handleRegenerate}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/15"
+                  aria-label={t("chat.retry")}
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>{t("chat.retry")}</span>
+                </button>
+              ) : undefined
+            }
           >
-            <div className="flex min-w-0 items-start gap-1.5">
-              <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0 break-words">
-                {message.errorMessage ?? t("chat.requestFailed")}
-              </span>
-            </div>
-            {canRegenerate && onRegenerate && (
-              <button
-                type="button"
-                onClick={handleRegenerate}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-destructive transition-colors hover:bg-destructive/15"
-                aria-label={t("chat.retry")}
-              >
-                <RefreshCw className="h-3 w-3" />
-                <span>{t("chat.retry")}</span>
-              </button>
-            )}
-          </div>
+            {message.errorMessage ?? t("chat.requestFailed")}
+          </Callout>
         )}
         {isError && lastTextIndex === -1 && branchSwitcher && (
           <div className="-ml-1 flex h-6 items-center gap-0.5">{branchSwitcher}</div>

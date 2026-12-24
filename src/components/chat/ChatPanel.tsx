@@ -9,9 +9,10 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { MessagesSquare, AlertCircle, Layers, RefreshCw } from "lucide-react";
+import { MessagesSquare, Layers, RefreshCw } from "lucide-react";
 import { canonicalGuidedSession } from "@/agent/sessions/pi-session";
 import { useAgentBridge } from "@/lib/use-agent-bridge";
 import { useAgentConfig } from "@/lib/use-agent-config";
@@ -864,26 +865,29 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
               onScroll={handleScroll}
               onScrollEnd={finishMessageTocJump}
               data-testid="chat-message-scroll"
-              className={
-                "chat-message-scroll h-full space-y-4 overflow-y-auto " +
-                (showOutlineRail ? "py-3 pr-3 pl-12" : "p-3")
-              }
+              className={cn(
+                "chat-message-scroll h-full space-y-4 overflow-y-auto",
+                showOutlineRail ? "py-3 pr-3 pl-12" : "p-3",
+                isWorkspace && "[&>*]:mx-auto [&>*]:w-full [&>*]:max-w-[68ch]",
+              )}
             >
             {configSnapshot && !configSnapshot.configured && (
-              <div className="flex items-start gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm text-warning">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <div className="flex-1">
-                  {t("chat.unconfigured")}
+              <Callout
+                tone="warning"
+                density="default"
+                className="text-sm"
+                action={
                   <Button
-                    size="sm"
+                    size="xs"
                     variant="outline"
-                    className="ml-2 h-6 text-xs"
                     onClick={() => setShowConfig(true)}
                   >
                     {t("chat.openSettings")}
                   </Button>
-                </div>
-              </div>
+                }
+              >
+                {t("chat.unconfigured")}
+              </Callout>
             )}
             {state.messages.length === 0 && !error && (
               <EmptyState
@@ -1028,12 +1032,7 @@ export const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(
                 <TypingIndicator />
               </div>
             )}
-            {error && (
-              <div className="flex items-center gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-2 py-1 text-xs text-destructive">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
+            {error && <Callout tone="destructive">{error}</Callout>}
             {state.compaction && (
               <CompactionStatus status={state.compaction.status} />
             )}

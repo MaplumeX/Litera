@@ -83,7 +83,7 @@ export function HighlightEditor({
           type="button"
           size="icon-xs"
           variant="ghost"
-          className="ml-auto text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          className="ml-auto text-muted-foreground hover:bg-destructive-subtle hover:text-destructive"
           aria-label={t("annotations.deleteHighlight")}
           onClick={onDelete}
         >

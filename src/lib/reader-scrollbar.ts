@@ -1,4 +1,4 @@
-import scrollbarCss from "@/scrollbar.css?raw";
+import scrollbarCss from "@/styles/scrollbar.css?raw";
 
 let sheet: CSSStyleSheet | undefined;
 

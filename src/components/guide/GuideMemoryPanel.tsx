@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react";
 import {
-  AlertCircle,
   BookOpen,
   Compass,
   HelpCircle,
@@ -15,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import {
   Dialog,
   DialogContent,
@@ -180,13 +180,13 @@ export function GuideMemoryPanel({
   const bodyContent = (
     <div className={cn("flex-1 space-y-5 overflow-y-auto text-xs", mobile ? "px-4 py-3" : "px-5 py-4")}>
       {memory?.ledgerError && (
-        <div
+        <Callout
+          tone="destructive"
+          density="default"
           data-testid="guide-memory-ledger-error"
-          className="flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-destructive"
         >
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1 break-words">{memory.ledgerError}</span>
-        </div>
+          {memory.ledgerError}
+        </Callout>
       )}
       {/* Reader Focus (always available, even before Chapter 1 finishes) */}
       <section className="space-y-2.5">
@@ -195,7 +195,7 @@ export function GuideMemoryPanel({
           <h3 className="font-semibold">{t("guide.memory.readerFocus")}</h3>
         </div>
 
-        <div className="space-y-2 rounded-xl border border-border/70 bg-muted/20 p-3">
+        <div className="space-y-2 rounded-xl border border-border/70 bg-surface-subtle p-3">
           <p className="text-2xs font-medium text-muted-foreground">
             {t("guide.memory.pinnedFocus")}
           </p>

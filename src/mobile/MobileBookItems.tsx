@@ -102,7 +102,7 @@ export function MobileBookTile({ book, actions, opening, disabled, coverRev }: M
             </span>
           )}
         </span>
-        <span className="line-clamp-2 text-[0.8125rem] leading-[1.125rem] font-medium">{book.title}</span>
+        <span className="line-clamp-2 text-xs leading-snug font-medium">{book.title}</span>
         <span className="-mt-1 truncate text-2xs text-muted-foreground tabular-nums">{caption}</span>
       </button>
     </BookActionContext>
@@ -134,14 +134,14 @@ export function MobileBookRow({ book, actions, opening, disabled, coverRev }: Mo
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1">
-              <span className="truncate text-[0.9375rem] font-medium">{book.title}</span>
+              <span className="truncate text-sm font-medium">{book.title}</span>
               {book.starred && <Star className="size-3.5 shrink-0 fill-current text-star" aria-hidden />}
               {book.cached === false && (
                 <CloudOff className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
               )}
             </span>
             {book.author && (
-              <span className="mt-0.5 block truncate text-[0.8125rem] text-muted-foreground">{book.author}</span>
+              <span className="mt-0.5 block truncate text-xs text-muted-foreground">{book.author}</span>
             )}
             <span className="mt-2 flex items-center gap-2">
               <ProgressRail pct={pct} className="w-20" />

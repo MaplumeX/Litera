@@ -81,7 +81,7 @@ export function MobileContinueHero({ books, actionsFor, coverRev, openingBookId,
           <p className="mt-1 line-clamp-2 min-h-[2lh] text-xl leading-tight font-semibold tracking-[-0.02em]">
             {shown.title}
           </p>
-          {meta.length > 0 && <p className="mt-1 truncate text-[0.8125rem] text-white/75">{meta.join(" · ")}</p>}
+          {meta.length > 0 && <p className="mt-1 truncate text-xs text-white/75">{meta.join(" · ")}</p>}
           <div className="mt-auto flex items-center gap-2 pt-3">
             <ProgressRail pct={pct ?? 0} className="flex-1" onColor />
             <span className="shrink-0 text-xs text-white/85 tabular-nums">

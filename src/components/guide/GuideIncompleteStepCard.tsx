@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BookOpen, ChevronDown, ChevronRight, RefreshCw, X } from "lucide-react";
 import { AssistantMessage } from "@/components/chat/AssistantMessage";
 import { HoldHeight } from "@/components/chat/HoldHeight";
+import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MobileSheet } from "@/mobile/MobileSheet";
 import type { GuideIncompleteStepNode } from "@/lib/guide-document";
@@ -63,13 +64,9 @@ export function GuideIncompleteStepCard({
   const hasBody = node.assistantMessageIndex !== undefined;
   const statusBadge =
     node.status === "aborted" ? (
-      <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-2xs text-muted-foreground">
-        {t("guide.stepAborted")}
-      </span>
+      <Badge tone="neutral">{t("guide.stepAborted")}</Badge>
     ) : node.status === "error" ? (
-      <span className="shrink-0 rounded-full bg-destructive/10 px-1.5 py-0.5 text-2xs text-destructive">
-        {t("guide.stepFailed")}
-      </span>
+      <Badge tone="destructive">{t("guide.stepFailed")}</Badge>
     ) : null;
 
   return (
@@ -79,7 +76,7 @@ export function GuideIncompleteStepCard({
       ref={(element) =>
         registerItem?.(node.assistantMessageIndex ?? node.requestMessageIndex, element as HTMLDivElement | null)
       }
-      className="scroll-mt-4 rounded-xl border border-dashed border-border/80 bg-muted/15 px-3 py-2"
+      className="scroll-mt-4 rounded-xl border border-dashed border-border/80 bg-surface-subtle px-3 py-2"
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         {!forceExpanded && hasBody ? (

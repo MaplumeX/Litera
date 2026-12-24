@@ -2,7 +2,7 @@ import { persistUiPreferences } from "@/lib/ui-preferences-store";
 
 export const UI_ACCENT_KEY = "litera.uiAccent";
 
-/** index.css holds each accent's light and dark values, keyed by `data-accent`. */
+/** styles/tokens.css holds each accent's light and dark values, keyed by `data-accent`. */
 export const UI_ACCENTS = ["cobalt", "violet", "pine", "amber", "graphite"] as const;
 export type UiAccent = (typeof UI_ACCENTS)[number];
 export const DEFAULT_UI_ACCENT: UiAccent = "cobalt";

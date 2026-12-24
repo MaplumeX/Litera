@@ -13,7 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { STATUS_OPTIONS } from "@/components/LibraryShelfToolbar";
-import { NAV_ITEM_ACTIVE_CLASS, NAV_ITEM_CLASS, NAV_ITEM_IDLE_CLASS } from "@/components/ui/nav-item";
+import { NavItem } from "@/components/ui/nav-item";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { LibraryStatusFilter } from "@/lib/library-shelf";
@@ -98,95 +98,59 @@ export function LibrarySidebar({
         {STATUS_OPTIONS.map((option) => {
           const active = !statsActive && option.value === statusFilter;
           const Icon = FILTER_ICONS[option.value];
-          const count = counts[option.value];
           return (
-            <button
+            <NavItem
               key={option.value}
               ref={active ? activeRef : undefined}
-              type="button"
-              aria-current={active ? "page" : undefined}
+              active={active}
+              icon={<Icon className="size-4 shrink-0" aria-hidden />}
+              count={counts[option.value]}
+              announceZeroCount
               onClick={() => onStatusFilterChange(option.value)}
-              className={cn(
-                NAV_ITEM_CLASS,
-                // Starred is orthogonal to Reading status, not a fifth status.
-                option.value === "starred" && "mt-3.5",
-                active
-                  ? NAV_ITEM_ACTIVE_CLASS
-                  : NAV_ITEM_IDLE_CLASS,
-              )}
+              // Starred is orthogonal to Reading status, not a fifth status.
+              className={cn(option.value === "starred" && "mt-3.5")}
             >
-              <Icon className="size-4 shrink-0" aria-hidden />
-              <span className="min-w-0 flex-1 truncate text-left">
-                {t(option.labelKey)}
-              </span>
-              {count > 0 ? (
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {count}
-                </span>
-              ) : (
-                <span className="sr-only">0</span>
-              )}
-            </button>
+              {t(option.labelKey)}
+            </NavItem>
           );
         })}
       </nav>
       <div className="flex flex-col gap-px p-2">
         {onOpenStats && (
-          <button
-            type="button"
-            aria-current={statsActive ? "page" : undefined}
+          <NavItem
+            active={statsActive}
+            icon={<ChartColumn className="size-4 shrink-0" aria-hidden />}
             onClick={onOpenStats}
-            className={cn(
-              NAV_ITEM_CLASS,
-              statsActive
-                ? NAV_ITEM_ACTIVE_CLASS
-                : NAV_ITEM_IDLE_CLASS,
-            )}
           >
-            <ChartColumn className="size-4 shrink-0" aria-hidden />
-            <span className="min-w-0 flex-1 truncate text-left">{t("stats.title")}</span>
-          </button>
+            {t("stats.title")}
+          </NavItem>
         )}
-        <button
-          type="button"
+        <NavItem
+          icon={<Plus className="size-4 shrink-0" aria-hidden />}
           onClick={onImport}
           disabled={busy}
-          className={cn(NAV_ITEM_CLASS, NAV_ITEM_IDLE_CLASS)}
         >
-          <Plus className="size-4 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1 truncate text-left">
-            {importing ? t("library.importing") : t("library.importBooks")}
-          </span>
-        </button>
+          {importing ? t("library.importing") : t("library.importBooks")}
+        </NavItem>
         {/* Always present so its position is stable; an empty Trash opens
             the dialog's empty state. */}
-        <button
-          type="button"
+        <NavItem
           aria-label={t("library.trash")}
           data-trash-count={trashCount}
+          icon={<Trash2 className="size-4 shrink-0" aria-hidden />}
+          count={trashCount > 0 ? trashCount : undefined}
           onClick={onOpenTrash}
           disabled={busy}
-          className={cn(NAV_ITEM_CLASS, NAV_ITEM_IDLE_CLASS)}
         >
-          <Trash2 className="size-4 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1 truncate text-left">
-            {t("library.trash")}
-          </span>
-          {trashCount > 0 && (
-            <span className="text-xs tabular-nums text-muted-foreground">
-              {trashCount}
-            </span>
-          )}
-        </button>
+          {t("library.trash")}
+        </NavItem>
         {onOpenSettings && (
-          <button
-            type="button"
+          <NavItem
+            icon={<Settings className="size-4 shrink-0" aria-hidden />}
             onClick={onOpenSettings}
-            className={cn(NAV_ITEM_CLASS, NAV_ITEM_IDLE_CLASS)}
           >
-            <Settings className="size-4 shrink-0" aria-hidden />
-            <span className="min-w-0 flex-1 truncate text-left">{t("library.settings")}</span>
-          </button>
+            {t("library.settings")}
+          </NavItem>
         )}
       </div>
     </aside>

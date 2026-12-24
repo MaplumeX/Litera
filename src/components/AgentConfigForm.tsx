@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, ChevronsUpDown, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -776,14 +777,14 @@ export function AgentConfigForm({ active = true, onClose }: AgentConfigFormProps
       </div>
 
       {error && (
-        <div className="mt-3 rounded-lg border border-destructive/50 bg-destructive/10 px-2 py-1 text-xs text-destructive">
-          ⚠ {error}
-        </div>
+        <Callout tone="destructive" className="mt-3">
+          {error}
+        </Callout>
       )}
       {successMessage && (
-        <div className="mt-3 rounded-lg border border-success/50 bg-success/10 px-2 py-1 text-xs text-success">
-          ✓ {successMessage}
-        </div>
+        <Callout tone="success" className="mt-3">
+          {successMessage}
+        </Callout>
       )}
 
       <div className="mt-5 flex items-center gap-2">

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Download } from "lucide-react";
 import { useT } from "@/lib/i18n";
+import { MINDMAP_FALLBACK_THEME } from "@/lib/reader-palette";
 import type { AgentToolCall } from "@/types/agent";
 import { ToolCallHeader } from "./ToolCallCard";
 
@@ -35,12 +36,12 @@ function readMindmapTheme(): MindmapTheme {
   };
   return {
     colors: ["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5"].map((token) =>
-      read(token, "#3b5bdb"),
+      read(token, MINDMAP_FALLBACK_THEME.accent),
     ),
-    background: read("--background", "#ffffff"),
-    foreground: read("--foreground", "#18181b"),
-    muted: read("--muted", "#f4f4f5"),
-    mutedForeground: read("--muted-foreground", "#6b6b74"),
+    background: read("--background", MINDMAP_FALLBACK_THEME.background),
+    foreground: read("--foreground", MINDMAP_FALLBACK_THEME.foreground),
+    muted: read("--muted", MINDMAP_FALLBACK_THEME.muted),
+    mutedForeground: read("--muted-foreground", MINDMAP_FALLBACK_THEME.mutedForeground),
   };
 }
 

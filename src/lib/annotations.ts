@@ -4,6 +4,9 @@ import type {
   HighlightColor,
   HighlightRecord,
 } from "@/types/library";
+import { HIGHLIGHT_COLOR_HEX } from "@/lib/reader-palette";
+
+export { HIGHLIGHT_COLOR_HEX };
 
 export const ANNOTATIONS_SCHEMA_VERSION = 1;
 export const MAX_EXCERPT_BYTES = 4 * 1024;
@@ -17,14 +20,6 @@ export const HIGHLIGHT_COLORS: readonly HighlightColor[] = [
   "pink",
   "orange",
 ];
-
-export const HIGHLIGHT_COLOR_HEX: Record<HighlightColor, string> = {
-  yellow: "#fbbf24",
-  green: "#4ade80",
-  blue: "#60a5fa",
-  pink: "#f472b6",
-  orange: "#fb923c",
-};
 
 let lastUsedHighlightColor: HighlightColor | null = null;
 

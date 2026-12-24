@@ -37,7 +37,7 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { SegmentedControl, SegmentedSizeContext } from "@/components/ui/segmented-control";
-import { NAV_ITEM_ACTIVE_CLASS, NAV_ITEM_CLASS, NAV_ITEM_IDLE_CLASS } from "@/components/ui/nav-item";
+import { NavItem } from "@/components/ui/nav-item";
 import { Slider } from "@/components/ui/slider";
 import { AgentConfigForm } from "@/components/AgentConfigForm";
 import { SyncSettingsForm } from "@/components/settings/SyncSettingsForm";
@@ -704,7 +704,7 @@ export function SettingsDialog({
             >
               <ArrowLeft />
             </button>
-            <DialogTitle className="min-w-0 flex-1 truncate pl-1 text-[1.375rem] leading-7 font-normal">
+            <DialogTitle className="min-w-0 flex-1 truncate pl-1 text-xl leading-7 font-medium">
               {showingList
                 ? t("settings.title")
                 : t(sections.find((item) => item.id === section)?.labelKey ?? "settings.title")}
@@ -719,19 +719,14 @@ export function SettingsDialog({
               {sections.map((item) => {
                 const Icon = item.icon;
                 return (
-                  <button
+                  <NavItem
                     key={item.id}
-                    type="button"
+                    active={section === item.id}
+                    icon={<Icon className="size-4 shrink-0" aria-hidden />}
                     onClick={() => setSection(item.id)}
-                    aria-current={section === item.id ? "page" : undefined}
-                    className={cn(
-                      NAV_ITEM_CLASS,
-                      section === item.id ? NAV_ITEM_ACTIVE_CLASS : NAV_ITEM_IDLE_CLASS,
-                    )}
                   >
-                    <Icon className="size-4 shrink-0" aria-hidden />
-                    <span className="min-w-0 truncate">{t(item.labelKey)}</span>
-                  </button>
+                    {t(item.labelKey)}
+                  </NavItem>
                 );
               })}
             </nav>
