@@ -106,7 +106,7 @@ export function ContinueReadingHero({
         </div>
         <Button
           size="sm"
-          className="mt-4 bg-white text-zinc-900 hover:bg-white/90 focus-visible:ring-white/50"
+          className="mt-4 bg-cover-cta text-cover-cta-foreground hover:bg-cover-cta/90 focus-visible:ring-white/50"
           disabled={opening || openDisabled}
           onClick={() => void onOpen(shown.id)}
         >

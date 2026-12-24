@@ -371,7 +371,7 @@ export function BookDetailsDialog({
                 <button
                   type="button"
                   onClick={onOpen}
-                  className="mt-5 h-11 w-full rounded-full bg-white text-[0.9375rem] font-medium text-zinc-900 transition-colors active:bg-white/85 motion-reduce:transition-none"
+                  className="mt-5 h-11 w-full rounded-full bg-cover-cta text-[0.9375rem] font-medium text-cover-cta-foreground transition-colors active:bg-cover-cta/85 motion-reduce:transition-none"
                 >
                   {t(started ? "library.continueReading" : "mobile.startReading")}
                 </button>

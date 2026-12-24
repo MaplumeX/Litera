@@ -888,9 +888,9 @@ function App() {
       {closing && (
         <div
           role="status"
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-background/70 backdrop-blur-sm"
+          className="fixed inset-0 z-[var(--z-blocking)] flex items-center justify-center bg-background/70 backdrop-blur-sm"
         >
-          <div className="flex items-center gap-2 rounded-lg border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg">
+          <div className="flex items-center gap-2 rounded-xl bg-popover px-4 py-3 text-sm text-popover-foreground shadow-float">
             <Loader2 className="size-4 animate-spin" />
             {t("window.closing")}
           </div>

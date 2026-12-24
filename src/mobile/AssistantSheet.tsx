@@ -423,7 +423,7 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
                 className={cn(
                   "flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                   tab === "guide"
-                    ? "bg-background text-foreground shadow-xs"
+                    ? "bg-background text-foreground shadow-soft"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -438,7 +438,7 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
                 className={cn(
                   "flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                   tab === "ask"
-                    ? "bg-background text-foreground shadow-xs"
+                    ? "bg-background text-foreground shadow-soft"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >

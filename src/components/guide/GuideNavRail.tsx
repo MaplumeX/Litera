@@ -834,7 +834,7 @@ export function GuideNavRail({
               "rounded-md px-2 font-medium transition-colors",
               mobile ? "py-1.5 text-sm" : "py-1 text-xs",
               tab === "chapters"
-                ? "bg-background text-foreground shadow-xs"
+                ? "bg-background text-foreground shadow-soft"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -849,7 +849,7 @@ export function GuideNavRail({
               "flex items-center justify-center gap-1 rounded-md px-2 font-medium transition-colors",
               mobile ? "py-1.5 text-sm" : "py-1 text-xs",
               tab === "questions"
-                ? "bg-background text-foreground shadow-xs"
+                ? "bg-background text-foreground shadow-soft"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
