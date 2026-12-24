@@ -1,15 +1,13 @@
 # Litera
 
-## Agent skills
+## Domain glossary
 
-### Issue tracker
+Use the domain vocabulary defined in `CONTEXT.md` (and avoid the synonyms it explicitly lists) when naming concepts in specs, ADRs, code, tests, and UI copy.
 
-Issues are tracked as local markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+<!-- BEGIN: decision-records -->
+## Decision records
 
-### Triage labels
-
-Uses the five default canonical triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Decisions live in `.agents/ADR/`, one file per decision, path-encoded as
+`{proposed|implemented|rejected|archived}/{architecture|feature|bug-fix|design|process}/yyyy-mm-dd-title.md`.
+Read `.agents/ADR/AGENTS.md` before writing or changing one.
+<!-- END: decision-records -->

@@ -3,11 +3,12 @@ import type { AnnotationsFile } from "@/types/library";
 /**
  * Sync merge engine — pure functions, no I/O.
  *
- * Merges the local Manifest with the remote Manifest per ADR
- * docs/adr/0001-s3-sync.md: annotations union by id, reading position
- * newest-wins, tombstones suppress deletions for 30 days, diverged data
- * unions rather than clobbers.
+ * Merges the local Manifest with the remote Manifest: annotations union by id,
+ * reading position newest-wins, tombstones suppress deletions for 30 days, and
+ * diverged data unions rather than clobbers.
  */
+// Merge tie-breakers and revival order must stay commutative across devices.
+// See ADR 2026-09-11-s3-sync and ADR 2026-10-02-local-trash-and-book-revision.
 
 export const MANIFEST_SCHEMA_VERSION = 1;
 

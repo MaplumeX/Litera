@@ -211,8 +211,9 @@ pub async fn get_reading_logs(app: tauri::AppHandle) -> AppResult<Vec<ReadingLog
 }
 
 // ---------------------------------------------------------------------------
-// Sync: each device's log is one object that only that device writes, so there
-// is nothing to merge. See docs/adr/0003-reading-log-sync.md.
+// Sync: each device writes only its own log object; merging logs or putting
+// them in the Manifest would cause unbounded rewrites on every Sync.
+// See ADR 2026-11-03-reading-log-sync.
 // ---------------------------------------------------------------------------
 
 pub const STATS_OBJECT_PREFIX: &str = "litera/stats";

@@ -1,5 +1,9 @@
 import type { ReaderMode } from "@/lib/reader-mode";
 
+// Idle cap, hidden-window grace, midnight split, and minimum sitting duration
+// keep cross-device reading totals comparable without over-counting idle time.
+// See ADR 2026-11-03-reading-log-sync.
+
 /** The most one gap between activities can count for; a longer gap ends the Sitting. */
 export const IDLE_CAP_MS = 180_000;
 /** A Sitting shorter than this is never written: opening a Book to look something up. */
@@ -66,10 +70,10 @@ function sameLocalDate(a: number, b: number): boolean {
 }
 
 /**
- * Turns what happens in the reader into Sittings. See the time rules in
- * `.scratch/reading-stats/spec.md`. Time is credited when the next activity
- * arrives, so a Book left open counts for one capped gap, however long it sits.
- * Holds no timers: the caller decides when to checkpoint and heartbeat.
+ * Turns what happens in the reader into Sittings. Time is credited when the
+ * next activity arrives, so a Book left open counts for one capped gap, however
+ * long it sits. Holds no timers: the caller decides when to checkpoint and
+ * heartbeat.
  */
 export class SittingTracker {
   private readonly write: (sitting: Sitting) => void;

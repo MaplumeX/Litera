@@ -1,0 +1,40 @@
+{
+  "skills": {
+    "mm-archive": {
+      "commit": "cd2c04f8048fd80d18e00475364df17729da3a40",
+      "computedHash": "f1514256e1c58db5797f9afdef622e68e382b58564fcf44f52095f39c685a070",
+      "skillPath": "skills/mm-archive/SKILL.md",
+      "source": "MaplumeX/M-METHOD",
+      "sourceType": "github"
+    },
+    "mm-implement": {
+      "commit": "cd2c04f8048fd80d18e00475364df17729da3a40",
+      "computedHash": "ed7adf0b4fee631f550fe85af178a8e2a522e0481ec3ba2a23b9495661cf2127",
+      "skillPath": "skills/mm-implement/SKILL.md",
+      "source": "MaplumeX/M-METHOD",
+      "sourceType": "github"
+    },
+    "mm-plan": {
+      "commit": "cd2c04f8048fd80d18e00475364df17729da3a40",
+      "computedHash": "d7d04516f62e2a8fec17238686cdfa060174ab788311d900d911a5dec63aabc8",
+      "skillPath": "skills/mm-plan/SKILL.md",
+      "source": "MaplumeX/M-METHOD",
+      "sourceType": "github"
+    },
+    "mm-setup": {
+      "commit": "cd2c04f8048fd80d18e00475364df17729da3a40",
+      "computedHash": "ab7acd37d359c25929a6a3c99e852b8419d525a0b13660fb607d8b8087552cf3",
+      "skillPath": "skills/mm-setup/SKILL.md",
+      "source": "MaplumeX/M-METHOD",
+      "sourceType": "github"
+    },
+    "mm-ui": {
+      "commit": "cd2c04f8048fd80d18e00475364df17729da3a40",
+      "computedHash": "65c3df9c26e8a2ed13adfadffd85d56f1cc8f3f46aa91aede7bd33bcb9a2b8f4",
+      "skillPath": "skills/mm-ui/SKILL.md",
+      "source": "MaplumeX/M-METHOD",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
