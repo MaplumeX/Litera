@@ -35,12 +35,12 @@ function readMindmapTheme(): MindmapTheme {
   };
   return {
     colors: ["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5"].map((token) =>
-      read(token, "#888888"),
+      read(token, "#3b5bdb"),
     ),
     background: read("--background", "#ffffff"),
-    foreground: read("--foreground", "#000000"),
-    muted: read("--muted", "#f0f0f0"),
-    mutedForeground: read("--muted-foreground", "#555555"),
+    foreground: read("--foreground", "#18181b"),
+    muted: read("--muted", "#f4f4f5"),
+    mutedForeground: read("--muted-foreground", "#6b6b74"),
   };
 }
 

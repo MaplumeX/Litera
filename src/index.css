@@ -48,7 +48,13 @@
   --scrollbar-thumb-hover: oklch(0.5 0 0 / 55%);
   --success: #15803d;
   --warning: #b45309;
-  --star: #e0a100;
+  --star: #bf7e00;
+  /* 封面氛围卡（.cover-ambient）上的高对比浅底主按钮，深浅模式保持一致。 */
+  --cover-cta: #ffffff;
+  --cover-cta-foreground: #18181b;
+  /* 顶层浮层层级（z-10..z-50 用于粘性栏/浮层/抽屉/通知/弹窗，以下两个越过弹窗）。 */
+  --z-lightbox: 60;
+  --z-blocking: 70;
   /* 思维导图的分支色：同等饱和度和明度，第一支跟随强调色。 */
   --chart-1: var(--primary);
   --chart-2: #0e8a7a;
@@ -96,8 +102,8 @@
   --muted-foreground: #9a9ba3;
   --accent: #26272b;
   --accent-foreground: #ededef;
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: #ffffff;
+  --destructive: #f87171;
+  --destructive-foreground: #0e0f11;
   --border: rgb(255 255 255 / 8%);
   --input: rgb(255 255 255 / 12%);
   --ring: var(--primary);
@@ -166,6 +172,8 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-star: var(--star);
+  --color-cover-cta: var(--cover-cta);
+  --color-cover-cta-foreground: var(--cover-cta-foreground);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -193,6 +201,11 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+  /* 原生交互控件统一的键盘焦点基线；shadcn 原语在 utilities 层用 outline-none + focus-visible:ring-* 覆盖。 */
+  :is(button, a, [role="button"], [role="tab"], select, summary):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
   body {
     @apply bg-background font-sans text-foreground antialiased;

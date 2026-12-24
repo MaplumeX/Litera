@@ -92,7 +92,7 @@ export function MobileContinueHero({ books, actionsFor, coverRev, openingBookId,
             type="button"
             disabled={opening || disabled}
             onClick={() => open(shownActions)}
-            className="mt-3 h-10 self-start rounded-full bg-white px-5 text-sm font-medium text-zinc-900 transition-colors active:bg-white/85 disabled:opacity-70 motion-reduce:transition-none"
+            className="mt-3 h-10 self-start rounded-full bg-cover-cta px-5 text-sm font-medium text-cover-cta-foreground transition-colors active:bg-cover-cta/85 disabled:opacity-70 motion-reduce:transition-none"
           >
             {t("library.resume")}
           </button>

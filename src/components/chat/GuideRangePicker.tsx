@@ -1010,11 +1010,11 @@ export function GuideRangePicker({
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
             <div
               className={cn(
-                "h-full rounded-full transition-all duration-200",
+                "h-full rounded-full transition-[width,background-color] duration-200 motion-reduce:transition-none",
                 lengthZone === "long"
                   ? "bg-warning"
                   : lengthZone === "medium"
-                    ? "bg-amber-500/85"
+                    ? "bg-warning/75"
                     : "bg-primary/80",
               )}
               style={{ width: `${meterPct}%` }}

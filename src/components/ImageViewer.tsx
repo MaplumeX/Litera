@@ -118,7 +118,7 @@ export function ImageViewer({ image, onClose }: ImageViewerProps) {
       role="dialog"
       aria-modal="true"
       aria-label={image.caption || image.alt || t("reader.imageViewer")}
-      className="fixed inset-0 z-[60] flex flex-col bg-black/85 text-white"
+      className="fixed inset-0 z-[var(--z-lightbox)] flex flex-col bg-black/85 text-white"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
