@@ -1,0 +1,210 @@
+/* Only inner panels scroll. Focusing an input must not pan the body and
+ * displace fixed dialogs or the phone shell. Portalled dialogs inherit this. */
+html.mobile-ui,
+.mobile-ui body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* Centre regular dialogs in the space above the keyboard. Explicit vh
+ * limits on desktop dialogs do not account for an edge-to-edge Android IME. */
+.mobile-ui :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not(.m-page-dialog) {
+  top: calc((100% + var(--safe-top) - var(--content-bottom)) / 2);
+  max-height: calc(100% - var(--safe-top) - var(--content-bottom) - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Follow native IME frames without a second CSS layout transition. */
+  transition-property: opacity, transform, translate;
+}
+
+.mobile-ui .m-page-dialog {
+  height: calc(100% - var(--keyboard-inset));
+  padding-bottom: var(--keyboard-safe-bottom);
+}
+
+/* The phone shell: no tap flash, no rubber-band scroll of the whole page,
+ * and no system callout on long-press (long-press opens Litera's own sheet). */
+.mobile-shell {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  /* Landscape: the navigation bar or a cutout sits on a side. */
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+.mobile-shell [data-shelf],
+.mobile-shell [data-shelf] * {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+/* Phone motion shares a calm pace: travel is spread across the entrance,
+ * and exits ease to a stop instead of accelerating into an abrupt removal.
+ * Radix keeps closing panels mounted until their exit animation finishes.
+ * Pages without View Transitions use the entrance-only fallback below. */
+@keyframes m-fade-in { from { opacity: 0; } }
+@keyframes m-fade-out { to { opacity: 0; } }
+@keyframes m-sheet-in { from { transform: translateY(100%); } }
+@keyframes m-sheet-out { to { transform: translateY(100%); } }
+@keyframes m-drawer-in { from { transform: translateX(-100%); } }
+@keyframes m-drawer-out { to { transform: translateX(-100%); } }
+@keyframes m-page-push { from { transform: translateX(32px); opacity: 0; } }
+@keyframes m-page-pop { from { transform: translateX(-32px); opacity: 0; } }
+@keyframes m-page-out { to { transform: translateX(32px); opacity: 0; } }
+@keyframes m-page-open { from { transform: scale(0.98); opacity: 0; } }
+@keyframes m-page-return { from { transform: scale(1.02); opacity: 0; } }
+@keyframes m-rise { from { transform: translateY(1rem); opacity: 0; } }
+@keyframes m-dialog-in { from { transform: scale(0.97); opacity: 0; } }
+@keyframes m-dialog-out { to { transform: scale(0.98); opacity: 0; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .m-fade[data-state="open"] { animation: m-fade-in var(--motion-enter) var(--ease-standard); }
+  .m-fade[data-state="closed"] { animation: m-fade-out var(--motion-exit) var(--ease-standard) forwards; }
+  .m-sheet[data-state="open"] { animation: m-sheet-in var(--motion-enter) var(--ease-emphasized-decelerate); }
+  .m-sheet[data-state="closed"] { animation: m-sheet-out var(--motion-exit) var(--ease-emphasized-accelerate) forwards; }
+  .m-drawer[data-state="open"] { animation: m-drawer-in var(--motion-enter) var(--ease-emphasized-decelerate); }
+  .m-drawer[data-state="closed"] { animation: m-drawer-out var(--motion-exit) var(--ease-emphasized-accelerate) forwards; }
+  /* Centred dialogs on the phone (the shell sets .mobile-ui on <html>). */
+  .mobile-ui :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"])[data-state="open"] {
+    animation: m-fade-in var(--motion-enter) var(--ease-standard);
+  }
+  .mobile-ui :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"])[data-state="closed"] {
+    animation: m-fade-out var(--motion-exit) var(--ease-standard) forwards;
+  }
+  .mobile-ui :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="open"] {
+    animation: m-dialog-in var(--motion-enter) var(--ease-emphasized-decelerate);
+  }
+  .mobile-ui :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="closed"] {
+    animation: m-dialog-out var(--motion-exit) var(--ease-emphasized-accelerate) forwards;
+  }
+  /* A full-screen page in a dialog (Settings): in from the right, out to it. */
+  .mobile-ui .m-page-dialog.m-page-dialog[data-state="open"] {
+    animation: m-page-push var(--motion-page) var(--ease-emphasized-decelerate);
+  }
+  .mobile-ui .m-page-dialog.m-page-dialog[data-state="closed"] {
+    animation: m-page-out var(--motion-exit) var(--ease-emphasized-accelerate) forwards;
+  }
+  /* Reveal the page backdrop with the content, keeping the page below
+   * visible at the start rather than covering it before anything moves. */
+  .mobile-ui .m-page-backdrop.m-page-backdrop[data-state="open"] {
+    animation: m-fade-in var(--motion-fade) var(--ease-standard);
+  }
+  .mobile-ui .m-page-backdrop.m-page-backdrop[data-state="closed"] {
+    animation: m-fade-out var(--motion-exit) var(--ease-emphasized-accelerate) forwards;
+  }
+  .m-page-push { animation: m-page-push var(--motion-page) var(--ease-emphasized-decelerate); }
+  .m-page-pop { animation: m-page-pop var(--motion-page) var(--ease-emphasized-decelerate); }
+  .m-page-open { animation: m-page-open var(--motion-page) var(--ease-emphasized-decelerate); }
+  .m-page-return { animation: m-page-return var(--motion-page) var(--ease-emphasized-decelerate); }
+  .m-rise { animation: m-rise var(--motion-feedback) var(--ease-emphasized-decelerate); }
+  .m-enter-fade { animation: m-fade-in var(--motion-fade) var(--ease-standard); }
+  /* Bars and sheets that stay mounted slide by transition instead. */
+  .m-slide {
+    /* Tailwind's translate-* utilities set `translate`, not `transform`. */
+    transition:
+      translate var(--motion-feedback) var(--ease-emphasized-decelerate),
+      visibility var(--motion-feedback);
+  }
+  .m-slide[data-shown="false"] {
+    transition-timing-function: var(--ease-emphasized-accelerate);
+    transition-duration: var(--motion-feedback);
+  }
+}
+
+/* A page dialog opened or closed inside a view transition (Book details
+ * container transform): the transition moves it, so its own entrance and
+ * exit stand down, and on close it leaves at once for the new snapshot. */
+.mobile-ui[data-page-motion] .m-page-dialog.m-page-dialog[data-state],
+.mobile-ui[data-page-motion] .m-page-backdrop.m-page-backdrop[data-state] {
+  animation: none;
+}
+
+/* Page changes through the View Transitions API (src/mobile/page-transition.ts
+ * sets data-page-motion on <html> for the length of one). Material 3's
+ * shared X axis and container transform. Old and new pictures overlap so
+ * the handoff never becomes a brief empty frame. The API only runs
+ * without reduced motion, so nothing here needs the media query. */
+@keyframes m-axis-out-start { to { transform: translateX(-30px); } }
+@keyframes m-axis-out-end { to { transform: translateX(30px); } }
+@keyframes m-axis-in-start { from { transform: translateX(-30px); } }
+@keyframes m-axis-in-end { from { transform: translateX(30px); } }
+@keyframes m-grow-in { from { transform: scale(0.98); } }
+@keyframes m-settle-in { from { transform: scale(0.98); } }
+html[data-page-motion]::view-transition-old(*),
+html[data-page-motion]::view-transition-new(*) {
+  mix-blend-mode: normal;
+}
+html[data-page-motion="push"]::view-transition-old(root) {
+  animation:
+    m-axis-out-start var(--motion-page) var(--ease-standard) both,
+    m-fade-out var(--motion-fade) var(--ease-standard) both;
+}
+html[data-page-motion="push"]::view-transition-new(root) {
+  animation:
+    m-axis-in-end var(--motion-page) var(--ease-standard) both,
+    m-fade-in 260ms var(--ease-standard) both;
+}
+html[data-page-motion="pop"]::view-transition-old(root) {
+  animation:
+    m-axis-out-end var(--motion-page) var(--ease-standard) both,
+    m-fade-out var(--motion-fade) var(--ease-standard) both;
+}
+html[data-page-motion="pop"]::view-transition-new(root) {
+  animation:
+    m-axis-in-start var(--motion-page) var(--ease-standard) both,
+    m-fade-in 260ms var(--ease-standard) both;
+}
+html[data-page-motion="fade"]::view-transition-old(*) {
+  animation: m-fade-out var(--motion-fade) var(--ease-standard) both;
+}
+html[data-page-motion="fade"]::view-transition-new(*) {
+  animation:
+    m-grow-in var(--motion-page) var(--ease-standard) both,
+    m-fade-in 260ms var(--ease-standard) both;
+}
+/* The container transform: the shared element's box moves and resizes
+ * between its two ends while its old picture gives way to the new one. Both
+ * pictures fill the box, cropped, rather than stretch. */
+html[data-page-motion="open"]::view-transition-group(m-shared) {
+  animation-duration: var(--motion-page);
+  animation-timing-function: var(--ease-standard);
+}
+html[data-page-motion="close"]::view-transition-group(m-shared) {
+  animation-duration: 300ms;
+  animation-timing-function: var(--ease-standard);
+}
+html:is([data-page-motion="open"], [data-page-motion="close"])::view-transition-old(m-shared),
+html:is([data-page-motion="open"], [data-page-motion="close"])::view-transition-new(m-shared) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+html[data-page-motion="open"]::view-transition-old(m-shared) {
+  animation: m-fade-out 160ms var(--ease-standard) 30ms both;
+}
+html[data-page-motion="open"]::view-transition-new(m-shared) {
+  animation: m-fade-in 240ms var(--ease-standard) 60ms both;
+}
+/* The new page's picture is drawn over the old one: here it's the Book's
+ * empty backdrop, fading in over the shelf as the cover grows. */
+html[data-page-motion="open"]::view-transition-old(root) {
+  animation: none;
+}
+html[data-page-motion="open"]::view-transition-new(root) {
+  animation: m-fade-in var(--motion-exit) var(--ease-standard) both;
+}
+html[data-page-motion="close"]::view-transition-old(m-shared) {
+  animation: m-fade-out 180ms var(--ease-standard) 30ms both;
+}
+html[data-page-motion="close"]::view-transition-new(m-shared) {
+  animation: m-fade-in var(--motion-fade) var(--ease-standard) 60ms both;
+}
+html[data-page-motion="close"]::view-transition-old(root) {
+  animation: none;
+  opacity: 0;
+}
+html[data-page-motion="close"]::view-transition-new(root) {
+  animation:
+    m-settle-in 300ms var(--ease-standard) both,
+    m-fade-in var(--motion-exit) var(--ease-standard) both;
+}

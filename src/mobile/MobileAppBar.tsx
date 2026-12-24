@@ -54,7 +54,7 @@ export function MobileAppBar({
             {navigation}
             <h1
               className={cn(
-                "min-w-0 flex-1 truncate text-[1.375rem] leading-7 font-normal select-none",
+                "min-w-0 flex-1 truncate text-xl leading-7 font-medium select-none",
                 navigation ? "pl-1" : "pl-3",
               )}
             >

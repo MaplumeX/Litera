@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { TabBar } from "@/components/ui/tab-bar";
 import { ChatWorkspace, type ChatWorkspaceHandle } from "@/components/chat/ChatWorkspace";
 import { GuideNavRail } from "@/components/guide/GuideNavRail";
 import {
@@ -414,38 +415,23 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
                 <PanelLeft className="h-4 w-4" />
               </Button>
             )}
-            <div role="tablist" className="flex items-center gap-0.5 rounded-lg bg-foreground/5 p-0.5">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "guide"}
-                onClick={() => onTabChange("guide")}
-                className={cn(
-                  "flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                  tab === "guide"
-                    ? "bg-background text-foreground shadow-soft"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <BookOpen className="h-3 w-3" aria-hidden />
-                {t("mobile.sheetTabGuide")}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "ask"}
-                onClick={() => onTabChange("ask")}
-                className={cn(
-                  "flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                  tab === "ask"
-                    ? "bg-background text-foreground shadow-soft"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <MessageSquare className="h-3 w-3" aria-hidden />
-                {t("mobile.sheetTabAsk")}
-              </button>
-            </div>
+            <TabBar
+              value={tab}
+              onChange={onTabChange}
+              size="sm"
+              options={[
+                {
+                  value: "guide",
+                  label: t("mobile.sheetTabGuide"),
+                  icon: <BookOpen className="h-3 w-3" aria-hidden />,
+                },
+                {
+                  value: "ask",
+                  label: t("mobile.sheetTabAsk"),
+                  icon: <MessageSquare className="h-3 w-3" aria-hidden />,
+                },
+              ]}
+            />
             <div className="min-w-0 flex-1" />
             <Button
               size="icon-sm"

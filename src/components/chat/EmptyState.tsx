@@ -1,5 +1,6 @@
 import { BookOpen, Bot } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { EmptyState as UiEmptyState } from "@/components/ui/empty-state";
 import { useT, type MessageKey } from "@/lib/i18n";
 
 interface EmptyStateProps {
@@ -25,25 +26,22 @@ export function EmptyState({ hasSelection, bookReady, guided = false, onSuggesti
   const { t } = useT();
   if (guided) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 px-6 py-8 text-center">
-        <span aria-hidden="true" className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><BookOpen className="size-5" /></span>
-        <div>
-          <h3 className="text-sm font-semibold">{t("chat.guide.emptyTitle")}</h3>
-          <p className="mt-1 max-w-80 text-sm text-muted-foreground">{t("chat.guide.emptySubtitle")}</p>
-        </div>
-      </div>
+      <UiEmptyState
+        className="h-full"
+        icon={<BookOpen />}
+        title={t("chat.guide.emptyTitle")}
+        description={t("chat.guide.emptySubtitle")}
+      />
     );
   }
   const suggestionKeys = hasSelection ? SELECTION_SUGGESTIONS : bookReady ? BOOK_SUGGESTIONS : [];
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 px-6 py-8 text-center">
-      <span aria-hidden="true" className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Bot className="size-5" /></span>
-      <div>
-        <h3 className="text-sm font-semibold">{t("chat.title")}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {bookReady ? t("chat.subtitleReady") : t("chat.subtitleNotReady")}
-        </p>
-      </div>
+    <UiEmptyState
+      className="h-full"
+      icon={<Bot />}
+      title={t("chat.title")}
+      description={bookReady ? t("chat.subtitleReady") : t("chat.subtitleNotReady")}
+    >
       {suggestionKeys.length > 0 && (
         <div className="flex w-full max-w-60 flex-col gap-2">
           {suggestionKeys.map((key) => (
@@ -59,6 +57,6 @@ export function EmptyState({ hasSelection, bookReady, guided = false, onSuggesti
           ))}
         </div>
       )}
-    </div>
+    </UiEmptyState>
   );
 }

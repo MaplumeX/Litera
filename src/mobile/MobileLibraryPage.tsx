@@ -13,6 +13,8 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -52,7 +54,7 @@ interface MobileLibraryPageProps {
 }
 
 /** An app bar menu's row: a 48dp touch target. */
-const MENU_ITEM = "min-h-12 gap-4 px-4 text-[0.9375rem]";
+const MENU_ITEM = "min-h-12 gap-4 px-4 text-base";
 
 const ORDER_OPTIONS: { value: LibrarySortOrder; labelKey: MessageKey }[] = [
   { value: "asc", labelKey: "library.sortAscending" },
@@ -313,7 +315,7 @@ export function MobileLibraryPage({
             <p
               ref={largeTitleRef}
               aria-hidden
-              className="shrink-0 px-4 pt-1 pb-2 text-[1.75rem] leading-9 font-semibold tracking-[-0.022em] select-none"
+              className="shrink-0 px-4 pt-1 pb-2 text-2xl leading-9 font-semibold tracking-[-0.022em] select-none"
             >
               {t("mobile.shelf")}
             </p>
@@ -333,30 +335,37 @@ export function MobileLibraryPage({
             />
           )}
           {!loaded ? null : books.length === 0 && loadError ? (
-            <div className="flex flex-1 items-center justify-center px-8">
-              <p role="alert" className="text-center break-words text-sm text-destructive">
+            <div className="flex flex-1 items-center justify-center px-6">
+              <Callout tone="destructive" density="default" className="w-full max-w-sm">
                 {t("library.loadFailed", { message: loadError })}
-              </p>
+              </Callout>
             </div>
           ) : books.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-4 px-8 text-center">
-              <p className="text-muted-foreground">{t("library.empty")}</p>
-              <Button onClick={handleImport} disabled={busy} className="h-10 rounded-full px-6">
-                <Plus className="size-4" />
-                <span>{importing ? t("library.importing") : t("library.importEpub")}</span>
-              </Button>
-            </div>
+            <EmptyState
+              className="flex-1"
+              title={t("library.empty")}
+              action={
+                <Button onClick={handleImport} disabled={busy} className="h-10 rounded-full px-6">
+                  <Plus className="size-4" />
+                  <span>{importing ? t("library.importing") : t("library.importEpub")}</span>
+                </Button>
+              }
+            />
           ) : visible.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-4 px-8 text-center">
-              <p className="text-muted-foreground">
-                {statusFilterOption && statusFilter !== "all"
+            <EmptyState
+              className="flex-1"
+              density="compact"
+              title={
+                statusFilterOption && statusFilter !== "all"
                   ? t("library.noMatchesInFilter", { filter: t(statusFilterOption.labelKey) })
-                  : t("library.noMatches")}
-              </p>
-              <Button variant="outline" className="h-10 rounded-full px-6" onClick={shelf.handleClearFilters}>
-                {t("library.clearFilters")}
-              </Button>
-            </div>
+                  : t("library.noMatches")
+              }
+              action={
+                <Button variant="outline" className="h-10 rounded-full px-6" onClick={shelf.handleClearFilters}>
+                  {t("library.clearFilters")}
+                </Button>
+              }
+            />
           ) : (
             <div className="space-y-4">
               {recents.length > 0 && (

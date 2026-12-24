@@ -9,6 +9,8 @@ import {
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { BookRecord, ReadingStatus } from "@/types/library";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import {
   WindowControls,
@@ -519,6 +521,7 @@ export function LibraryView({
             {/* Gutters on both edges: the shelf stays centered, and does not jump
                 when a filter leaves too few books to scroll. */}
             <div className="flex-1 overflow-y-auto px-7 pb-10 [scrollbar-gutter:stable_both-edges]">
+              <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col">
               {!statsOpen && recents.length > 0 && (
                 <div className="pt-1">
                   <ContinueReadingHero
@@ -570,44 +573,44 @@ export function LibraryView({
                   onOpenBook={onOpenBook}
                 />
               ) : books.length === 0 && loadError ? (
-                <div className="flex h-full items-center justify-center">
-                  <p role="alert" className="max-w-md text-center break-words text-sm text-destructive">
+                <div className="flex flex-1 items-center justify-center py-12">
+                  <Callout tone="destructive" density="default" className="max-w-md">
                     {t("library.loadFailed", { message: loadError })}
-                  </p>
+                  </Callout>
                 </div>
               ) : books.length === 0 ? (
-                <div className="flex h-full items-center justify-center">
-                  <div className="flex flex-col items-center gap-3 text-center">
-                    <span aria-hidden className="flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                      <BookOpen className="size-5" />
-                    </span>
-                    <p className="text-base font-semibold">{t("library.empty")}</p>
-                    <p className="text-xs text-muted-foreground">{t("library.dropHint")}</p>
-                    <Button
-                      onClick={() => void handleImport()}
-                      disabled={busy}
-                    >
-                      <Plus className="size-4" />
-                      <span>{importing ? t("library.importing") : t("library.importEpub")}</span>
-                    </Button>
-                  </div>
+                <div className="flex flex-1 items-center justify-center">
+                  <EmptyState
+                    icon={<BookOpen />}
+                    title={t("library.empty")}
+                    description={t("library.dropHint")}
+                    action={
+                      <Button onClick={() => void handleImport()} disabled={busy}>
+                        <Plus className="size-4" />
+                        <span>{importing ? t("library.importing") : t("library.importEpub")}</span>
+                      </Button>
+                    }
+                  />
                 </div>
               ) : visible.length === 0 ? (
                 // The status filter is persisted, so a reopened app can land on a
                 // narrowed shelf: name the filter and offer a way out.
-                <div className="flex min-h-64 items-center justify-center">
-                  <div className="text-center space-y-3">
-                    <p className="text-muted-foreground">
-                      {statusFilterOption && statusFilter !== "all"
+                <div className="flex min-h-64 flex-1 items-center justify-center">
+                  <EmptyState
+                    density="compact"
+                    title={
+                      statusFilterOption && statusFilter !== "all"
                         ? t("library.noMatchesInFilter", {
                             filter: t(statusFilterOption.labelKey),
                           })
-                        : t("library.noMatches")}
-                    </p>
-                    <Button size="sm" variant="outline" onClick={handleClearFilters}>
-                      {t("library.clearFilters")}
-                    </Button>
-                  </div>
+                        : t("library.noMatches")
+                    }
+                    action={
+                      <Button size="sm" variant="outline" onClick={handleClearFilters}>
+                        {t("library.clearFilters")}
+                      </Button>
+                    }
+                  />
                 </div>
               ) : (
                 <div className="pt-1">
@@ -654,6 +657,7 @@ export function LibraryView({
                   )}
                 </div>
               )}
+              </div>
             </div>
           </div>
         </div>

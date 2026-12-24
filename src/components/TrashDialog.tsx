@@ -3,6 +3,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { Trash2 } from "lucide-react";
 import type { TrashEntry } from "@/types/library";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   Dialog,
   DialogContent,
@@ -55,12 +56,12 @@ export function TrashEntryList({
   const { t, locale } = useT();
   if (entries.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-3 py-10 text-center">
-        <span aria-hidden className="flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-          <Trash2 className="size-5" />
-        </span>
-        <p className="text-sm text-muted-foreground">{t("library.trashEmpty")}</p>
-      </div>
+      <EmptyState
+        density="compact"
+        iconTone="neutral"
+        icon={<Trash2 />}
+        title={t("library.trashEmpty")}
+      />
     );
   }
   return (
@@ -110,7 +111,7 @@ export function TrashEntryList({
               type="button"
               size="sm"
               variant="ghost"
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/15"
+              className="text-destructive hover:bg-destructive-subtle hover:text-destructive"
               onClick={() => onPurge(entry)}
             >
               {t("library.trashPurge")}
@@ -162,7 +163,7 @@ export function TrashDialog({
             <Button
               type="button"
               variant="ghost"
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/15"
+              className="text-destructive hover:bg-destructive-subtle hover:text-destructive"
               onClick={onPurgeAll}
             >
               {t("library.trashPurgeAll")}

@@ -30,7 +30,7 @@ function ActionRow({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "flex min-h-14 w-full items-center gap-4 px-6 text-left text-[0.9375rem] transition-colors active:bg-foreground/5 disabled:opacity-50 motion-reduce:transition-none",
+        "flex min-h-14 w-full items-center gap-4 px-6 text-left text-base transition-colors active:bg-foreground/5 disabled:opacity-50 motion-reduce:transition-none",
         destructive && "text-destructive",
       )}
     >

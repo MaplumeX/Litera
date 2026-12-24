@@ -346,7 +346,7 @@ export function BookDetailsDialog({
                   type="button"
                   onClick={() => void handleSave()}
                   disabled={!titleOk || saving}
-                  className="mr-1 h-10 shrink-0 rounded-full px-4 text-[0.9375rem] font-medium transition-colors active:bg-white/15 disabled:opacity-50 motion-reduce:transition-none"
+                  className="mr-1 h-10 shrink-0 rounded-full px-4 text-base font-medium transition-colors active:bg-white/15 disabled:opacity-50 motion-reduce:transition-none"
                 >
                   {t("common.save")}
                 </button>
@@ -371,7 +371,7 @@ export function BookDetailsDialog({
                 <button
                   type="button"
                   onClick={onOpen}
-                  className="mt-5 h-11 w-full rounded-full bg-cover-cta text-[0.9375rem] font-medium text-cover-cta-foreground transition-colors active:bg-cover-cta/85 motion-reduce:transition-none"
+                  className="mt-5 h-11 w-full rounded-full bg-cover-cta text-base font-medium text-cover-cta-foreground transition-colors active:bg-cover-cta/85 motion-reduce:transition-none"
                 >
                   {t(started ? "library.continueReading" : "mobile.startReading")}
                 </button>

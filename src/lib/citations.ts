@@ -3,6 +3,10 @@
  * Markdown link `[quote](cite:CHAPTER_INDEX)`; see CONTEXT.md "Citation".
  */
 
+import { QUOTE_HIGHLIGHT_COLOR } from "@/lib/reader-palette";
+
+export { QUOTE_HIGHLIGHT_COLOR };
+
 const CITE_SCHEME = "cite:";
 const CITATION_LINK = /\[([^\]\n]*)\]\(cite:[^)\s]*\)/g;
 const QUOTE_ELLIPSIS = /…+|\.{3,}|。{3,}/;
@@ -11,7 +15,6 @@ const FALLBACK_QUERY_CHARS = 20;
 
 /** Overlay for the quote an "Open in Book" jump lands on; fades after `QUOTE_FLASH_MS`. */
 export const QUOTE_OVERLAY_KEY = "litera-quote";
-export const QUOTE_HIGHLIGHT_COLOR = "#fbbf24";
 export const QUOTE_FLASH_MS = 2500;
 
 export function isCitationHref(href: string | undefined): href is string {

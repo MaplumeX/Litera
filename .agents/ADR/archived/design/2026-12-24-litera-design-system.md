@@ -1,6 +1,7 @@
 # ADR: Litera design system contract and token alignment
 
-Status: implemented
+Status: archived
+Archived: 2026-12-24
 
 ## Problem
 

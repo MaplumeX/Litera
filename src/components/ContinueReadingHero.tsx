@@ -89,7 +89,7 @@ export function ContinueReadingHero({
 
       <div className="min-w-48 flex-1">
         <h2 className="text-xs font-medium text-white/70">{t("library.continueReading")}</h2>
-        <p className="mt-1 line-clamp-2 text-2xl leading-tight font-semibold tracking-[-0.022em] sm:text-[1.75rem]">
+        <p className="mt-1 line-clamp-2 text-2xl leading-tight font-semibold tracking-[-0.022em] sm:text-3xl">
           {shown.title}
         </p>
         {meta.length > 0 && <p className="mt-1 truncate text-sm text-white/75">{meta.join(" · ")}</p>}

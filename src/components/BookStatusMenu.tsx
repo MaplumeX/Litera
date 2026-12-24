@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { Check } from "lucide-react";
 import type { BookRecord, ReadingStatus } from "@/types/library";
+import { badgeVariants } from "@/components/ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,22 +43,25 @@ export function StatusMenuRow({ status, current }: { status: ReadingStatus; curr
   );
 }
 
-/** Each status's chip tint and dot, kept low-chroma so the chip never outweighs the title. */
-const STATUS_TONES: Record<ReadingStatus, { chip: string; dot: string }> = {
+/** Each status's chip tone and dot, kept low-chroma so the chip never outweighs the title. */
+const STATUS_TONES: Record<
+  ReadingStatus,
+  { badgeTone: "neutral" | "primary" | "warning" | "success"; dot: string }
+> = {
   unread: {
-    chip: "bg-muted text-muted-foreground ring-border/70",
+    badgeTone: "neutral",
     dot: "border border-muted-foreground/60",
   },
   reading: {
-    chip: "bg-primary/10 text-primary ring-primary/20",
+    badgeTone: "primary",
     dot: "bg-primary",
   },
   paused: {
-    chip: "bg-warning/10 text-warning ring-warning/20",
+    badgeTone: "warning",
     dot: "bg-warning",
   },
   finished: {
-    chip: "bg-success/10 text-success ring-success/20",
+    badgeTone: "success",
     dot: "bg-success",
   },
 };
@@ -109,8 +113,8 @@ export function BookStatusMenu({
           }}
           aria-label={`${t("library.fieldReadingStatus")}: ${currentLabel}`}
           className={cn(
-            "inline-flex h-5 max-w-full items-center gap-1 rounded-full px-2 text-2xs font-medium leading-none tracking-wide ring-1 ring-inset transition-[filter,opacity] hover:brightness-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:brightness-110",
-            tone.chip,
+            badgeVariants({ tone: tone.badgeTone, size: "xs" }),
+            "h-5 max-w-full px-2 leading-none tracking-wide transition-[filter,opacity] hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:brightness-110",
             quiet &&
               "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100",
             className,

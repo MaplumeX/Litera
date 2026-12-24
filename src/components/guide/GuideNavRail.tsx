@@ -29,6 +29,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { TabBar } from "@/components/ui/tab-bar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -824,43 +825,16 @@ export function GuideNavRail({
           </div>
         </div>
 
-        <div role="tablist" className="grid grid-cols-2 gap-1 rounded-lg bg-foreground/5 p-0.5">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "chapters"}
-            onClick={() => setTab("chapters")}
-            className={cn(
-              "rounded-md px-2 font-medium transition-colors",
-              mobile ? "py-1.5 text-sm" : "py-1 text-xs",
-              tab === "chapters"
-                ? "bg-background text-foreground shadow-soft"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {t("guide.navChapters")}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "questions"}
-            onClick={() => setTab("questions")}
-            className={cn(
-              "flex items-center justify-center gap-1 rounded-md px-2 font-medium transition-colors",
-              mobile ? "py-1.5 text-sm" : "py-1 text-xs",
-              tab === "questions"
-                ? "bg-background text-foreground shadow-soft"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <span>{t("guide.navQuestions")}</span>
-            {totalQuestionCount > 0 && (
-              <span className="rounded-full bg-muted px-1.5 text-2xs tabular-nums text-muted-foreground">
-                {totalQuestionCount}
-              </span>
-            )}
-          </button>
-        </div>
+        <TabBar
+          value={tab}
+          onChange={setTab}
+          size={mobile ? "touch" : "sm"}
+          fullWidth
+          options={[
+            { value: "chapters", label: t("guide.navChapters") },
+            { value: "questions", label: t("guide.navQuestions"), count: totalQuestionCount },
+          ]}
+        />
 
         {tab === "questions" && totalQuestionCount > 0 && (
           <div
@@ -1122,7 +1096,7 @@ export function GuideNavRail({
                               <span className="flex min-w-0 flex-1 flex-col">
                                 <span className={cn("truncate", mobile && "text-xs")}>{session.title}</span>
                                 {progressSubtitle && (
-                                  <span className="truncate text-[10px] opacity-75">
+                                  <span className="truncate text-2xs opacity-75">
                                     {progressSubtitle}
                                   </span>
                                 )}
@@ -1130,7 +1104,7 @@ export function GuideNavRail({
                               {timeLabel && (
                                 <span
                                   className={cn(
-                                    "shrink-0 text-right text-[10px] tabular-nums opacity-75",
+                                    "shrink-0 text-right text-2xs tabular-nums opacity-75",
                                     hasArchiveMenuActions &&
                                       (mobile
                                         ? "hidden"

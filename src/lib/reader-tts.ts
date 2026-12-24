@@ -1,5 +1,8 @@
+import { TTS_HIGHLIGHT_COLOR } from "@/lib/reader-palette";
+
+export { TTS_HIGHLIGHT_COLOR };
+
 export const TTS_OVERLAY_KEY = "litera-tts";
-export const TTS_HIGHLIGHT_COLOR = "#7dd3fc";
 
 export const TTS_RATE_KEY = "litera.ttsRate";
 export const TTS_VOICE_KEY = "litera.ttsVoice";

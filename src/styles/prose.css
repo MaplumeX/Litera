@@ -1,0 +1,120 @@
+/* KaTeX 块级公式横向滚动兜底（长公式不撑破气泡布局）。
+ * overflow-y: hidden 会按 KaTeX 的字体度量裁切，而中文等回退字体的字形
+ * 比度量更高——分式的分子顶部、分母底部会被切掉。上下留一点内边距给
+ * 超出度量的字形，同时等量收回外边距，整体间距不变。 */
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.25em;
+  margin-block: 0.75em;
+}
+
+/* 助手回答的 Markdown：typography 插件的默认配色和界面无关（深蓝代码块、字面反引号、
+ * 斜体引用），这里全部接回主题 token，深浅模式共用一套。 */
+.prose {
+  --tw-prose-body: var(--foreground);
+  --tw-prose-headings: var(--foreground);
+  --tw-prose-lead: var(--muted-foreground);
+  --tw-prose-links: var(--primary);
+  --tw-prose-bold: var(--foreground);
+  --tw-prose-counters: var(--muted-foreground);
+  --tw-prose-bullets: var(--muted-foreground);
+  --tw-prose-hr: var(--border);
+  --tw-prose-quotes: var(--muted-foreground);
+  --tw-prose-quote-borders: var(--border);
+  --tw-prose-captions: var(--muted-foreground);
+  --tw-prose-code: var(--foreground);
+  --tw-prose-pre-code: var(--foreground);
+  --tw-prose-pre-bg: var(--muted);
+  --tw-prose-th-borders: var(--border);
+  --tw-prose-td-borders: var(--border);
+  line-height: 1.75;
+}
+.prose :is(h1, h2, h3, h4) {
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+.prose h1 {
+  margin-top: 1.5em;
+  margin-bottom: 0.5em;
+  font-size: 1.28em;
+}
+.prose h2 {
+  margin-top: 1.5em;
+  margin-bottom: 0.45em;
+  font-size: 1.18em;
+}
+.prose h3 {
+  margin-top: 1.15em;
+  margin-bottom: 0.35em;
+  font-size: 1.05em;
+}
+.prose h4 {
+  margin-top: 0.95em;
+  margin-bottom: 0.25em;
+  font-size: 0.96em;
+  color: color-mix(in srgb, var(--foreground) 80%, transparent);
+}
+.prose :is(h1, h2) + h3,
+.prose h3 + h4 {
+  margin-top: 0.55em;
+}
+.prose p { margin-block: 0.7em; }
+.prose :is(ul, ol) { margin-block: 0.7em; }
+.prose li { margin-block: 0.25em; }
+.prose blockquote {
+  margin-block: 0.8em;
+  padding-left: 0.85em;
+  border-left-width: 2px;
+  font-style: normal;
+  font-weight: 400;
+}
+.prose blockquote p:first-of-type::before,
+.prose blockquote p:last-of-type::after,
+.prose code::before,
+.prose code::after {
+  content: none;
+}
+.prose :not(pre) > code {
+  padding: 0.1em 0.35em;
+  border-radius: 0.3rem;
+  background: var(--muted);
+  font-size: 0.875em;
+  font-weight: 400;
+}
+.prose pre {
+  margin-block: 0.8em;
+  padding: 0.7em 0.9em;
+  border-radius: 0.625rem;
+  font-size: 0.875em;
+  line-height: 1.6;
+}
+.prose table { font-size: 0.9em; }
+.prose thead th { font-weight: 500; color: var(--muted-foreground); }
+.prose > :first-child { margin-top: 0; }
+.prose > :last-child { margin-bottom: 0; }
+
+/* 思维导图画布：markmap 内嵌样式把文字/圆圈/代码块颜色写死为浅色值
+ * （--markmap-text-color:#333 等），夜间模式下不可读。
+ * 用更高优先级选择器把它们映射到主题 token，light/dark 自动适配。 */
+.mindmap-canvas .markmap {
+  --markmap-text-color: var(--foreground);
+  --markmap-code-bg: var(--muted);
+  --markmap-code-color: var(--muted-foreground);
+  --markmap-circle-open-bg: var(--background);
+  --markmap-a-color: var(--primary);
+  --markmap-a-hover-color: var(--primary);
+  --markmap-highlight-bg: var(--accent);
+  /* Mind maps pan and pinch-zoom by touch (d3-zoom); the browser must not
+   * scroll the transcript instead. */
+  cursor: grab;
+  touch-action: none;
+}
+.mindmap-canvas .markmap:active {
+  cursor: grabbing;
+}
+.mindmap-canvas .markmap a,
+.mindmap-canvas .markmap g.markmap-node > circle {
+  cursor: pointer;
+}
