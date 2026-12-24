@@ -336,4 +336,169 @@ describe("GuideRangePicker", () => {
     expect(view.getByText("读完「第一节 政府治理的特点」")).toBeTruthy();
     expect(view.getByText("约 433 字")).toBeTruthy();
   });
+
+  it("nests a parent chapter's opening prose under its group header instead of repeating the title before it", async () => {
+    const parentLeadOutline: GuideOutline = {
+      chapters: [
+        {
+          chapterIndex: 10,
+          chapterTitle: "转入阵地战",
+          ancestors: [],
+          depth: 0,
+          firstBlock: 0,
+          lastBlock: 2,
+          totalChars: 2_600,
+          paragraphsBefore: 0,
+          blocks: [
+            block("转入阵地战", 5, 1),
+            block("导言第一段", 1_200),
+            block("导言第二段", 1_395),
+          ],
+        },
+        {
+          chapterIndex: 11,
+          chapterTitle: "例一：梅扎河地段的第6步兵师",
+          ancestors: ["转入阵地战"],
+          depth: 1,
+          firstBlock: 0,
+          lastBlock: 14,
+          totalChars: 13_000,
+          paragraphsBefore: 0,
+        },
+        {
+          chapterIndex: 12,
+          chapterTitle: "例二：叶利尼亚突出部的第 46 装甲军",
+          ancestors: ["转入阵地战"],
+          depth: 1,
+          firstBlock: 0,
+          lastBlock: 19,
+          totalChars: 11_000,
+          paragraphsBefore: 0,
+        },
+        {
+          chapterIndex: 13,
+          chapterTitle: "例三：斯摩棱斯克防线",
+          ancestors: ["转入阵地战"],
+          depth: 1,
+          firstBlock: 0,
+          lastBlock: 9,
+          totalChars: 8_000,
+          paragraphsBefore: 0,
+        },
+      ],
+      more: null,
+    };
+
+    loadOutline.mockResolvedValueOnce(parentLeadOutline);
+    const view = renderPicker();
+    await view.findByText("例一：梅扎河地段的第6步兵师");
+
+    // "转入阵地战" renders once as the group header above "开篇正文", never duplicated as a row above it.
+    expect(view.getAllByText("转入阵地战")).toHaveLength(1);
+    const groupBtn = view.getByRole("button", { name: /^转入阵地战.*读完本部分$/ });
+    const openingBtn = view.getByTestId("guide-range-chapter-10");
+    const firstChildBtn = view.getByTestId("guide-range-chapter-11");
+
+    expect(openingBtn.textContent).toContain("开篇正文");
+    expect(openingBtn.textContent).toContain("2.6k 字");
+    // Group header appears before opening prose in document order.
+    expect(groupBtn.compareDocumentPosition(openingBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(openingBtn.compareDocumentPosition(firstChildBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Opening prose aligns at the same indentation as its sibling child sections.
+    expect((openingBtn.parentElement!.parentElement as HTMLElement).style.paddingLeft).toBe("12px");
+    expect((firstChildBtn.parentElement!.parentElement as HTMLElement).style.paddingLeft).toBe("12px");
+
+    // Quick presets reflect the opening and full parent group cleanly.
+    expect(view.getByRole("button", { name: /读完开篇/ })).toBeTruthy();
+    expect(view.getByRole("button", { name: /读完「转入阵地战」/ })).toBeTruthy();
+
+    // Selecting the opening row stops before 例一 and labels the selection clearly.
+    fireEvent.click(openingBtn);
+    expect(view.getByText("读完「转入阵地战 · 开篇正文」")).toBeTruthy();
+    expect(view.getByText("约 2,600 字")).toBeTruthy();
+
+    // Expanding the opening row still strips the heading repeating "转入阵地战".
+    fireEvent.click(view.getByTestId("guide-range-expand-10"));
+    expect(view.getByText("导言第一段")).toBeTruthy();
+    expect(view.getAllByText("转入阵地战")).toHaveLength(1);
+
+    // Selecting the group header picks through the last child (例三), including the opening prose.
+    fireEvent.click(groupBtn);
+    expect(view.getByText("共 4 章")).toBeTruthy();
+    expect(view.getByText("约 34,600 字")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "带读（4 章）" }));
+    expect(onPick).toHaveBeenCalledWith({ chapterIndex: 13, block: 9 });
+  });
+
+  it("handles nested multi-level parent leads and search breadcrumbs cleanly", async () => {
+    const nestedLeadOutline: GuideOutline = {
+      chapters: [
+        {
+          chapterIndex: 0,
+          chapterTitle: "第一部",
+          ancestors: [],
+          depth: 0,
+          firstBlock: 0,
+          lastBlock: 2,
+          totalChars: 1_000,
+          paragraphsBefore: 0,
+          blocks: [block("部导言", 1_000)],
+        },
+        {
+          chapterIndex: 1,
+          chapterTitle: "第三章",
+          ancestors: ["第一部"],
+          depth: 1,
+          firstBlock: 0,
+          lastBlock: 2,
+          totalChars: 2_000,
+          paragraphsBefore: 0,
+        },
+        {
+          chapterIndex: 2,
+          chapterTitle: "第一节",
+          ancestors: ["第一部", "第三章"],
+          depth: 2,
+          firstBlock: 0,
+          lastBlock: 4,
+          totalChars: 4_000,
+          paragraphsBefore: 0,
+        },
+        ...Array.from({ length: 7 }, (_, i) => ({
+          chapterIndex: 3 + i,
+          chapterTitle: `第${i + 2}节`,
+          ancestors: ["第一部", "第三章"],
+          depth: 2,
+          firstBlock: 0,
+          lastBlock: 4,
+          totalChars: 1_000,
+          paragraphsBefore: 0,
+        })),
+      ],
+      more: null,
+    };
+
+    loadOutline.mockResolvedValueOnce(nestedLeadOutline);
+    const view = renderPicker();
+    await view.findByText("第一节");
+
+    // Both parent titles render once as group headers, nested before their opening rows.
+    expect(view.getAllByText("第一部")).toHaveLength(1);
+    expect(view.getAllByText("第三章")).toHaveLength(1);
+    expect(view.getAllByText("开篇正文")).toHaveLength(2);
+
+    const partLeadRow = view.getByTestId("guide-range-chapter-0").parentElement!.parentElement as HTMLElement;
+    const chapterLeadRow = view.getByTestId("guide-range-chapter-1").parentElement!.parentElement as HTMLElement;
+    const sectionRow = view.getByTestId("guide-range-chapter-2").parentElement!.parentElement as HTMLElement;
+    expect(partLeadRow.style.paddingLeft).toBe("12px");
+    expect(chapterLeadRow.style.paddingLeft).toBe("24px");
+    expect(sectionRow.style.paddingLeft).toBe("24px");
+
+    // In search mode, filtering by "第三章" shows its breadcrumb above "开篇正文".
+    const input = view.getByPlaceholderText("筛选章节…");
+    fireEvent.change(input, { target: { value: "第三章" } });
+    const chapterLeadBtn = view.getByTestId("guide-range-chapter-1");
+    expect(chapterLeadBtn.textContent).toContain("第一部 › 第三章");
+    expect(chapterLeadBtn.textContent).toContain("开篇正文");
+  });
 });
