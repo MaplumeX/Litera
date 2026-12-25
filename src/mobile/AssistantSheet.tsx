@@ -311,6 +311,7 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
           <GuideWorkspace
             ref={guideRef}
             bookId={bookId}
+            bookToc={bookToc}
             currentChapterHref={currentChapterHref}
             onOpenQuote={onOpenQuote}
             variant="docked"
@@ -325,6 +326,7 @@ export const AssistantSheet = forwardRef<AssistantSheetHandle, AssistantSheetPro
         ) : null,
       [
         bookId,
+        bookToc,
         currentChapterHref,
         extraStepActions,
         guideNavOpen,

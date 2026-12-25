@@ -1308,6 +1308,7 @@ function App() {
             {readerMode === "guide" ? (
               <GuideWorkspace
                 ref={guideRef}
+                bookToc={guideBookToc}
                 currentChapterHref={progress.chapterHref}
                 onOpenQuote={handleOpenQuote}
                 bookId={fileData?.bookId ?? ""}
