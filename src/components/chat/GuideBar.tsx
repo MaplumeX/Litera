@@ -201,11 +201,12 @@ export function GuideBar({
         : t("chat.guide.continueWhole", { title });
   if (mobile) {
     return (
-      <div className="flex w-full min-w-0 items-center gap-1 px-2 pt-1">
+      <div className="flex w-full min-w-0 items-center gap-1 px-2.5 pt-0.5">
         <Button
           size="sm"
+          shape="pill"
           variant="secondary"
-          className="h-9 min-w-0 flex-1 rounded-full px-3"
+          className="h-9 min-w-0 flex-1 border border-primary-border bg-primary-subtle px-3.5 text-primary hover:bg-primary/15"
           onClick={onContinue}
           disabled={disabled}
         >
@@ -230,12 +231,13 @@ export function GuideBar({
     );
   }
   return (
-    <div className="flex items-center justify-center gap-1 px-2 pt-1">
+    <div className="flex items-center justify-center gap-1">
       <Tip label={label} overflowOnly>
         <Button
           size="sm"
+          shape="pill"
           variant="secondary"
-          className="min-w-0 rounded-full"
+          className="min-w-0 border border-primary-border bg-primary-subtle px-3.5 text-primary hover:bg-primary/15"
           onClick={onContinue}
           disabled={disabled}
         >

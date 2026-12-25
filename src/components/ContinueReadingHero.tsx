@@ -72,7 +72,7 @@ export function ContinueReadingHero({
   return (
     <section
       data-shelf="recent"
-      className="cover-ambient flex flex-wrap items-center gap-x-7 gap-y-5 rounded-xl p-5 sm:p-7"
+      className="cover-ambient flex flex-wrap items-center gap-x-6 gap-y-4 rounded-2xl p-5 sm:px-6 sm:py-5"
       style={paletteStyle(palette)}
     >
       <BookActionContext {...actionsFor(shown)}>
@@ -81,32 +81,33 @@ export function ContinueReadingHero({
           aria-label={shown.title}
           disabled={opening || openDisabled}
           onClick={() => void onOpen(shown.id)}
-          className="relative block aspect-[2/3] w-20 shrink-0 overflow-hidden rounded-cover shadow-[0_2px_4px_rgb(0_0_0/30%),0_18px_40px_rgb(0_0_0/40%)] transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-70 motion-reduce:transition-none sm:w-28"
+          className="relative block aspect-[2/3] w-20 shrink-0 overflow-hidden rounded-cover shadow-[0_2px_6px_rgb(0_0_0/28%),0_16px_36px_rgb(0_0_0/36%)] transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-70 motion-reduce:transition-none sm:w-24"
         >
           <BookCoverImage book={shown} coverRev={coverRev[shown.id]} />
         </button>
       </BookActionContext>
 
       <div className="min-w-48 flex-1">
-        <h2 className="text-xs font-medium text-white/70">{t("library.continueReading")}</h2>
-        <p className="mt-1 line-clamp-2 text-2xl leading-tight font-semibold tracking-[-0.022em] sm:text-3xl">
+        <h2 className="text-xs font-medium text-white/75">{t("library.continueReading")}</h2>
+        <p className="mt-1 line-clamp-2 text-xl leading-snug font-semibold tracking-[-0.02em] sm:text-2xl">
           {shown.title}
         </p>
         {meta.length > 0 && <p className="mt-1 truncate text-sm text-white/75">{meta.join(" · ")}</p>}
-        <div className="mt-4 flex max-w-md items-center gap-3">
-          <span className="h-1 flex-1 overflow-hidden rounded-full bg-white/20">
+        <div className="mt-3.5 flex max-w-md items-center gap-3">
+          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/20">
             <span
               className="block h-full rounded-full bg-white transition-[width] duration-500 motion-reduce:transition-none"
               style={{ width: `${pct ?? 0}%` }}
             />
           </span>
-          <span className="shrink-0 text-xs text-white/85 tabular-nums">
+          <span className="shrink-0 text-xs font-medium text-white/85 tabular-nums">
             {opening ? t("library.opening") : pct == null ? t("library.noProgress") : `${pct}%`}
           </span>
         </div>
         <Button
           size="sm"
-          className="mt-4 bg-cover-cta text-cover-cta-foreground hover:bg-cover-cta/90 focus-visible:ring-white/50"
+          shape="pill"
+          className="mt-3.5 bg-cover-cta px-4 text-cover-cta-foreground shadow-[0_2px_8px_rgb(0_0_0/20%)] hover:bg-cover-cta/92 focus-visible:ring-white/50"
           disabled={opening || openDisabled}
           onClick={() => void onOpen(shown.id)}
         >
@@ -115,7 +116,7 @@ export function ContinueReadingHero({
       </div>
 
       {others.length > 0 && (
-        <div className="flex shrink-0 gap-2.5">
+        <div className="flex w-full shrink-0 flex-wrap gap-2 lg:w-60 lg:flex-col">
           {others.map((book) => {
             const bookPct = progressPercent(book.lastFraction);
             return (
@@ -126,14 +127,27 @@ export function ContinueReadingHero({
                     aria-label={book.title}
                     disabled={openingBookId === book.id || openDisabled}
                     onClick={() => void onOpen(book.id)}
-                    className="relative block aspect-[2/3] w-11 overflow-hidden rounded-cover opacity-80 shadow-[0_2px_8px_rgb(0_0_0/35%)] transition-[opacity,transform] duration-200 hover:-translate-y-0.5 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none sm:w-14"
+                    className="flex min-w-44 flex-1 items-center gap-2.5 rounded-xl bg-white/[0.09] p-2 text-left ring-1 ring-white/[0.12] transition-[background-color,transform] duration-200 hover:bg-white/[0.15] active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-60 motion-reduce:transition-none lg:min-w-0 lg:flex-none"
                   >
-                    <BookCoverImage book={book} coverRev={coverRev[book.id]} small />
-                    {bookPct != null && (
-                      <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-black/30">
-                        <span className="block h-full bg-white" style={{ width: `${bookPct}%` }} />
+                    <span className="relative block aspect-[2/3] w-8 shrink-0 overflow-hidden rounded-[4px] shadow-[0_2px_6px_rgb(0_0_0/30%)]">
+                      <BookCoverImage book={book} coverRev={coverRev[book.id]} small />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-medium text-white/95">
+                        {book.title}
                       </span>
-                    )}
+                      <span className="mt-1.5 flex items-center gap-2">
+                        <span className="h-1 flex-1 overflow-hidden rounded-full bg-white/20">
+                          <span
+                            className="block h-full rounded-full bg-white/90"
+                            style={{ width: `${bookPct ?? 0}%` }}
+                          />
+                        </span>
+                        <span className="shrink-0 text-2xs tabular-nums text-white/75">
+                          {bookPct == null ? "—" : `${bookPct}%`}
+                        </span>
+                      </span>
+                    </span>
                   </button>
                 </Tip>
               </BookActionContext>

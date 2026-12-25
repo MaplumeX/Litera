@@ -69,7 +69,7 @@ export function TrashEntryList({
       {entries.map((entry) => (
         <li
           key={entry.entryId}
-          className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg p-2 transition-colors sm:flex-nowrap duration-150 hover:bg-muted/70 motion-reduce:transition-none"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg p-2.5 transition-colors sm:flex-nowrap duration-150 hover:bg-surface-subtle motion-reduce:transition-none"
         >
           <span className="h-14 w-10 shrink-0 overflow-hidden rounded-cover bg-muted shadow-cover">
             <TrashCover entry={entry} />

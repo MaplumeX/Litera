@@ -565,7 +565,7 @@ export const ChatWorkspace = forwardRef<ChatWorkspaceHandle, ChatWorkspaceProps>
               "relative flex min-h-0 min-w-0 flex-1 flex-col font-chat",
               isWorkspace
                 ? cn(
-                    "my-2 mr-1 overflow-hidden rounded-xl bg-background shadow-soft",
+                    "mb-2 mr-1 overflow-hidden rounded-2xl bg-background shadow-soft",
                     railOpen ? "ml-1" : "ml-2",
                   )
                 : "h-full",

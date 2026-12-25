@@ -345,7 +345,7 @@ export function MobileLibraryPage({
               className="flex-1"
               title={t("library.empty")}
               action={
-                <Button onClick={handleImport} disabled={busy} className="h-10 rounded-full px-6">
+                <Button shape="pill" onClick={handleImport} disabled={busy} className="h-10 px-6">
                   <Plus className="size-4" />
                   <span>{importing ? t("library.importing") : t("library.importEpub")}</span>
                 </Button>
@@ -361,7 +361,7 @@ export function MobileLibraryPage({
                   : t("library.noMatches")
               }
               action={
-                <Button variant="outline" className="h-10 rounded-full px-6" onClick={shelf.handleClearFilters}>
+                <Button shape="pill" variant="outline" className="h-10 px-6" onClick={shelf.handleClearFilters}>
                   {t("library.clearFilters")}
                 </Button>
               }
@@ -401,7 +401,7 @@ export function MobileLibraryPage({
           onClick={handleImport}
           disabled={busy}
           aria-label={t("library.importBooks")}
-          className="absolute right-4 bottom-[calc(var(--safe-bottom)+1rem)] z-10 flex size-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-float transition-transform active:scale-95 disabled:opacity-60 motion-reduce:transition-none"
+          className="absolute right-4 bottom-[calc(var(--safe-bottom)+1rem)] z-10 flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-float transition-transform active:scale-95 disabled:opacity-60 motion-reduce:transition-none"
         >
           <Plus className="size-6" aria-hidden />
         </button>

@@ -91,8 +91,11 @@ export function ReadingHeatmap({ days, selected, onSelect }: ReadingHeatmapProps
   const readout = hovered ?? days.find((day) => day.key === selected) ?? null;
 
   return (
-    <section aria-labelledby="stats-heatmap-title">
-      <h3 id="stats-heatmap-title" className="mb-2 text-sm font-medium">
+    <section
+      aria-labelledby="stats-heatmap-title"
+      className="rounded-2xl border border-border/60 bg-surface-subtle p-4 shadow-card"
+    >
+      <h3 id="stats-heatmap-title" className="mb-3 text-sm font-medium">
         {t("stats.heatmap.title")}
       </h3>
       <div ref={scrollRef} className="overflow-x-auto pb-3">
@@ -144,7 +147,7 @@ export function ReadingHeatmap({ days, selected, onSelect }: ReadingHeatmapProps
                       }}
                       onBlur={() => setHovered(null)}
                       className={cn(
-                        "rounded-[2px] outline-offset-1 hover:outline hover:outline-1 hover:outline-foreground/40",
+                        "rounded-[3px] outline-offset-1 hover:outline hover:outline-1 hover:outline-foreground/40",
                         "focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
                         selected === point.key && "outline outline-2 outline-foreground",
                       )}
@@ -174,7 +177,7 @@ export function ReadingHeatmap({ days, selected, onSelect }: ReadingHeatmapProps
           {[-1, 0, 1, 2, 3].map((level) => (
             <span
               key={level}
-              className="rounded-[2px]"
+              className="rounded-[3px]"
               style={{ width: CELL_PX, height: CELL_PX, background: levelColor(level) }}
             />
           ))}

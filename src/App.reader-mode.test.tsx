@@ -358,7 +358,7 @@ describe("reader / agent mode", () => {
     fireEvent.click(screen.getByLabelText("显示对话"));
     expect(chatCell.hidden).toBe(false);
     expect(chatCell.className).not.toContain("border-l");
-    expect(screen.getByTestId("reader-chat-card").className).toContain("rounded-xl");
+    expect(screen.getByTestId("reader-chat-card").className).toContain("rounded-2xl");
     expect(bookCell.className).not.toContain("border-l");
 
     fireEvent.click(screen.getByRole("button", { name: "Agent" }));
@@ -366,13 +366,13 @@ describe("reader / agent mode", () => {
     fireEvent.click(screen.getByLabelText("显示书籍"));
     expect(bookCell.hidden).toBe(false);
     expect(bookCell.className).not.toContain("border-l");
-    expect(bookCell.className).toContain("rounded-xl");
+    expect(bookCell.className).toContain("rounded-2xl");
     expect(chatCell.className).not.toContain("border-l");
-    expect(screen.getByTestId("reader-chat-card").className).not.toContain("rounded-xl");
+    expect(screen.getByTestId("reader-chat-card").className).not.toContain("rounded-2xl");
 
     fireEvent.click(screen.getByLabelText("隐藏书籍"));
     expect(bookCell.hidden).toBe(true);
-    expect(bookCell.className).not.toContain("rounded-xl");
+    expect(bookCell.className).not.toContain("rounded-2xl");
     expect(chatCell.className).not.toContain("border-l");
   });
 

@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 // Distinct from SegmentedControl (role="radiogroup" for settings): TabBar owns
 // role="tablist" / role="tab" view switching across desktop and touch shells.
-// See ADR 2026-12-24-style-system-foundation.
+// See ADR 2026-12-25-soft-native-craft-system.
 
 export interface TabBarOption<T extends string> {
   value: T;
@@ -82,7 +82,7 @@ export function TabBar<T extends string>({
       className={cn(
         "inline-flex items-center",
         variant === "pill" &&
-          (touch ? "gap-1 rounded-full bg-muted p-1" : "gap-0.5 rounded-lg bg-muted p-0.5"),
+          (touch ? "gap-1 rounded-full bg-muted p-1" : "gap-0.5 rounded-lg bg-muted p-[3px]"),
         variant === "underline" && "gap-1 border-b border-border",
         fullWidth && "w-full",
         className,
@@ -121,15 +121,15 @@ export function TabBar<T extends string>({
               }
             }}
             className={cn(
-              "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none [&_svg]:shrink-0",
+              "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap transition-[color,background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none [&_svg]:shrink-0",
               fullWidth && "flex-1",
               variant === "pill" &&
                 (touch
                   ? "h-9 rounded-full px-3.5 text-sm"
-                  : "h-7 rounded-md px-2.5 text-xs"),
+                  : "h-7 rounded-sm px-2.5 text-xs"),
               variant === "pill" &&
                 (selected
-                  ? "bg-background font-medium text-foreground shadow-soft"
+                  ? "bg-background font-medium text-foreground shadow-control"
                   : "text-muted-foreground hover:text-foreground"),
               variant === "underline" &&
                 (touch ? "relative h-10 px-3 text-sm" : "relative h-8 px-2.5 text-xs"),

@@ -40,8 +40,8 @@ export function Notice({
     <div
       role={tone === "error" ? "alert" : "status"}
       className={cn(
-        "m-rise pointer-events-auto flex items-center gap-2 rounded-xl py-1.5 pl-4 text-sm shadow-float",
-        action || onDismiss ? "pr-1.5" : "pr-4",
+        "m-rise pointer-events-auto flex items-center gap-2 rounded-2xl py-1.5 pl-4 text-sm shadow-float",
+        action || onDismiss ? "pr-2" : "pr-4",
         snackbar ? "bg-foreground text-background" : "bg-popover text-popover-foreground",
       )}
     >
@@ -64,6 +64,7 @@ export function Notice({
           <Button
             size="icon-sm"
             variant="ghost"
+            shape="pill"
             className="text-muted-foreground"
             aria-label={t("common.close")}
             onClick={onDismiss}

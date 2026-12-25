@@ -1641,7 +1641,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
               "relative flex min-h-0 min-w-0 flex-1 flex-col font-chat",
               isWorkspace
                 ? cn(
-                    "my-2 mr-1 overflow-hidden rounded-xl bg-background shadow-soft",
+                    "mb-2 mr-1 overflow-hidden rounded-2xl bg-background shadow-soft",
                     hasInlineNavRail && navRailOpen ? "ml-1" : "ml-2",
                   )
                 : "h-full",
@@ -1985,7 +1985,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
                     <Tip label={t("guide.paceLabel")}>
                       <SelectTrigger
                         aria-label={t("guide.paceLabel")}
-                        className="mt-1 h-7 w-auto gap-1 rounded-full border-border/70 bg-transparent px-2 text-2xs text-muted-foreground shadow-none focus:ring-0"
+                        className="h-8 w-auto gap-1 rounded-full border-border/70 bg-surface-subtle px-2.5 text-xs text-muted-foreground shadow-none hover:bg-accent hover:text-foreground focus:ring-0"
                       >
                         <SelectValue />
                       </SelectTrigger>

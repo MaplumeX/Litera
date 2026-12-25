@@ -5,9 +5,9 @@ import { cn } from "@/lib/utils";
 
 // Full-perimeter subtle fill + 1px semantic border (never a thick left-edge accent stripe),
 // with WCAG AA contrast verified across light and dark tokens.
-// See ADR 2026-12-24-style-system-foundation.
+// See ADR 2026-12-25-soft-native-craft-system.
 const calloutVariants = cva(
-  "flex items-center gap-2 rounded-lg border text-xs [&_svg]:shrink-0",
+  "flex items-center gap-2.5 rounded-lg border text-xs [&_svg]:shrink-0",
   {
     variants: {
       tone: {
@@ -17,8 +17,8 @@ const calloutVariants = cva(
         destructive: "border-destructive-border bg-destructive-subtle text-destructive",
       },
       density: {
-        compact: "px-2.5 py-1.5",
-        default: "px-3 py-2",
+        compact: "px-3 py-2",
+        default: "px-3.5 py-2.5",
       },
     },
     defaultVariants: {
@@ -83,7 +83,7 @@ function Callout({
           type="button"
           onClick={onDismiss}
           aria-label={dismissLabel}
-          className="inline-flex size-6 shrink-0 items-center justify-center rounded-md opacity-75 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm opacity-75 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
         >
           <X className="size-3.5" aria-hidden="true" />
         </button>

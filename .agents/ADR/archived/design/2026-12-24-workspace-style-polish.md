@@ -1,10 +1,11 @@
 # ADR: Workspace style migration and Refined Quiet Zinc visual polish
 
-Status: implemented
+Status: archived
+Archived: 2026-12-25
 
 ## Problem
 
-Even with a modular CSS foundation and shared UI primitives in [the style system foundation](2026-12-24-style-system-foundation.md), existing feature views across Desktop and Android (`.mobile-ui`) still carried legacy styling drift:
+Even with a modular CSS foundation and shared UI primitives in [the style system foundation](../../archived/design/2026-12-24-style-system-foundation.md), existing feature views across Desktop and Android (`.mobile-ui`) still carried legacy styling drift:
 
 - Four view tab bars (`GuideNavRail`, `ReaderSidePanel`, `MobileReaderPage`, `AssistantSheet`) hand-rolled incompatible tab markup, and `ReadingStatsPage` used off-scale `rounded-[5px]` period buttons.
 - Seven views (`GuideWorkspace`, `GuideChapterDigestCard`, `GuideMemoryPanel`, `ChatWorkspace`, `ChatPanel`, `AssistantMessage`, `AgentConfigForm`) duplicated inline `bg-destructive/10 border-destructive/*` error banners alongside ad-hoc warning and success banners with inconsistent padding and borders.
@@ -13,7 +14,7 @@ Even with a modular CSS foundation and shared UI primitives in [the style system
 
 ## Decision
 
-Migrate desktop and mobile feature views onto the shared primitives and semantic tokens established by [the style system foundation](2026-12-24-style-system-foundation.md), while applying targeted **Refined Quiet Zinc** visual polish:
+Migrate desktop and mobile feature views onto the shared primitives and semantic tokens established by [the style system foundation](../../archived/design/2026-12-24-style-system-foundation.md), while applying targeted **Refined Quiet Zinc** visual polish:
 
 1. **Enforce dual-column `max-width` and readable prose measure**:
    - Bound Library main content to `max-w-7xl` and `ReadingStatsPage` main content to `max-w-5xl`.

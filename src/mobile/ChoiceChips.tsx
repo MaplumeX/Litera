@@ -45,10 +45,10 @@ export function ChoiceChips<T extends string>({
             aria-checked={active}
             onClick={() => onChange(option.value)}
             className={cn(
-              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm transition-colors motion-reduce:transition-none",
+              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none",
               active
-                ? "border-transparent bg-primary/10 font-medium text-primary"
-                : "border-border text-foreground/80 active:bg-foreground/5",
+                ? "border-primary-border bg-primary-subtle font-medium text-primary"
+                : "border-border bg-surface-subtle/75 text-foreground/85 active:bg-foreground/5",
             )}
           >
             {active ? (

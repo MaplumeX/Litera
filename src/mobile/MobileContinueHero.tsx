@@ -55,7 +55,7 @@ export function MobileContinueHero({ books, actionsFor, coverRev, openingBookId,
       data-shelf="recent"
       aria-label={t("library.continueReading")}
       style={paletteStyle(palette)}
-      className="cover-ambient mx-4 rounded-3xl p-4"
+      className="cover-ambient mx-4 rounded-[1.375rem] p-4"
     >
       <div className="flex gap-4">
         <BookActionContext {...shownActions}>
@@ -92,7 +92,7 @@ export function MobileContinueHero({ books, actionsFor, coverRev, openingBookId,
             type="button"
             disabled={opening || disabled}
             onClick={() => open(shownActions)}
-            className="mt-3 h-10 self-start rounded-full bg-cover-cta px-5 text-sm font-medium text-cover-cta-foreground transition-colors active:bg-cover-cta/85 disabled:opacity-70 motion-reduce:transition-none"
+            className="mt-3 h-10 self-start rounded-full bg-cover-cta px-5 text-sm font-medium text-cover-cta-foreground shadow-[0_2px_8px_rgb(0_0_0/22%)] transition-[background-color,transform] duration-150 active:scale-[0.98] active:bg-cover-cta/85 disabled:opacity-70 motion-reduce:transition-none motion-reduce:active:scale-100"
           >
             {t("library.resume")}
           </button>

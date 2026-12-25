@@ -76,7 +76,7 @@ export function GuideIncompleteStepCard({
       ref={(element) =>
         registerItem?.(node.assistantMessageIndex ?? node.requestMessageIndex, element as HTMLDivElement | null)
       }
-      className="scroll-mt-4 rounded-xl border border-dashed border-border/80 bg-surface-subtle px-3 py-2"
+      className="scroll-mt-4 rounded-xl border border-dashed border-border/80 bg-surface-subtle px-3.5 py-2.5"
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         {!forceExpanded && hasBody ? (

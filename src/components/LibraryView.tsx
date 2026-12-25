@@ -455,14 +455,14 @@ export function LibraryView({
             }
           }}
           className={cn(
-            "peer h-8 w-full rounded-lg border-transparent pr-14 focus-visible:bg-background dark:bg-muted dark:focus-visible:bg-background",
-            headerAboveCard ? "bg-background/85 shadow-soft" : "bg-muted shadow-none",
+            "peer h-8.5 w-full rounded-lg border-transparent pr-14 shadow-none focus-visible:bg-background dark:bg-muted dark:focus-visible:bg-background",
+            headerAboveCard ? "bg-background/90 shadow-control" : "bg-muted",
           )}
         />
         {search ? (
           <button
             type="button"
-            className="absolute right-1.5 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="absolute right-1.5 top-1/2 flex size-5.5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={t("library.clearSearch")}
             onClick={() => {
               setSearch("");
@@ -473,7 +473,7 @@ export function LibraryView({
           </button>
         ) : (
           <kbd
-            className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border bg-muted px-1.5 font-sans text-2xs text-muted-foreground peer-focus:hidden"
+            className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 rounded-xs border border-border/80 bg-background/80 px-1.5 py-0.5 font-sans text-2xs leading-none text-muted-foreground peer-focus:hidden"
             aria-hidden
           >
             {isMac ? "⌘F" : "Ctrl F"}
@@ -585,7 +585,7 @@ export function LibraryView({
                     title={t("library.empty")}
                     description={t("library.dropHint")}
                     action={
-                      <Button onClick={() => void handleImport()} disabled={busy}>
+                      <Button shape="pill" onClick={() => void handleImport()} disabled={busy}>
                         <Plus className="size-4" />
                         <span>{importing ? t("library.importing") : t("library.importEpub")}</span>
                       </Button>
@@ -642,7 +642,7 @@ export function LibraryView({
                       </div>
                     </div>
                   ) : (
-                    <div data-shelf="main" className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-x-6 gap-y-7">
+                    <div data-shelf="main" className="grid grid-cols-[repeat(auto-fill,minmax(142px,1fr))] gap-x-6 gap-y-8">
                       {visible.map((book) => (
                         <BookCard
                           key={book.id}
@@ -699,14 +699,14 @@ export function LibraryView({
       {headerAboveCard ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {titlebar}
-          <div className="mx-2 mb-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-background shadow-soft">
+          <div className="mx-2 mb-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl bg-background shadow-soft">
             {shelfBody}
           </div>
         </div>
       ) : (
         <div
           className={cn(
-            "m-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-background shadow-soft",
+            "m-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl bg-background shadow-soft",
             sidebarDocked && "ml-0",
           )}
         >

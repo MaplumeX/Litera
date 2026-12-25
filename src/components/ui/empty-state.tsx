@@ -38,11 +38,11 @@ function EmptyState({
         <span
           aria-hidden="true"
           className={cn(
-            "flex items-center justify-center rounded-xl [&_svg]:size-5",
-            compact ? "size-9" : "size-10",
+            "flex items-center justify-center rounded-2xl shadow-card [&_svg]:size-5",
+            compact ? "size-10" : "size-11",
             iconTone === "primary"
               ? "bg-primary-subtle text-primary"
-              : "bg-muted text-muted-foreground",
+              : "bg-surface-subtle text-muted-foreground",
           )}
         >
           {icon}

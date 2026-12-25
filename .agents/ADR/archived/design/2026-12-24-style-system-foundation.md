@@ -1,6 +1,7 @@
 # ADR: Modular style system foundation, subtle semantic tokens, and shared UI primitives
 
-Status: implemented
+Status: archived
+Archived: 2026-12-25
 
 ## Problem
 

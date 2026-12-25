@@ -556,10 +556,10 @@ describe("reader annotation chrome", () => {
     const toolbarNames = [
       "返回书库",
       "会话列表",
-      "字体与主题",
-      "目录、标注与搜索",
       "阅读",
       "Agent",
+      "字体与主题",
+      "目录、标注与搜索",
       "显示书籍",
       "关闭窗口",
     ];
