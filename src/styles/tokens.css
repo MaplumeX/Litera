@@ -1,7 +1,9 @@
-/* Semantic tokens, accent mappings, Tailwind v4 theme bridge, motion, z-index, and safe-area variables.
- * All subtle status/control surfaces and light destructive/amber values are contrast-checked at WCAG AA;
- * lowering contrast or bypassing tokens with ad-hoc dark: opacity patches breaks dark/light legibility.
- * See ADR 2026-12-24-style-system-foundation. */
+/* Semantic tokens, accent mappings, concentric radius scale, diffused dual-layer elevations,
+ * Tailwind v4 theme bridge, motion, z-index, and safe-area variables.
+ * All foreground/background pairs (including subtle status surfaces and all 5 accents) are
+ * contrast-checked at WCAG AA; bypassing tokens or breaking concentric radius pairing degrades
+ * legibility and visual cohesion across light, dark, and mobile shells.
+ * See ADR 2026-12-25-soft-native-craft-system. */
 
 /* 封面氛围色（.cover-ambient）注册为颜色，切换书时才能平滑过渡。 */
 @property --cover-deep {
@@ -16,42 +18,42 @@
 }
 
 :root {
-  /* 中性灰打底，彩色只来自封面和一个强调色。--sidebar 是窗口底层，--background 是浮在其上的内容层。 */
+  /* Soft Native Craft: 柔和中性灰底（--sidebar）承托亮面浮层（--background），彩色只来自封面与一个强调色。 */
   --accent-cobalt: #3b5bdb;
   --accent-violet: #6741d9;
   --accent-pine: #0b7a63;
   --accent-amber: #a64e08;
-  --accent-graphite: #27272a;
+  --accent-graphite: #27272c;
   --background: #ffffff;
-  --foreground: #18181b;
+  --foreground: #18181c;
   --card: #ffffff;
-  --card-foreground: #18181b;
+  --card-foreground: #18181c;
   --popover: #ffffff;
-  --popover-foreground: #18181b;
+  --popover-foreground: #18181c;
   --primary: var(--accent-cobalt);
   --primary-foreground: #ffffff;
   --primary-subtle: color-mix(in srgb, var(--primary) 10%, var(--background));
   --primary-border: color-mix(in srgb, var(--primary) 22%, var(--background));
-  --secondary: #f4f4f5;
-  --secondary-foreground: #18181b;
-  --muted: #f4f4f5;
-  --muted-foreground: #6b6b74;
-  --accent: #f0f0f2;
-  --accent-foreground: #18181b;
-  --surface-subtle: #fafafa;
+  --secondary: #eeeef2;
+  --secondary-foreground: #18181c;
+  --muted: #eeeef2;
+  --muted-foreground: #666670;
+  --accent: #ececf0;
+  --accent-foreground: #18181c;
+  --surface-subtle: #f8f8fa;
   --control: #ffffff;
-  --control-hover: #f7f7f8;
+  --control-hover: #f5f5f8;
   --destructive: #c62820;
   --destructive-foreground: #ffffff;
   --destructive-subtle: #fef2f2;
   --destructive-border: #fecaca;
-  --border: rgb(24 24 27 / 9%);
-  --input: rgb(24 24 27 / 14%);
+  --border: rgb(24 24 28 / 8%);
+  --input: rgb(24 24 28 / 13%);
   --ring: var(--primary);
   /* 书页单独一层：改界面配色不牵动阅读页。取纯白：与内容层同色，也与多数书自带的白底无缝。 */
   --page: #ffffff;
-  --scrollbar-thumb: oklch(0.6 0 0 / 35%);
-  --scrollbar-thumb-hover: oklch(0.5 0 0 / 55%);
+  --scrollbar-thumb: oklch(0.58 0 0 / 32%);
+  --scrollbar-thumb-hover: oklch(0.48 0 0 / 52%);
   --success: #15803d;
   --success-subtle: #f0fdf4;
   --success-border: #bbf7d0;
@@ -61,7 +63,7 @@
   --star: #bf7e00;
   /* 封面氛围卡（.cover-ambient）上的高对比浅底主按钮，深浅模式保持一致。 */
   --cover-cta: #ffffff;
-  --cover-cta-foreground: #18181b;
+  --cover-cta-foreground: #18181c;
   /* 顶层浮层层级（z-10..z-50 用于粘性栏/浮层/抽屉/通知/弹窗，以下两个越过弹窗）。 */
   --z-lightbox: 60;
   --z-blocking: 70;
@@ -73,22 +75,24 @@
   --chart-5: #7c5ae0;
   /* Reading stats: one hue for magnitude, the same one as every other accent. */
   --stats-mark: var(--primary);
-  /* 圆角分层：sm 6 / md 8（按钮、输入框）/ lg 10（菜单）/ xl 14（面板、弹窗）；
-   * 封面单独用 rounded-cover（4px），太圆会像 App 图标而不像书。 */
-  --radius: 0.625rem;
-  --sidebar: #f4f4f5;
-  --sidebar-foreground: #18181b;
+  /* 同心圆角阶梯：xs 6 / sm 8 / md 10 / lg 12 / xl 14 / 2xl 16；
+   * 封面单独用 rounded-cover（6px），柔和但不失书籍轮廓。 */
+  --radius: 0.75rem;
+  --sidebar: #f2f2f5;
+  --sidebar-foreground: #18181c;
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #ffffff;
-  --sidebar-accent-foreground: #18181b;
-  --sidebar-border: rgb(24 24 27 / 9%);
+  --sidebar-accent-foreground: #18181c;
+  --sidebar-border: rgb(24 24 28 / 8%);
   --sidebar-ring: var(--primary);
-  /* 层级阴影：一圈极淡的描边加柔和投影，替代实线分隔。 */
-  --elevation-soft: 0 1px 2px rgb(24 24 27 / 4%), 0 0 0 1px rgb(24 24 27 / 6%);
-  --elevation-cover: 0 1px 2px rgb(24 24 27 / 16%), 0 6px 14px rgb(24 24 27 / 12%);
-  --elevation-cover-hover: 0 2px 4px rgb(24 24 27 / 14%), 0 14px 30px rgb(24 24 27 / 20%);
-  --elevation-float: 0 0 0 1px rgb(24 24 27 / 7%), 0 8px 20px rgb(24 24 27 / 8%), 0 24px 56px rgb(24 24 27 / 12%);
+  /* 五档柔光景深：双层漫反射投影 + 极淡高光/描边，让控件与浮面具有自然触感。 */
+  --elevation-control: 0 1px 2px rgb(24 24 28 / 6%), 0 0 0 1px rgb(24 24 28 / 6%), inset 0 1px 0 rgb(255 255 255 / 80%);
+  --elevation-card: 0 1px 2px rgb(24 24 28 / 3%), 0 0 0 1px rgb(24 24 28 / 6%);
+  --elevation-soft: 0 1px 2px rgb(24 24 28 / 4%), 0 4px 14px rgb(24 24 28 / 4%), 0 0 0 1px rgb(24 24 28 / 6%);
+  --elevation-cover: 0 1px 2px rgb(24 24 28 / 14%), 0 6px 16px rgb(24 24 28 / 11%);
+  --elevation-cover-hover: 0 2px 6px rgb(24 24 28 / 14%), 0 16px 32px rgb(24 24 28 / 18%);
+  --elevation-float: 0 0 0 1px rgb(24 24 28 / 7%), 0 10px 26px rgb(24 24 28 / 9%), 0 28px 60px rgb(24 24 28 / 12%);
   /* System bars and cutouts form the safe area; the keyboard is an occlusion
    * that moves input surfaces above it, rather than adding huge inner padding.
    * The Android plugin publishes --android-inset-* (use-system-insets.ts);
@@ -108,7 +112,7 @@
   --motion-enter: 320ms;
   --motion-exit: 230ms;
   --motion-page: 340ms;
-  --motion-feedback: 230ms;
+  --motion-feedback: 200ms;
   --motion-fade: 200ms;
 }
 
@@ -118,36 +122,36 @@
   --accent-violet: #a48bf5;
   --accent-pine: #3fc7a6;
   --accent-amber: #f0a050;
-  --accent-graphite: #e4e4e7;
-  --background: #17181b;
-  --foreground: #ededef;
-  --card: #17181b;
-  --card-foreground: #ededef;
-  --popover: #1f2024;
-  --popover-foreground: #ededef;
+  --accent-graphite: #e4e5ea;
+  --background: #18191d;
+  --foreground: #eef0f4;
+  --card: #18191d;
+  --card-foreground: #eef0f4;
+  --popover: #22242a;
+  --popover-foreground: #eef0f4;
   --primary: var(--accent-cobalt);
-  --primary-foreground: #0e0f11;
+  --primary-foreground: #101114;
   --primary-subtle: color-mix(in srgb, var(--primary) 10%, var(--background));
   --primary-border: color-mix(in srgb, var(--primary) 24%, var(--background));
-  --secondary: #26272b;
-  --secondary-foreground: #ededef;
-  --muted: #26272b;
-  --muted-foreground: #9a9ba3;
-  --accent: #26272b;
-  --accent-foreground: #ededef;
-  --surface-subtle: #1c1d21;
-  --control: #1f2024;
-  --control-hover: #27282d;
+  --secondary: #272930;
+  --secondary-foreground: #eef0f4;
+  --muted: #272930;
+  --muted-foreground: #9a9da8;
+  --accent: #292b33;
+  --accent-foreground: #eef0f4;
+  --surface-subtle: #1d1f24;
+  --control: #212329;
+  --control-hover: #292c34;
   --destructive: #f87171;
-  --destructive-foreground: #0e0f11;
+  --destructive-foreground: #101114;
   --destructive-subtle: #2a181a;
   --destructive-border: #5c272c;
   --border: rgb(255 255 255 / 8%);
-  --input: rgb(255 255 255 / 12%);
+  --input: rgb(255 255 255 / 13%);
   --ring: var(--primary);
-  --page: #17181b;
-  --scrollbar-thumb: oklch(0.8 0 0 / 30%);
-  --scrollbar-thumb-hover: oklch(0.85 0 0 / 50%);
+  --page: #18191d;
+  --scrollbar-thumb: oklch(0.8 0 0 / 28%);
+  --scrollbar-thumb-hover: oklch(0.85 0 0 / 48%);
   --success: #4ade80;
   --success-subtle: #13261c;
   --success-border: #1e4b33;
@@ -160,19 +164,21 @@
   --chart-3: #f0a050;
   --chart-4: #f07aa6;
   --chart-5: #a48bf5;
-  --sidebar: #0e0f11;
-  --sidebar-foreground: #ededef;
+  --sidebar: #101114;
+  --sidebar-foreground: #eef0f4;
   --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: #0e0f11;
-  --sidebar-accent: rgb(255 255 255 / 8%);
-  --sidebar-accent-foreground: #ededef;
+  --sidebar-primary-foreground: #101114;
+  --sidebar-accent: rgb(255 255 255 / 9%);
+  --sidebar-accent-foreground: #eef0f4;
   --sidebar-border: rgb(255 255 255 / 8%);
   --sidebar-ring: var(--primary);
-  /* 深色底上阴影几乎不可见，靠更高不透明度 + 一圈极淡的亮边勾出轮廓。 */
-  --elevation-soft: 0 0 0 1px rgb(255 255 255 / 6%), 0 8px 30px rgb(0 0 0 / 30%);
-  --elevation-cover: 0 1px 2px rgb(0 0 0 / 50%), 0 6px 16px rgb(0 0 0 / 40%);
-  --elevation-cover-hover: 0 2px 4px rgb(0 0 0 / 50%), 0 16px 36px rgb(0 0 0 / 60%);
-  --elevation-float: 0 0 0 1px rgb(255 255 255 / 8%), 0 12px 40px rgb(0 0 0 / 55%);
+  /* 深色底上阴影几乎不可见，靠抬升表面 + 极淡顶边高光与亮边勾出轮廓。 */
+  --elevation-control: 0 1px 2px rgb(0 0 0 / 35%), 0 0 0 1px rgb(255 255 255 / 8%), inset 0 1px 0 rgb(255 255 255 / 7%);
+  --elevation-card: 0 0 0 1px rgb(255 255 255 / 7%);
+  --elevation-soft: 0 0 0 1px rgb(255 255 255 / 7%), 0 10px 32px rgb(0 0 0 / 32%);
+  --elevation-cover: 0 1px 2px rgb(0 0 0 / 50%), 0 6px 18px rgb(0 0 0 / 42%);
+  --elevation-cover-hover: 0 2px 6px rgb(0 0 0 / 52%), 0 16px 36px rgb(0 0 0 / 60%);
+  --elevation-float: 0 0 0 1px rgb(255 255 255 / 10%), 0 14px 42px rgb(0 0 0 / 58%);
 }
 
 /* 强调色（ui-accent.ts）：各色的明暗值在上面，这里只切换指向。 */
@@ -232,18 +238,22 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-cover: 4px;
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1rem;
+  --radius-cover: 0.375rem;
+  --shadow-control: var(--elevation-control);
+  --shadow-card: var(--elevation-card);
   --shadow-soft: var(--elevation-soft);
   --shadow-cover: var(--elevation-cover);
   --shadow-cover-hover: var(--elevation-cover-hover);
   --shadow-float: var(--elevation-float);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary: var(--primary);
   --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);

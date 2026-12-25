@@ -77,7 +77,7 @@ function ToolbarTab({
       <span
         className={cn(
           "flex h-8 w-14 items-center justify-center rounded-full transition-colors motion-reduce:transition-none",
-          pressed && "bg-primary/10 text-primary",
+          pressed && "bg-primary-subtle text-primary",
         )}
       >
         <Icon className="size-[1.375rem]" aria-hidden />
@@ -532,7 +532,7 @@ export function MobileReaderPage({
             data-shown={chromeVisible}
             className={cn(
               // An island floating over the page, clear of the gesture bar.
-              "m-slide absolute inset-x-3 bottom-[calc(var(--safe-bottom)+0.75rem)] z-20 overflow-hidden rounded-3xl bg-page/90 shadow-float backdrop-blur-xl",
+              "m-slide absolute inset-x-3 bottom-[calc(var(--safe-bottom)+0.75rem)] z-20 overflow-hidden rounded-[1.5rem] bg-popover/92 shadow-float ring-1 ring-border/60 backdrop-blur-xl",
               !chromeVisible && "invisible translate-y-[calc(100%+var(--safe-bottom)+0.75rem)]",
             )}
           >

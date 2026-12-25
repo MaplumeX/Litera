@@ -102,7 +102,7 @@ import { useAutoUpdateCheck } from "@/lib/app-update";
 const SIDE_PANEL_INSET_PX = 16;
 
 const READER_PILL_CLASS =
-  "flex items-center gap-0.5 rounded-xl bg-popover/75 p-0.5 shadow-soft backdrop-blur-xl";
+  "flex items-center gap-0.5 rounded-xl bg-popover/85 p-1 shadow-soft backdrop-blur-xl";
 
 function App() {
   const { t } = useT();
@@ -757,7 +757,7 @@ function App() {
       <div
         ref={sidePanelRef}
         className={cn(
-          "reader-drawer-in absolute left-4 z-30 overflow-hidden rounded-xl bg-popover shadow-float",
+          "reader-drawer-in absolute left-4 z-30 overflow-hidden rounded-2xl bg-popover shadow-float",
           floatingChrome ? "top-14 bottom-4" : "inset-y-2",
         )}
         style={{ width: tocWidth }}
@@ -890,7 +890,7 @@ function App() {
           role="status"
           className="fixed inset-0 z-[var(--z-blocking)] flex items-center justify-center bg-background/70 backdrop-blur-sm"
         >
-          <div className="flex items-center gap-2 rounded-xl bg-popover px-4 py-3 text-sm text-popover-foreground shadow-float">
+          <div className="flex items-center gap-2 rounded-2xl bg-popover px-4 py-3 text-sm text-popover-foreground shadow-float">
             <Loader2 className="size-4 animate-spin" />
             {t("window.closing")}
           </div>
@@ -918,12 +918,56 @@ function App() {
     );
   }
 
+  const modeButtons = (
+    <div
+      role="group"
+      aria-label={t("reader.mode")}
+      className={cn(
+        "flex items-center gap-0.5",
+        isWorkspaceMode && "rounded-lg bg-muted/90 p-[3px]",
+      )}
+    >
+      {(["reader", "guide", "agent"] as const).map((mode) => (
+        <button
+          key={mode}
+          type="button"
+          aria-pressed={readerMode === mode}
+          onClick={() => {
+            if (readerMode !== mode) handleReaderModeChange(mode);
+          }}
+          className={cn(
+            "transition-[color,background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+            isWorkspaceMode
+              ? "h-7 rounded-sm px-3 text-xs"
+              : "h-8 rounded-md px-2.5 text-xs",
+            readerMode === mode
+              ? isWorkspaceMode
+                ? "bg-background font-medium text-foreground shadow-control"
+                : "bg-secondary font-medium text-foreground"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {t(
+            mode === "reader"
+              ? "settings.defaultMode.reader"
+              : mode === "guide"
+                ? "settings.defaultMode.guide"
+                : "settings.defaultMode.agent",
+          )}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <main
-      // One ground for both modes, so switching them moves the panels without
-      // repainting the window: the page runs under the bars when reading, and
-      // Agent mode's conversation and Book float on that same page.
-      className="relative flex h-screen flex-col bg-page text-foreground"
+      // Pure reading rests directly on --page; Guide and Agent workspaces use --sidebar so
+      // the navigation rail sits on the base tone and the document & Book panes float cleanly.
+      // See ADR 2026-12-25-workspace-and-mobile-layout-polish.
+      className={cn(
+        "relative flex h-screen flex-col text-foreground",
+        isWorkspaceMode ? "bg-sidebar" : "bg-page",
+      )}
       onPointerMove={wakeChrome}
       onFocusCapture={wakeChrome}
     >
@@ -939,7 +983,7 @@ function App() {
         {/* Cleared by the next read-aloud action, so there is nothing to dismiss. */}
         {tts.error && <Notice tone="error" message={tts.error} />}
       </NoticeStack>
-      {/* Top toolbar: no rule underneath, tone and space separate it. */}
+      {/* Top toolbar: floating concentric pills in Reader mode; integrated flush workspace bar in Guide/Agent. */}
       <header
         data-reader-chrome
         className={cn(
@@ -948,143 +992,167 @@ function App() {
           floatingChrome && "absolute inset-x-0 top-0 z-40",
         )}
       >
-        <div className={cn(READER_PILL_CLASS, "min-w-0 shrink")}>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          onClick={() => void handleBackToLibrary()}
-          aria-label={t("reader.backToLibrary")}
-        >
-          <ChevronLeft />
-        </Button>
-        {readerMode === "reader" ? sidePanelButton : null}
-        {isWorkspaceMode && (
-          <Button
-            size="icon-sm"
-            variant={sessionRailOpen ? "secondary" : "ghost"}
-            onClick={() => {
-              const next = !sessionRailOpen;
-              setSessionRailOpen(next);
-              schedulePersistLayout({
-                chatCollapsed,
-                bookCollapsed,
-                sessionRailOpen: next,
-              });
-            }}
-            aria-label={readerMode === "guide" ? t("guide.navTitle") : t("chat.sessions")}
-            aria-pressed={sessionRailOpen}
-          >
-            <PanelLeft />
-          </Button>
-        )}
-        <Tip label={bookTitle} side="bottom">
-          <h1
-            className="min-w-0 shrink truncate pr-2.5 pl-1 select-none text-sm font-medium"
-            data-titlebar-drag
-            {...titlebarDrag}
-          >
-            {shortBookTitle(bookTitle)}
-          </h1>
-        </Tip>
-        </div>
-        <div
-          className="min-h-0 min-w-0 flex-1 select-none self-stretch"
-          data-titlebar-drag
-          {...titlebarDrag}
-        />
-        <div className={READER_PILL_CLASS}>
-          {/* Read-aloud reads the Book pane; with the pane hidden in workspace
-              modes it has nothing to read, so it steps aside. */}
-          {!(isWorkspaceMode && bookHidden) && (
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              disabled={bookHidden}
-              aria-label={
-                tts.status === "playing" ? t("reader.ttsPause") : t("reader.ttsPlay")
-              }
-              onClick={() => tts.toggle()}
-            >
-              {tts.status === "playing" ? <Pause /> : <Volume2 />}
-            </Button>
-          )}
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            onClick={() => setSettingsOpen(true)}
-            aria-label={t("reader.fontAndTheme")}
-          >
-            <Type />
-          </Button>
-          {isWorkspaceMode ? sidePanelButton : null}
-          <span aria-hidden className="mx-1 h-4 w-px bg-border" />
-          <div
-            role="group"
-            aria-label={t("reader.mode")}
-            className="flex items-center gap-0.5"
-          >
-            {(["reader", "guide", "agent"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={readerMode === mode}
-                onClick={() => {
-                  if (readerMode !== mode) handleReaderModeChange(mode);
-                }}
-                className={cn(
-                  "h-8 rounded-lg px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
-                  readerMode === mode
-                    ? "bg-secondary font-medium text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
+        {isWorkspaceMode ? (
+          <>
+            <div className="flex min-w-0 flex-1 basis-0 items-center gap-1 self-stretch">
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => void handleBackToLibrary()}
+                aria-label={t("reader.backToLibrary")}
               >
-                {t(
-                  mode === "reader"
-                    ? "settings.defaultMode.reader"
-                    : mode === "guide"
-                      ? "settings.defaultMode.guide"
-                      : "settings.defaultMode.agent",
-                )}
-              </button>
-            ))}
-          </div>
-          {readerMode === "reader" ? (
-            <Button
-              size="icon-sm"
-              variant={chatCollapsed ? "ghost" : "secondary"}
-              onClick={() => {
-                const next = !chatCollapsed;
-                setChatCollapsed(next);
-                schedulePersistLayout({
-                  chatCollapsed: next,
-                  bookCollapsed,
-                  sessionRailOpen,
-                });
-              }}
-              aria-label={chatCollapsed ? t("reader.showChat") : t("reader.hideChat")}
-            >
-              <MessageSquare />
-            </Button>
-          ) : (
-            <Button
-              size="icon-sm"
-              variant={bookCollapsed ? "ghost" : "secondary"}
-              onClick={() => {
-                const next = !bookCollapsed;
-                setBookCollapsed(next);
-                schedulePersistLayout({
-                  chatCollapsed,
-                  bookCollapsed: next,
-                  sessionRailOpen,
-                });
-              }}
-              aria-label={bookCollapsed ? t("reader.showBook") : t("reader.hideBook")}
-            >
-              <BookText />
-            </Button>
-          )}
-        </div>
-        <WindowControls />
+                <ChevronLeft />
+              </Button>
+              <Button
+                size="icon-sm"
+                variant={sessionRailOpen ? "secondary" : "ghost"}
+                onClick={() => {
+                  const next = !sessionRailOpen;
+                  setSessionRailOpen(next);
+                  schedulePersistLayout({
+                    chatCollapsed,
+                    bookCollapsed,
+                    sessionRailOpen: next,
+                  });
+                }}
+                aria-label={readerMode === "guide" ? t("guide.navTitle") : t("chat.sessions")}
+                aria-pressed={sessionRailOpen}
+              >
+                <PanelLeft />
+              </Button>
+              <Tip label={bookTitle} side="bottom">
+                <h1
+                  className="min-w-0 shrink truncate px-1.5 select-none text-sm font-medium"
+                  data-titlebar-drag
+                  {...titlebarDrag}
+                >
+                  {shortBookTitle(bookTitle)}
+                </h1>
+              </Tip>
+              <div
+                className="min-h-0 min-w-0 flex-1 select-none self-stretch"
+                data-titlebar-drag
+                {...titlebarDrag}
+              />
+            </div>
+
+            {modeButtons}
+
+            <div className="flex flex-1 basis-0 items-center justify-end gap-1 self-stretch">
+              <div
+                className="min-h-0 min-w-0 flex-1 select-none self-stretch"
+                data-titlebar-drag
+                {...titlebarDrag}
+              />
+              {!bookHidden && (
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={bookHidden}
+                  aria-label={
+                    tts.status === "playing" ? t("reader.ttsPause") : t("reader.ttsPlay")
+                  }
+                  onClick={() => tts.toggle()}
+                >
+                  {tts.status === "playing" ? <Pause /> : <Volume2 />}
+                </Button>
+              )}
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => setSettingsOpen(true)}
+                aria-label={t("reader.fontAndTheme")}
+              >
+                <Type />
+              </Button>
+              {sidePanelButton}
+              <Button
+                size="icon-sm"
+                variant={bookCollapsed ? "ghost" : "secondary"}
+                onClick={() => {
+                  const next = !bookCollapsed;
+                  setBookCollapsed(next);
+                  schedulePersistLayout({
+                    chatCollapsed,
+                    bookCollapsed: next,
+                    sessionRailOpen,
+                  });
+                }}
+                aria-label={bookCollapsed ? t("reader.showBook") : t("reader.hideBook")}
+              >
+                <BookText />
+              </Button>
+              <WindowControls />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={cn(READER_PILL_CLASS, "min-w-0 shrink")}>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => void handleBackToLibrary()}
+                aria-label={t("reader.backToLibrary")}
+              >
+                <ChevronLeft />
+              </Button>
+              {sidePanelButton}
+              <Tip label={bookTitle} side="bottom">
+                <h1
+                  className="min-w-0 shrink truncate pr-2.5 pl-1 select-none text-sm font-medium"
+                  data-titlebar-drag
+                  {...titlebarDrag}
+                >
+                  {shortBookTitle(bookTitle)}
+                </h1>
+              </Tip>
+            </div>
+            <div
+              className="min-h-0 min-w-0 flex-1 select-none self-stretch"
+              data-titlebar-drag
+              {...titlebarDrag}
+            />
+            <div className={READER_PILL_CLASS}>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={
+                  tts.status === "playing" ? t("reader.ttsPause") : t("reader.ttsPlay")
+                }
+                onClick={() => tts.toggle()}
+              >
+                {tts.status === "playing" ? <Pause /> : <Volume2 />}
+              </Button>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => setSettingsOpen(true)}
+                aria-label={t("reader.fontAndTheme")}
+              >
+                <Type />
+              </Button>
+              <span aria-hidden className="mx-1 h-4 w-px bg-border" />
+              {modeButtons}
+              <Button
+                size="icon-sm"
+                variant={chatCollapsed ? "ghost" : "secondary"}
+                onClick={() => {
+                  const next = !chatCollapsed;
+                  setChatCollapsed(next);
+                  schedulePersistLayout({
+                    chatCollapsed: next,
+                    bookCollapsed,
+                    sessionRailOpen,
+                  });
+                }}
+                aria-label={chatCollapsed ? t("reader.showChat") : t("reader.hideChat")}
+              >
+                <MessageSquare />
+              </Button>
+            </div>
+            <WindowControls />
+          </>
+        )}
       </header>
 
       {/* Same two cells; mode only swaps grid-template-areas. */}
@@ -1105,8 +1173,8 @@ function App() {
               ? "min-h-0 min-w-0 flex-col overflow-hidden"
               : isWorkspaceMode
                 ? // Mirrors the docked chat in reading mode: beside the assistant
-                  // workspace, the Book floats as a card instead of a ruled pane.
-                  "relative my-2 mr-2 ml-1 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl bg-page shadow-soft"
+                  // workspace, the Book floats as a soft card on the --sidebar ground.
+                  "relative mb-2 mr-2 ml-1 flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-page shadow-soft"
                 : "relative flex min-h-0 min-w-0 flex-col overflow-hidden"
           }
           style={{ gridArea: "book" }}
@@ -1233,7 +1301,7 @@ function App() {
             data-testid="reader-chat-card"
             className={
               readerMode === "reader"
-                ? "h-full overflow-hidden rounded-xl bg-card shadow-soft"
+                ? "h-full overflow-hidden rounded-2xl bg-card shadow-soft"
                 : "h-full"
             }
           >

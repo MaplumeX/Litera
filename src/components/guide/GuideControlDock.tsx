@@ -111,7 +111,7 @@ export function GuideControlDock({
   };
 
   return (
-    <div data-testid="guide-control-dock" className="border-t border-border/60 bg-background/80 pt-1">
+    <div data-testid="guide-control-dock" className="border-t border-border/60 bg-background/90 pt-1.5">
       {bookReady && !hideProgressionForTyping && (
         mobile ? (
           <GuideBar
@@ -128,7 +128,7 @@ export function GuideControlDock({
             onOpenMemory={onOpenMemory}
           />
         ) : (
-          <div className="flex flex-wrap items-center justify-center gap-1 px-2">
+          <div className="flex flex-wrap items-center justify-center gap-1.5 px-2.5 pt-0.5">
             <GuideBar
               nextStep={nextStep}
               started={started}

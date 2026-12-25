@@ -148,7 +148,7 @@ export function BookCard({
   });
 
   const card = (
-    <div className="group relative flex flex-col gap-2">
+    <div className="group relative flex flex-col gap-2.5">
       {/* The cloud badge sits inside the cover, so its meaning joins the
           cover's tip rather than stacking a second one. */}
       <Tip label={uncached && !selectMode ? `${book.title}\n${t("library.notCached")}` : book.title}>
@@ -179,7 +179,7 @@ export function BookCard({
           {uncached && !selectMode && (
             <span
               role="img"
-              className="absolute left-1.5 top-1.5 flex items-center rounded-sm bg-background/85 p-1 text-muted-foreground"
+              className="absolute left-1.5 top-1.5 flex items-center rounded-full bg-background/90 p-1 text-muted-foreground shadow-card"
               aria-label={t("library.notCached")}
             >
               <CloudOff className="size-3" aria-hidden />
@@ -193,7 +193,7 @@ export function BookCard({
                   style={{ width: `${pct}%` }}
                 />
               </span>
-              <span className="absolute bottom-1.5 right-1.5 rounded-sm bg-background/80 px-1 py-px text-2xs font-medium tabular-nums text-foreground/80 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none">
+              <span className="absolute bottom-2 right-1.5 rounded-full bg-background/88 px-1.5 py-0.5 text-2xs font-medium tabular-nums text-foreground opacity-0 shadow-card transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none">
                 {pct}%
               </span>
             </>
@@ -219,24 +219,24 @@ export function BookCard({
       </Tip>
 
       {!selectMode && (
-        <div className="absolute right-1 top-1 z-10 opacity-0 transition-opacity duration-200 group-hover:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100 motion-reduce:transition-none">
+        <div className="absolute right-1.5 top-1.5 z-10 opacity-0 transition-opacity duration-200 group-hover:opacity-100 has-[:focus-visible]:opacity-100 has-[[data-state=open]]:opacity-100 motion-reduce:transition-none">
           <BookActionDropdown
-            className="size-6 rounded-md bg-black/55 text-white backdrop-blur-md hover:bg-black/75 hover:text-white dark:hover:bg-black/75"
+            className="size-7 rounded-full bg-black/50 text-white backdrop-blur-md hover:bg-black/70 hover:text-white dark:hover:bg-black/70"
             {...actions}
           />
         </div>
       )}
 
-      <div className="px-1">
+      <div className="px-0.5">
         <div className="flex items-start gap-1">
-          <p className="min-w-0 flex-1 truncate text-sm font-medium leading-5">
+          <p className="min-w-0 flex-1 line-clamp-2 text-sm font-medium leading-[1.35]">
             {book.title}
           </p>
           {!selectMode && onToggleStar && (
             <button
               type="button"
               className={cn(
-                "shrink-0 rounded-sm p-0.5 text-muted-foreground transition-[color,opacity] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                "mt-0.5 shrink-0 rounded-full p-0.5 text-muted-foreground transition-[color,opacity] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
                 starred
                   ? "text-star hover:text-star"
                   : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
@@ -255,7 +255,7 @@ export function BookCard({
         {/* The status chip shares the author's line, so a quiet (hidden) chip
             costs the card no height. */}
         {(book.author || (!selectMode && onChangeStatus)) && (
-          <div className="mt-0.5 flex min-h-4 items-center gap-1.5">
+          <div className="mt-1 flex min-h-5 items-center gap-1.5">
             <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {book.author}
             </p>
@@ -264,7 +264,7 @@ export function BookCard({
                 book={book}
                 onChange={(choice) => onChangeStatus(book, choice)}
                 statusFilter={statusFilter}
-                className="h-[18px] shrink-0 px-1.5"
+                className="h-[19px] shrink-0 px-1.5"
               />
             )}
           </div>
@@ -373,7 +373,7 @@ export function BookListHeader({
   };
 
   return (
-    <div className="sticky top-14 z-10 flex h-8 items-center gap-3 border-b bg-background px-2 text-xs text-muted-foreground">
+    <div className="sticky top-14 z-10 flex h-9 items-center gap-3 border-b bg-background px-2.5 text-xs text-muted-foreground">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {selectMode && <span className={LIST_COLUMNS.select} />}
         <span className={LIST_COLUMNS.cover} />
@@ -454,7 +454,7 @@ export function BookListRow({
     <div
       data-book-row
       className={cn(
-        "group flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted/70 motion-reduce:transition-none",
+        "group flex items-center gap-3 rounded-lg px-2.5 py-2 transition-colors hover:bg-surface-subtle motion-reduce:transition-none",
         selectMode && selected && "ring-1 ring-primary",
       )}
     >

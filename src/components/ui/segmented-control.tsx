@@ -39,7 +39,7 @@ export function SegmentedControl<T extends string>({
       role="radiogroup"
       aria-label={ariaLabel}
       data-size={touch ? "touch" : "default"}
-      className={cn("inline-flex bg-muted", touch ? "rounded-full p-1" : "rounded-lg p-0.5", fullWidth && "w-full")}
+      className={cn("inline-flex bg-muted", touch ? "gap-1 rounded-full p-1" : "gap-0.5 rounded-lg p-[3px]", fullWidth && "w-full")}
     >
       {options.map((option, index) => {
         const selected = option.value === value;
@@ -67,11 +67,11 @@ export function SegmentedControl<T extends string>({
               }
             }}
             className={cn(
-              "transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
-              touch ? "h-9 min-w-0 truncate rounded-full px-2 text-sm" : "rounded-md px-2.5 py-1 text-xs",
+              "transition-[color,background-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+              touch ? "h-9 min-w-0 truncate rounded-full px-2.5 text-sm" : "rounded-sm px-2.5 py-1 text-xs",
               fullWidth && "flex-1",
               selected
-                ? "bg-background font-medium text-foreground shadow-soft"
+                ? "bg-background font-medium text-foreground shadow-control"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >

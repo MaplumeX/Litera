@@ -33,12 +33,12 @@ export function MobileSheet({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay ref={scrimRef} className="fixed inset-0 z-50 m-fade bg-black/40" />
+        <DialogPrimitive.Overlay ref={scrimRef} className="fixed inset-0 z-50 m-fade bg-black/35 backdrop-blur-[2px]" />
         <DialogPrimitive.Content
           ref={swipeRef}
           aria-describedby={undefined}
           className={cn(
-            "fixed inset-x-0 bottom-[var(--keyboard-inset)] z-50 flex max-h-[calc(100%-var(--keyboard-inset)-var(--safe-top)-2rem)] flex-col rounded-t-[1.75rem] bg-background pb-[var(--keyboard-safe-bottom)] shadow-float outline-none m-sheet",
+            "fixed inset-x-0 bottom-[var(--keyboard-inset)] z-50 flex max-h-[calc(100%-var(--keyboard-inset)-var(--safe-top)-2rem)] flex-col rounded-t-[1.75rem] bg-popover pb-[var(--keyboard-safe-bottom)] shadow-float outline-none m-sheet",
             className,
           )}
           onOpenAutoFocus={(event) => {

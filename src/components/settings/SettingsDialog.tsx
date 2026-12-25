@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -25,7 +25,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Stepper } from "@/components/ui/stepper";
 import {
   Command,
   CommandEmpty,
@@ -256,83 +256,26 @@ function StepperRow({
   const { t } = useT();
   const spec = TYPOGRAPHY_RANGES[field];
   const display = stepperDisplay(field, value);
-  const [draft, setDraft] = useState<string | null>(null);
-  const ignoreBlurRef = useRef(false);
-
-  function commit(raw: string) {
-    const parsed = parseStepperInput(raw);
-    if (parsed == null) return;
-    const next = clampSnap(parsed, spec.min, spec.max, spec.step);
-    if (next !== value) onChange(next);
-  }
-
-  function stepBy(delta: number) {
-    const next = clampSnap(value + delta, spec.min, spec.max, spec.step);
-    if (next !== value) onChange(next);
-  }
 
   return (
     <div className="flex items-center justify-between gap-2">
       <div className="min-w-0 text-xs font-medium text-muted-foreground">{label}</div>
-      <div className="flex shrink-0 items-center gap-1">
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-xs"
-          aria-label={t("settings.stepper.decrease", { label })}
-          disabled={value <= spec.min}
-          onClick={() => stepBy(-spec.step)}
-        >
-          −
-        </Button>
-        <Input
-          type="text"
-          data-typography-stepper=""
-          aria-label={label}
-          inputMode="decimal"
-          value={draft ?? display}
-          onFocus={() => setDraft(display)}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={(event) => {
-            if (ignoreBlurRef.current) {
-              ignoreBlurRef.current = false;
-              setDraft(null);
-              return;
-            }
-            const raw = event.currentTarget.value;
-            setDraft(null);
-            commit(raw);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              ignoreBlurRef.current = true;
-              const raw = event.currentTarget.value;
-              setDraft(null);
-              commit(raw);
-              event.currentTarget.blur();
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              ignoreBlurRef.current = true;
-              setDraft(null);
-              event.currentTarget.blur();
-            }
-          }}
-          className="h-6 w-14 px-1 text-center text-xs tabular-nums md:text-xs"
+      <div className="flex shrink-0 items-center gap-2">
+        <Stepper
+          ariaLabel={label}
+          value={value}
+          displayValue={display}
+          min={spec.min}
+          max={spec.max}
+          step={spec.step}
+          unit={spec.unit}
+          decreaseLabel={t("settings.stepper.decrease", { label })}
+          increaseLabel={t("settings.stepper.increase", { label })}
+          parseInput={parseStepperInput}
+          normalize={(next) => clampSnap(next, spec.min, spec.max, spec.step)}
+          onChange={onChange}
+          inputDataAttr="data-typography-stepper"
         />
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-xs"
-          aria-label={t("settings.stepper.increase", { label })}
-          disabled={value >= spec.max}
-          onClick={() => stepBy(spec.step)}
-        >
-          +
-        </Button>
-        {spec.unit ? (
-          <span className="text-xs tabular-nums text-muted-foreground">{spec.unit}</span>
-        ) : null}
         <RestoreButton restore={restore} />
       </div>
     </div>
@@ -586,8 +529,10 @@ export function SettingsDialog({
 }: SettingsDialogProps) {
   const { t, locale, setLocale } = useT();
   const page = layout === "page";
-  // A page is already a surface of its own: only the dialog sets its sections in cards.
-  const sectionCardClass = page ? undefined : "max-w-lg rounded-xl border p-5";
+  // A page is already a surface of its own: only the dialog sets its sections in soft grouped cards.
+  const sectionCardClass = page
+    ? undefined
+    : "max-w-lg rounded-2xl border border-border/60 bg-surface-subtle p-5 shadow-card";
   // The reading footer only exists in the mobile reader.
   const sections = SECTIONS.filter(
     (item) => (item.id !== "device" || deviceSettings) && (item.id !== "footer" || page),
@@ -711,11 +656,11 @@ export function SettingsDialog({
             </DialogTitle>
           </DialogHeader>
         ) : (
-          <aside className="flex w-48 shrink-0 flex-col bg-sidebar">
+          <aside className="flex w-48 shrink-0 flex-col border-r border-border/60 bg-sidebar">
             <DialogHeader className="gap-0 p-0 text-left">
-              <DialogTitle className="px-4 py-3 text-sm font-semibold">{t("settings.title")}</DialogTitle>
+              <DialogTitle className="px-4 py-3.5 text-sm font-semibold">{t("settings.title")}</DialogTitle>
             </DialogHeader>
-            <nav className="flex flex-col gap-px px-2">
+            <nav className="flex flex-col gap-0.5 px-2.5">
               {sections.map((item) => {
                 const Icon = item.icon;
                 return (
@@ -767,9 +712,9 @@ export function SettingsDialog({
         >
           {section === "typography" ? (
             <div className="flex min-h-0 flex-1 flex-row overflow-hidden @max-[519px]:flex-col-reverse">
-              <div className="min-h-0 w-64 shrink-0 overflow-y-auto p-6 @max-[519px]:w-auto @max-[519px]:flex-1">
+              <div className="min-h-0 w-64 shrink-0 overflow-y-auto border-r border-border/50 p-6 @max-[519px]:w-auto @max-[519px]:flex-1 @max-[519px]:border-r-0">
                 <DialogDescription className="mb-5">{scopeCopy}</DialogDescription>
-                <div className="space-y-5">
+                <div className="space-y-4">
                   <PresetRow
                     inline
                     label={t("settings.overrideFont")}
@@ -928,132 +873,140 @@ export function SettingsDialog({
               {section === "stats" && <div className={sectionCardClass}><ReadingStatsSettingsForm /></div>}
               {section === "device" && <div className={cn(sectionCardClass, "space-y-5")}>{deviceSettings}</div>}
               {section === "appearance" && (
-                <div className={cn(sectionCardClass, "space-y-5")}>
-                  <PresetRow label={t("settings.theme")}>
-                    <SegmentedControl
-                      value={theme}
-                      options={THEMES.map((item) => ({
-                        value: item,
-                        label: t(THEME_LABEL_KEYS[item]),
-                      }))}
-                      onChange={onThemeChange}
-                      ariaLabel={t("settings.theme")}
-                    />
-                  </PresetRow>
-                  <PresetRow inline label={t("settings.accent")}>
-                    <div role="radiogroup" aria-label={t("settings.accent")} className={cn("flex p-0.5", page ? "gap-4" : "gap-2")}>
-                      {UI_ACCENTS.map((option) => (
-                        <button
-                          key={option}
-                          type="button"
-                          role="radio"
-                          aria-checked={accent === option}
-                          aria-label={t(ACCENT_LABEL_KEYS[option])}
-                          style={{ backgroundColor: `var(--accent-${option})` }}
-                          onClick={() => {
-                            saveUiAccent(option);
-                            setAccent(option);
-                            applyUiAccent(option);
-                          }}
-                          className={cn(
-                            // On the phone a 32px swatch, its 48dp touch target reaching past it.
-                            page ? "relative size-8 after:absolute after:-inset-2 after:content-['']" : "size-5",
-                            "rounded-full transition-transform duration-150 hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none",
-                            accent === option && "ring-2 ring-primary ring-offset-2 ring-offset-background",
-                          )}
-                        />
-                      ))}
-                    </div>
-                  </PresetRow>
-                  <PresetRow label={t("settings.chrome.font")} contentClassName="w-full">
-                    <FontFamilyPicker
-                      includeGeist
-                      ariaLabel={t("settings.chrome.font")}
-                      value={uiFontFamily}
-                      onChange={(name) => {
-                        saveUiFontFamily(name);
-                        setUiFontFamily(name);
-                        applyUiChrome(uiFontSize, name);
-                      }}
-                    />
-                  </PresetRow>
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between gap-2">
-                      <div className="text-xs font-medium text-muted-foreground">
-                        {t("settings.chrome.fontSize")}
+                <div className={cn(page ? "space-y-6" : "space-y-4")}>
+                  <div className={cn(sectionCardClass, "space-y-5")}>
+                    <PresetRow label={t("settings.theme")}>
+                      <SegmentedControl
+                        value={theme}
+                        options={THEMES.map((item) => ({
+                          value: item,
+                          label: t(THEME_LABEL_KEYS[item]),
+                        }))}
+                        onChange={onThemeChange}
+                        ariaLabel={t("settings.theme")}
+                      />
+                    </PresetRow>
+                    <PresetRow inline label={t("settings.accent")}>
+                      <div role="radiogroup" aria-label={t("settings.accent")} className={cn("flex p-0.5", page ? "gap-4" : "gap-2")}>
+                        {UI_ACCENTS.map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            role="radio"
+                            aria-checked={accent === option}
+                            aria-label={t(ACCENT_LABEL_KEYS[option])}
+                            style={{ backgroundColor: `var(--accent-${option})` }}
+                            onClick={() => {
+                              saveUiAccent(option);
+                              setAccent(option);
+                              applyUiAccent(option);
+                            }}
+                            className={cn(
+                              // On the phone a 32px swatch, its 48dp touch target reaching past it.
+                              page ? "relative size-8 after:absolute after:-inset-2 after:content-['']" : "size-5",
+                              "rounded-full shadow-control transition-transform duration-150 hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-reduce:transition-none",
+                              accent === option && "ring-2 ring-primary ring-offset-2 ring-offset-background",
+                            )}
+                          />
+                        ))}
                       </div>
-                      <span className="text-xs tabular-nums text-foreground">
-                        {`${uiFontSize}px`}
-                      </span>
-                    </div>
-                    <Slider
-                      aria-label={t("settings.chrome.fontSize")}
-                      value={[uiFontSize]}
-                      min={UI_FONT_SIZE_RANGE.min}
-                      max={UI_FONT_SIZE_RANGE.max}
-                      step={UI_FONT_SIZE_RANGE.step}
-                      onValueChange={([next]) => {
-                        if (typeof next !== "number") return;
-                        saveUiFontSize(next);
-                        setUiFontSize(next);
-                        applyUiChrome(next, uiFontFamily);
-                      }}
-                    />
+                    </PresetRow>
                   </div>
-                  <PresetRow label={t("settings.chrome.chatFont")} contentClassName="w-full">
-                    <FontFamilyPicker
-                      includeGeist
-                      followUi
-                      ariaLabel={t("settings.chrome.chatFont")}
-                      value={chatFontFamily}
-                      onChange={(name) => {
-                        saveChatFontFamily(name);
-                        setChatFontFamily(name);
-                        applyChatFont(name);
-                      }}
-                    />
-                  </PresetRow>
-                  <PresetRow label={t("settings.language")}>
-                    <SegmentedControl
-                      value={locale}
-                      options={[
-                        { value: "zh-CN", label: "中文" },
-                        { value: "en", label: "English" },
-                      ]}
-                      onChange={setLocale}
-                      ariaLabel={t("settings.language")}
-                    />
-                  </PresetRow>
-                  <PresetRow label={t("settings.flow")}>
-                    <SegmentedControl
-                      value={readerFlow}
-                      options={[
-                        { value: "paginated" as ReaderFlow, label: t("settings.flow.paginated") },
-                        { value: "scrolled" as ReaderFlow, label: t("settings.flow.scrolled") },
-                      ]}
-                      onChange={(next) => {
-                        saveReaderFlow(next);
-                        setReaderFlow(next);
-                        onReaderFlowChange?.(next);
-                      }}
-                      ariaLabel={t("settings.flow")}
-                    />
-                  </PresetRow>
-                  <PresetRow label={t("settings.defaultMode")}>
-                    <SegmentedControl
-                      value={defaultReaderMode}
-                      options={[
-                        { value: "reader" as ReaderMode, label: t("settings.defaultMode.reader") },
-                        { value: "guide" as ReaderMode, label: t("settings.defaultMode.guide") },
-                        { value: "agent" as ReaderMode, label: t("settings.defaultMode.agent") },
-                      ]}
-                      onChange={(next) => {
-                        saveDefaultReaderMode(next);
-                        setDefaultReaderMode(next);
-                      }}
-                      ariaLabel={t("settings.defaultMode")}
-                    />
-                  </PresetRow>
+
+                  <div className={cn(sectionCardClass, "space-y-5")}>
+                    <PresetRow label={t("settings.chrome.font")} contentClassName="w-full">
+                      <FontFamilyPicker
+                        includeGeist
+                        ariaLabel={t("settings.chrome.font")}
+                        value={uiFontFamily}
+                        onChange={(name) => {
+                          saveUiFontFamily(name);
+                          setUiFontFamily(name);
+                          applyUiChrome(uiFontSize, name);
+                        }}
+                      />
+                    </PresetRow>
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <div className="text-xs font-medium text-muted-foreground">
+                          {t("settings.chrome.fontSize")}
+                        </div>
+                        <span className="text-xs tabular-nums text-foreground">
+                          {`${uiFontSize}px`}
+                        </span>
+                      </div>
+                      <Slider
+                        aria-label={t("settings.chrome.fontSize")}
+                        value={[uiFontSize]}
+                        min={UI_FONT_SIZE_RANGE.min}
+                        max={UI_FONT_SIZE_RANGE.max}
+                        step={UI_FONT_SIZE_RANGE.step}
+                        onValueChange={([next]) => {
+                          if (typeof next !== "number") return;
+                          saveUiFontSize(next);
+                          setUiFontSize(next);
+                          applyUiChrome(next, uiFontFamily);
+                        }}
+                      />
+                    </div>
+                    <PresetRow label={t("settings.chrome.chatFont")} contentClassName="w-full">
+                      <FontFamilyPicker
+                        includeGeist
+                        followUi
+                        ariaLabel={t("settings.chrome.chatFont")}
+                        value={chatFontFamily}
+                        onChange={(name) => {
+                          saveChatFontFamily(name);
+                          setChatFontFamily(name);
+                          applyChatFont(name);
+                        }}
+                      />
+                    </PresetRow>
+                  </div>
+
+                  <div className={cn(sectionCardClass, "space-y-5")}>
+                    <PresetRow label={t("settings.language")}>
+                      <SegmentedControl
+                        value={locale}
+                        options={[
+                          { value: "zh-CN", label: "中文" },
+                          { value: "en", label: "English" },
+                        ]}
+                        onChange={setLocale}
+                        ariaLabel={t("settings.language")}
+                      />
+                    </PresetRow>
+                    <PresetRow label={t("settings.flow")}>
+                      <SegmentedControl
+                        value={readerFlow}
+                        options={[
+                          { value: "paginated" as ReaderFlow, label: t("settings.flow.paginated") },
+                          { value: "scrolled" as ReaderFlow, label: t("settings.flow.scrolled") },
+                        ]}
+                        onChange={(next) => {
+                          saveReaderFlow(next);
+                          setReaderFlow(next);
+                          onReaderFlowChange?.(next);
+                        }}
+                        ariaLabel={t("settings.flow")}
+                      />
+                    </PresetRow>
+                    <PresetRow label={t("settings.defaultMode")}>
+                      <SegmentedControl
+                        value={defaultReaderMode}
+                        options={[
+                          { value: "reader" as ReaderMode, label: t("settings.defaultMode.reader") },
+                          { value: "guide" as ReaderMode, label: t("settings.defaultMode.guide") },
+                          { value: "agent" as ReaderMode, label: t("settings.defaultMode.agent") },
+                        ]}
+                        onChange={(next) => {
+                          saveDefaultReaderMode(next);
+                          setDefaultReaderMode(next);
+                        }}
+                        ariaLabel={t("settings.defaultMode")}
+                      />
+                    </PresetRow>
+                  </div>
                 </div>
               )}
 

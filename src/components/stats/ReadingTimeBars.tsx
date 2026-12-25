@@ -42,8 +42,11 @@ export function ReadingTimeBars({ kind, points }: ReadingTimeBarsProps) {
     `${kind === "year" ? formatMonth(point.key) : formatDay(point.key)} · ${formatDuration(point.seconds)}`;
   const tappedPoint = points.find((point) => point.key === tapped);
   return (
-    <section aria-labelledby="stats-bars-title">
-      <div className="mb-2 flex items-baseline justify-between gap-4">
+    <section
+      aria-labelledby="stats-bars-title"
+      className="rounded-2xl border border-border/60 bg-surface-subtle p-4 shadow-card"
+    >
+      <div className="mb-3 flex items-baseline justify-between gap-4">
         <h3 id="stats-bars-title" className="text-sm font-medium">
           {t("stats.bars.title")}
         </h3>
@@ -64,13 +67,13 @@ export function ReadingTimeBars({ kind, points }: ReadingTimeBarsProps) {
                 aria-label={label}
                 onClick={() => setTapped(point.seconds > 0 ? point.key : null)}
                 className={cn(
-                  "group flex h-full min-w-0 flex-1 items-end justify-center rounded-t-[4px] hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none",
+                  "group flex h-full min-w-0 flex-1 items-end justify-center rounded-t-[6px] hover:bg-background/80 focus-visible:bg-background/80 focus-visible:outline-none",
                   point.seconds > 0 && "cursor-pointer",
                 )}
               >
                 {point.seconds > 0 && (
                   <div
-                    className="w-full max-w-6 rounded-t-[4px] bg-[var(--stats-mark)] transition-opacity group-hover:opacity-80 motion-reduce:transition-none"
+                    className="w-full max-w-6 rounded-t-[6px] bg-[var(--stats-mark)] transition-opacity group-hover:opacity-80 motion-reduce:transition-none"
                     style={{ height: `${Math.max((point.seconds / top) * 100, 1.5)}%` }}
                   />
                 )}

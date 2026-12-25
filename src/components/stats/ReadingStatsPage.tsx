@@ -43,9 +43,9 @@ const PERIODS: { kind: PeriodKind; labelKey: MessageKey; previousKey: MessageKey
 
 function StatTile({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <div className="rounded-xl border border-border/70 bg-surface-subtle px-3.5 py-3">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-1 text-xl font-semibold tracking-tight tabular-nums">{value}</dd>
+    <div className="rounded-2xl border border-border/60 bg-surface-subtle px-4 py-3.5 shadow-card">
+      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+      <dd className="mt-1.5 text-xl font-semibold tracking-tight tabular-nums">{value}</dd>
       <dd className="mt-0.5 min-h-4 text-xs tabular-nums text-muted-foreground">{note}</dd>
     </div>
   );
@@ -93,7 +93,7 @@ function BookRow({
       </div>
     </>
   );
-  const rowClass = "flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left";
+  const rowClass = "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left";
   if (total.deleted) return <div className={rowClass}>{content}</div>;
   return (
     <button
@@ -102,7 +102,7 @@ function BookRow({
       onClick={() => onOpen(total.bookId)}
       className={cn(
         rowClass,
-        "transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 motion-reduce:transition-none",
+        "transition-colors hover:bg-background/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 motion-reduce:transition-none",
       )}
     >
       {content}
@@ -206,7 +206,7 @@ export function ReadingStatsPage({
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         {showTitle && <h2 className="text-lg font-semibold tracking-tight">{t("stats.title")}</h2>}
         <div className={cn("flex items-center gap-2", !showTitle && "w-full justify-between")}>
-          <div role="group" aria-label={t("stats.period.label")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+          <div role="group" aria-label={t("stats.period.label")} className="flex gap-0.5 rounded-lg bg-muted p-[3px]">
             {PERIODS.map((item) => (
               <button
                 key={item.kind}
@@ -214,9 +214,9 @@ export function ReadingStatsPage({
                 aria-pressed={kind === item.kind}
                 onClick={() => changePeriod(item.kind)}
                 className={cn(
-                  "rounded-md px-2.5 py-1 text-xs transition-colors pointer-coarse:px-3 pointer-coarse:py-1.5 pointer-coarse:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                  "rounded-sm px-2.5 py-1 text-xs transition-[color,background-color,box-shadow] duration-150 pointer-coarse:px-3 pointer-coarse:py-1.5 pointer-coarse:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
                   kind === item.kind
-                    ? "bg-background font-medium text-foreground shadow-soft"
+                    ? "bg-background font-medium text-foreground shadow-control"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -250,7 +250,7 @@ export function ReadingStatsPage({
       </header>
 
       {sittings.length === 0 ? (
-        <p className="rounded-xl border border-border/70 bg-surface-subtle px-3.5 py-3 text-sm text-muted-foreground">
+        <p className="rounded-2xl border border-border/60 bg-surface-subtle px-4 py-3.5 text-sm text-muted-foreground shadow-card">
           {t(recording ? "stats.empty.recording" : "stats.empty.off")}
         </p>
       ) : (
@@ -283,8 +283,11 @@ export function ReadingStatsPage({
       <ReadingHeatmap days={heatmap} selected={pickedDay} onSelect={setPickedDay} />
       <ReadingTimeBars kind={kind} points={series} />
 
-      <section aria-labelledby="stats-books-title">
-        <div className="mb-1 flex min-h-7 items-center justify-between gap-4">
+      <section
+        aria-labelledby="stats-books-title"
+        className="rounded-2xl border border-border/60 bg-surface-subtle p-4 shadow-card"
+      >
+        <div className="mb-2 flex min-h-7 items-center justify-between gap-4">
           <h3 id="stats-books-title" className="text-sm font-medium">
             {pickedDay ? formatFullDay(pickedDay) : t("stats.books.title")}
           </h3>
@@ -300,7 +303,7 @@ export function ReadingStatsPage({
             {t(pickedDay ? "stats.books.noneDay" : "stats.books.none")}
           </p>
         ) : (
-          <div className="-mx-2 flex flex-col">
+          <div className="-mx-1.5 flex flex-col gap-0.5">
             {ranking.map((total) => (
               <BookRow
                 key={total.bookId}

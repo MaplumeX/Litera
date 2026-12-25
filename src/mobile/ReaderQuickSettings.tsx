@@ -48,9 +48,9 @@ function Stepper({
 }) {
   const { t } = useT();
   const buttonClass =
-    "flex h-10 flex-1 items-center justify-center rounded-full text-foreground/80 transition-colors active:bg-foreground/10 disabled:opacity-30 motion-reduce:transition-none";
+    "flex h-9 flex-1 items-center justify-center rounded-full bg-control text-foreground shadow-control transition-[background-color,transform,opacity] active:scale-95 active:bg-control-hover disabled:opacity-35 disabled:shadow-none motion-reduce:transition-none motion-reduce:active:scale-100";
   return (
-    <div className="flex w-full items-center rounded-full bg-muted p-0.5" data-value={value}>
+    <div className="flex w-full items-center gap-1 rounded-full bg-muted p-1" data-value={value}>
       <button
         type="button"
         className={buttonClass}

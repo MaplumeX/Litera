@@ -93,7 +93,7 @@ export function LibrarySidebar({
       {header}
       <nav
         aria-label={t("library.statusFilter")}
-        className={cn("flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-2", header && "pt-1")}
+        className={cn("flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2.5", header && "pt-1.5")}
       >
         {STATUS_OPTIONS.map((option) => {
           const active = !statsActive && option.value === statusFilter;
@@ -108,14 +108,14 @@ export function LibrarySidebar({
               announceZeroCount
               onClick={() => onStatusFilterChange(option.value)}
               // Starred is orthogonal to Reading status, not a fifth status.
-              className={cn(option.value === "starred" && "mt-3.5")}
+              className={cn(option.value === "starred" && "mt-3")}
             >
               {t(option.labelKey)}
             </NavItem>
           );
         })}
       </nav>
-      <div className="flex flex-col gap-px p-2">
+      <div className="flex flex-col gap-0.5 border-t border-sidebar-border/70 p-2.5">
         {onOpenStats && (
           <NavItem
             active={statsActive}

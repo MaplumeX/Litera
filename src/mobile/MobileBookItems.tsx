@@ -53,7 +53,7 @@ function NotCachedBadge() {
     <span
       role="img"
       aria-label={t("library.notCached")}
-      className="absolute top-1.5 left-1.5 flex items-center rounded-full bg-background/85 p-1 text-muted-foreground"
+      className="absolute top-1.5 left-1.5 flex items-center rounded-full bg-background/90 p-1 text-muted-foreground shadow-card"
     >
       <CloudOff className="size-3" aria-hidden />
     </span>
@@ -66,7 +66,7 @@ function StarBadge() {
     <span
       role="img"
       aria-label={t("library.status.starred")}
-      className="absolute top-1.5 right-1.5 flex items-center rounded-full bg-background/85 p-1 text-star"
+      className="absolute top-1.5 right-1.5 flex items-center rounded-full bg-background/90 p-1 text-star shadow-card"
     >
       <Star className="size-3 fill-current" aria-hidden />
     </span>

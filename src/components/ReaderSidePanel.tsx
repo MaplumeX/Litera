@@ -26,7 +26,7 @@ export function ReaderSidePanel({ tab, onTabChange, actions, children }: ReaderS
   const { t } = useT();
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
-      <div className="flex h-12 shrink-0 items-center gap-1 px-2">
+      <div className="flex h-12 shrink-0 items-center gap-1.5 px-2.5">
         <TabBar
           value={tab}
           onChange={onTabChange}
