@@ -32,7 +32,7 @@ import { GuideIncompleteStepCard } from "./GuideIncompleteStepCard";
 import { GuideMemoryPanel } from "./GuideMemoryPanel";
 import { GuideSideThread } from "./GuideSideThread";
 import type { GuideStepAction } from "./GuideStepSection";
-import type { QuoteLocation } from "@/agent/book/book-content";
+import type { BookTocEntry, QuoteLocation } from "@/agent/book/book-content";
 import { listBuiltinModelIds } from "@/agent/runtime/model-resolution";
 import { canonicalGuidedSession, sideThreadAnchorFromKey } from "@/agent/sessions/pi-session";
 import type { GuideBlockTarget } from "@/lib/guide-marks";
@@ -125,6 +125,7 @@ export interface GuideNavRailRenderContext {
 
 export interface GuideWorkspaceProps {
   bookId: string;
+  bookToc?: readonly BookTocEntry[];
   currentChapterHref?: string;
   onOpenQuote?: (location: QuoteLocation, quote: string, block?: GuideBlockTarget) => void;
   variant?: "docked" | "workspace";
@@ -160,6 +161,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
   function GuideWorkspace(
     {
       bookId,
+      bookToc,
       currentChapterHref,
       onOpenQuote,
       variant = "workspace",
@@ -1679,6 +1681,7 @@ export const GuideWorkspace = forwardRef<GuideWorkspaceHandle, GuideWorkspacePro
             {showChapterBar && activeRun && (
               <GuideChapterBar
                 document={document}
+                bookToc={bookToc}
                 activeRun={activeRun}
                 activeRunIndex={activeRunIndex}
                 isViewingHistory={isViewingHistory}

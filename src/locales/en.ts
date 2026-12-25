@@ -614,6 +614,7 @@ export const en: { [K in MessageKey]: string } = {
   "guide.backToLatestTip": "Return to latest: {title}",
   "guide.chapterLatestBadge": "Latest",
   "guide.chapterStepsCount": "{count} steps",
+  "guide.chapterGroupCount": "{count}",
   "guide.chapterPass": "Pass {n}",
   "guide.chapterActionsLabel": "Chapter actions",
   "guide.chapterRereadAction": "Re-read chapter",

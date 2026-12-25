@@ -612,6 +612,7 @@ export const zhCN = {
   "guide.backToLatestTip": "回到当前进度：{title}",
   "guide.chapterLatestBadge": "当前",
   "guide.chapterStepsCount": "{count} 节",
+  "guide.chapterGroupCount": "{count} 章",
   "guide.chapterPass": "第 {n} 遍",
   "guide.chapterActionsLabel": "本章操作",
   "guide.chapterRereadAction": "重读本章",
