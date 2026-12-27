@@ -72,7 +72,7 @@ export function ContinueReadingHero({
   return (
     <section
       data-shelf="recent"
-      className="cover-ambient flex flex-wrap items-center gap-x-6 gap-y-4 rounded-2xl p-5 sm:px-6 sm:py-5"
+      className="@container cover-ambient flex flex-wrap items-center gap-x-6 gap-y-4 rounded-2xl p-5 sm:px-6 sm:py-5"
       style={paletteStyle(palette)}
     >
       <BookActionContext {...actionsFor(shown)}>
@@ -87,9 +87,9 @@ export function ContinueReadingHero({
         </button>
       </BookActionContext>
 
-      <div className="min-w-48 flex-1">
+      <div className="min-w-[min(12rem,100%)] flex-1">
         <h2 className="text-xs font-medium text-white/75">{t("library.continueReading")}</h2>
-        <p className="mt-1 line-clamp-2 text-xl leading-snug font-semibold tracking-[-0.02em] sm:text-2xl">
+        <p className="mt-1 line-clamp-2 break-words text-xl leading-snug font-semibold tracking-[-0.02em] sm:text-2xl">
           {shown.title}
         </p>
         {meta.length > 0 && <p className="mt-1 truncate text-sm text-white/75">{meta.join(" · ")}</p>}
@@ -116,7 +116,7 @@ export function ContinueReadingHero({
       </div>
 
       {others.length > 0 && (
-        <div className="flex w-full shrink-0 flex-wrap gap-2 lg:w-60 lg:flex-col">
+        <div className="flex w-full shrink-0 flex-wrap gap-2 @2xl:w-60 @2xl:flex-col @2xl:flex-nowrap">
           {others.map((book) => {
             const bookPct = progressPercent(book.lastFraction);
             return (
@@ -127,7 +127,7 @@ export function ContinueReadingHero({
                     aria-label={book.title}
                     disabled={openingBookId === book.id || openDisabled}
                     onClick={() => void onOpen(book.id)}
-                    className="flex min-w-44 flex-1 items-center gap-2.5 rounded-xl bg-white/[0.09] p-2 text-left ring-1 ring-white/[0.12] transition-[background-color,transform] duration-200 hover:bg-white/[0.15] active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-60 motion-reduce:transition-none lg:min-w-0 lg:flex-none"
+                    className="flex min-w-[min(11rem,100%)] flex-1 items-center gap-2.5 rounded-xl bg-white/[0.09] p-2 text-left ring-1 ring-white/[0.12] transition-[background-color,transform] duration-200 hover:bg-white/[0.15] active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-60 motion-reduce:transition-none @2xl:w-full @2xl:min-w-0 @2xl:flex-none"
                   >
                     <span className="relative block aspect-[2/3] w-8 shrink-0 overflow-hidden rounded-[4px] shadow-[0_2px_6px_rgb(0_0_0/30%)]">
                       <BookCoverImage book={book} coverRev={coverRev[book.id]} small />
