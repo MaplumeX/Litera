@@ -1828,4 +1828,40 @@ describe("LibraryView — sidebar layout", () => {
       expect(getByRole("button", { name: "阅读状态: 搁置" }).className).toContain("opacity-0");
     });
   });
+
+  it("keeps secondary Continue Reading cards constrained in column mode", async () => {
+    setupInvoke({
+      list_books: () => [
+        {
+          ...book,
+          id: "latest",
+          title: "Latest Book",
+          readingStatus: "reading",
+          lastOpenedAt: "2026-06-01T00:00:00+00:00",
+        },
+        {
+          ...book,
+          id: "earlier",
+          title: "Very Long Secondary Book Title That Must Truncate Inside The Hero Column",
+          readingStatus: "reading",
+          lastOpenedAt: "2026-01-01T00:00:00+00:00",
+        },
+      ],
+    });
+    const { findByText } = render(
+      <LibraryView onOpenBook={() => {}} onOpenSettings={() => {}} />,
+    );
+    const heading = await findByText("继续阅读");
+    const hero = heading.closest("section") as HTMLElement;
+    const otherButton = within(hero).getByRole("button", {
+      name: "Very Long Secondary Book Title That Must Truncate Inside The Hero Column",
+    });
+    const otherList = otherButton.parentElement as HTMLElement;
+
+    expect(hero.className).toContain("@container");
+    expect(otherList.className).toContain("@2xl:flex-col");
+    expect(otherList.className).toContain("@2xl:flex-nowrap");
+    expect(otherButton.className).toContain("@2xl:w-full");
+    expect(otherButton.className).toContain("@2xl:min-w-0");
+  });
 });
